@@ -85,7 +85,7 @@
     "@google/genai": "^3.6.1",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "imapflow": "^2.12.1",
-    "music-metadata": "^12.7.0",
+    "music-metadata": "^13.0.1",
     "openai": "^7.60.0",
     "qrcode-terminal": "^0.12.0",
     "undici": "^8.11.2",
