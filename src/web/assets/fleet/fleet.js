@@ -187,6 +187,12 @@
         return [ft("工作区准备脚本结束 · 退出码 ") + e.code, e.output];
       case "setup_skipped":
         return [ft("跳过工作区准备脚本 · ") + (e.reason === "untrusted" ? ft("脚本尚未在本机获得信任") : e.reason)];
+      case "plan_updated":
+        return [ft("计划更新"), (e.items || []).map((i) => (i.status === "completed" ? "☑ " : i.status === "in_progress" ? "▸ " : "☐ ") + i.content).join("\n")];
+      case "subagent_started":
+        return [ft("启动子智能体 · ") + (e.description || "")];
+      case "rate_limited":
+        return [ft("达到用量上限，将在 ") + new Date(e.resumeAt).toLocaleTimeString(window.LisaFleetLocale.language) + ft(" 自动继续")];
       case "checks_started":
         return [ft("开始运行测试")];
       case "checks_finished":
@@ -720,6 +726,8 @@
     card.append(make("strong", (r.agent || "claude-code") + " · " + (phase[r.state] || r.state)));
     if (r.updatedAt)
       card.append(make("small", ft(" · 最后更新 ") + new Date(r.updatedAt).toLocaleString(window.LisaFleetLocale.language)));
+    if (r.usage)
+      card.append(make("small", ft(" · 用量 ") + (r.usage.costUsd ? "$" + r.usage.costUsd.toFixed(2) + " · " : "") + Math.round(r.usage.tokens / 1000) + "k tokens"));
     if (r.result) card.append(make("pre", r.result));
     if (r.approval) {
       const a = r.approval;

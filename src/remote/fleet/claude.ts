@@ -11,6 +11,9 @@ import { FleetError } from "./types.js";
 const FILE_TOOLS = ["Read", "Edit", "Write"];
 /** The workbench tier adds commands: each one is approved, and still runs inside the sandbox. */
 const COMMAND_TOOLS = ["Bash"];
+/** No effect outside the agent: a plan it keeps, and (workbench) subagents whose own calls are still approved. */
+const PLAN_TOOLS = ["TodoWrite"],
+  SUBAGENT_TOOLS = ["Task"];
 const MAX_COMMAND = 4000;
 const MAX_LINE = 512 * 1024;
 export interface Approval {
@@ -21,12 +24,24 @@ export interface Approval {
 }
 /** How a permission request ended. `invalid`: allowed too late or after its target changed. */
 export type ApprovalOutcome = "allowed" | "denied" | "expired" | "withdrawn" | "invalid";
+/** What a turn cost, as the CLI reports it, and whether it stopped at a usage limit. */
+export interface TurnUsage {
+  costUsd?: number;
+  inputTokens?: number;
+  outputTokens?: number;
+  rateLimited?: boolean;
+}
+/** Progress the agent shows on its own: its plan, or a subagent it started. */
+export type AgentProgress =
+  | { kind: "plan"; items: { content: string; status: string }[] }
+  | { kind: "subagent"; description: string };
 export interface ClaudeEvents {
   /** A request opens with `request`. It closes with null and the way it ended. */
   approval(request: Approval | null, closed?: { id: string; outcome: ApprovalOutcome }): void;
   /** A tool call that the workspace policy refused without asking anyone. */
   blocked?(tool: string, target: string): void;
-  result(text: string, error: boolean): void;
+  result(text: string, error: boolean, usage?: TurnUsage): void;
+  progress?(p: AgentProgress): void;
   exit(error: string): void;
 }
 export interface ClaudeSession {
@@ -122,6 +137,7 @@ export class LocalClaude implements ClaudeRunner {
   }
   start(cwd: string, events: ClaudeEvents, options: ClaudeStartOptions = {}): ClaudeSession {
     const TOOLS = options.commands ? [...FILE_TOOLS, ...COMMAND_TOOLS] : FILE_TOOLS;
+    const PASSIVE = options.commands ? [...PLAN_TOOLS, ...SUBAGENT_TOOLS] : PLAN_TOOLS;
     const reason = this.reason();
     if (reason) throw new FleetError(503, reason);
     const binary = fs.realpathSync(detectClaudeBinary()!);
@@ -194,9 +210,9 @@ export class LocalClaude implements ClaudeRunner {
       "--strict-mcp-config",
       "--disable-slash-commands",
       "--tools",
-      TOOLS.join(","),
+      [...TOOLS, ...PASSIVE].join(","),
       "--settings",
-      JSON.stringify({ disableAllHooks: true, permissions: { ask: TOOLS } }),
+      JSON.stringify({ disableAllHooks: true, permissions: { ask: TOOLS, allow: PASSIVE } }),
     ];
     const proc = spawn("/usr/bin/sandbox-exec", ["-p", policy, binary, ...args], {
       env,
@@ -328,13 +344,42 @@ export class LocalClaude implements ClaudeRunner {
             pending = undefined;
             clearTimeout(approvalTimer);
             events.approval(null, { id, outcome: "withdrawn" });
+          } else if (msg.type === "assistant" && Array.isArray(msg.message?.content)) {
+            for (const block of msg.message.content as Record<string, unknown>[]) {
+              if (block?.type !== "tool_use") continue;
+              const input = (block.input ?? {}) as Record<string, unknown>;
+              if (block.name === "TodoWrite" && Array.isArray(input.todos))
+                events.progress?.({
+                  kind: "plan",
+                  items: (input.todos as Record<string, unknown>[]).slice(0, 20).map((t) => ({
+                    content: String(t?.content ?? "").slice(0, 200),
+                    status: String(t?.status ?? "").slice(0, 20),
+                  })),
+                });
+              else if (block.name === "Task")
+                events.progress?.({
+                  kind: "subagent",
+                  description: String(input.description ?? input.subagent_type ?? "").slice(0, 200),
+                });
+            }
           } else if (msg.type === "result") {
-            events.result(
+            const text =
               typeof msg.result === "string"
                 ? msg.result.slice(-16000)
-                : String(msg.subtype || "No result"),
-              msg.is_error === true || msg.subtype !== "success",
-            );
+                : String(msg.subtype || "No result");
+            const usage = msg.usage ?? {};
+            const count = (n: unknown) => (typeof n === "number" && n >= 0 ? n : 0);
+            const failed = msg.is_error === true || msg.subtype !== "success";
+            events.result(text, failed, {
+              ...(typeof msg.total_cost_usd === "number" ? { costUsd: msg.total_cost_usd } : {}),
+              inputTokens:
+                count(usage.input_tokens) +
+                count(usage.cache_read_input_tokens) +
+                count(usage.cache_creation_input_tokens),
+              outputTokens: count(usage.output_tokens),
+              rateLimited:
+                failed && /usage limit|rate.?limit|limit reached|overloaded|\b429\b/i.test(text),
+            });
           }
         } catch {
           protocolError();

@@ -92,6 +92,8 @@ interface RunRow {
   agent: FleetAgent;
   verified_stopped: number;
   tools: "files" | "workbench";
+  cost_usd: number;
+  tokens: number;
 }
 interface Orphan {
   id: string;
@@ -158,8 +160,32 @@ type EventType =
   | "checks_started"
   | "checks_finished"
   | "run_verified"
-  | "worktree_archived";
+  | "worktree_archived"
+  | "plan_updated"
+  | "subagent_started"
+  | "rate_limited";
 const ACTIVE = "('preparing','running','waiting','approval','cancelling')";
+const MAX_AUTO_RESUMES = 3;
+/**
+ * When to resume after a usage limit: the time the message names ("resets at
+ * 3pm", "try again in 20 minutes"), else 15, 30 then 60 minutes.
+ */
+export function resumeDelay(message: string, attempt: number, now = new Date()): number {
+  const minutes = /(?:in|after)\s+(\d{1,3})\s*(?:min|minute)/i.exec(message);
+  if (minutes) return Math.min(Number(minutes[1]), 360) * 60_000;
+  const clock = /resets?\s+(?:at\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)?/i.exec(message);
+  if (clock) {
+    let hour = Number(clock[1]) % 24;
+    const pm = clock[3]?.toLowerCase() === "pm";
+    if (clock[3]) hour = (hour % 12) + (pm ? 12 : 0);
+    const at = new Date(now);
+    at.setHours(hour, Number(clock[2] ?? 0), 30, 0);
+    if (at.getTime() <= now.getTime()) at.setDate(at.getDate() + 1);
+    const wait = at.getTime() - now.getTime();
+    if (wait <= 6 * 3600_000) return wait;
+  }
+  return [15, 30, 60][Math.min(attempt, 2)]! * 60_000;
+}
 /** The device id of runs started from this Mac's own loopback page. */
 export const LOCAL_DEVICE = "0".repeat(32);
 const DEFAULT_CONCURRENCY = 2,
@@ -202,6 +228,9 @@ function viewerEvent(e: Record<string, unknown>) {
     checks_finished: ["code"],
     run_verified: [],
     worktree_archived: [],
+    plan_updated: ["turn", "items"],
+    subagent_started: ["turn"],
+    rate_limited: ["turn", "resumeAt"],
   };
   return Object.fromEntries(
     ["seq", "at", "type", ...(fields[String(e.type)] ?? [])]
@@ -283,6 +312,9 @@ export class FleetHostService {
   private readonly sessions = new Map<string, ClaudeSession>();
   /** Setup scripts running before a task's agent starts. */
   private readonly setups = new Map<string, ScriptRun>();
+  private readonly resumes = new Map<string, number>();
+  private readonly resumeTimers = new Map<string, NodeJS.Timeout>();
+  private readonly lastPlan = new Map<string, string>();
   private readonly timers = new Map<string, NodeJS.Timeout>();
   private readonly turns = new Map<string, number>();
   private retentionTimer?: NodeJS.Timeout;
@@ -362,6 +394,11 @@ export class FleetHostService {
     // "workbench": the agent may also run commands, each approved, inside its sandbox.
     if (!columns.has("tools"))
       this.db.exec("ALTER TABLE runs ADD COLUMN tools TEXT NOT NULL DEFAULT 'files'");
+    // What the agent's turns cost, as its CLI reported them.
+    if (!columns.has("cost_usd"))
+      this.db.exec("ALTER TABLE runs ADD COLUMN cost_usd REAL NOT NULL DEFAULT 0");
+    if (!columns.has("tokens"))
+      this.db.exec("ALTER TABLE runs ADD COLUMN tokens INTEGER NOT NULL DEFAULT 0");
     if (
       !this.db
         .prepare("PRAGMA table_info(viewers)")
@@ -776,6 +813,9 @@ export class FleetHostService {
       result: r.result,
       approval: !unknown && r.pending ? (JSON.parse(r.pending) as Approval) : null,
       createdAt: r.created,
+      ...(r.tokens
+        ? { usage: { costUsd: Math.round(r.cost_usd * 10000) / 10000, tokens: r.tokens } }
+        : {}),
       updatedAt: Number(tip?.at ?? r.created),
       lastSeq: Number(tip?.seq ?? 0),
     };
@@ -1143,6 +1183,41 @@ export class FleetHostService {
     }
     return this.read(peer, HOST_API + "/operations/" + op);
   }
+  /**
+   * After a usage limit, send the session one more turn when the window should
+   * have reset. At most MAX_AUTO_RESUMES times; a person's own follow-up or a
+   * cancel takes over.
+   */
+  private scheduleResume(runId: string, workspace: Workspace, at: number, resumes: number) {
+    this.resumes.set(runId, resumes + 1);
+    const timer = setTimeout(
+      () => {
+        this.resumeTimers.delete(runId);
+        const row = this.db.prepare("SELECT state FROM runs WHERE id=?").get(runId);
+        const session = this.sessions.get(runId);
+        // Someone already sent a turn, or the run stopped: nothing to resume.
+        if (!session || row?.state !== "waiting" || this.closing) return;
+        const next = (this.turns.get(runId) ?? 0) + 1;
+        const text = "The usage limit has reset. Continue the task from where you stopped.";
+        this.turns.set(runId, next);
+        this.beginCheckpoint(runId, next, workspace);
+        this.tx(() => {
+          this.db.prepare("UPDATE runs SET state='running' WHERE id=?").run(runId);
+          if (next <= 100)
+            this.db.prepare("INSERT INTO turn_context VALUES(?,?,?,NULL)").run(runId, next, text);
+          this.record(runId, "turn_started", { turn: next, prompt: text, auto: true });
+        });
+        try {
+          session.send(text);
+        } catch {
+          session.cancel();
+        }
+      },
+      Math.max(0, at - Date.now()),
+    );
+    timer.unref();
+    this.resumeTimers.set(runId, timer);
+  }
   /** Start the agent for a run whose row and receipt are already durable. */
   private launch(runId: string, workspace: Workspace, agent: FleetAgent, text: string) {
     const commands =
@@ -1190,11 +1265,35 @@ export class FleetHostService {
               }),
             );
         },
-        result: (value, error) => {
+        progress: (p) =>
+          this.tx(() => {
+            if (p.kind === "plan") {
+              const items = JSON.stringify(p.items);
+              // A plan rewritten unchanged is not news.
+              if (this.lastPlan.get(runId) === items) return;
+              this.lastPlan.set(runId, items);
+              this.record(runId, "plan_updated", { turn: turn(), items: p.items });
+            } else
+              this.record(runId, "subagent_started", { turn: turn(), description: p.description });
+          }),
+        result: (value, error, usage) => {
           const cancelling =
             this.db.prepare("SELECT state FROM runs WHERE id=?").get(runId)?.state === "cancelling";
           if (!cancelling) this.endCheckpoint(runId, turn(), workspace, "complete");
+          // A usage limit is a pause, not a failure: the session waits and resumes on its own.
+          const resumes = this.resumes.get(runId) ?? 0;
+          const pause = error && !!usage?.rateLimited && resumes < MAX_AUTO_RESUMES && !cancelling;
+          if (pause) error = false;
+          const resumeAt = pause ? Date.now() + resumeDelay(value, resumes) : 0;
           this.tx(() => {
+            if (usage)
+              this.db
+                .prepare("UPDATE runs SET cost_usd=cost_usd+?,tokens=tokens+? WHERE id=?")
+                .run(
+                  usage.costUsd ?? 0,
+                  (usage.inputTokens ?? 0) + (usage.outputTokens ?? 0),
+                  runId,
+                );
             this.db
               .prepare("UPDATE turn_context SET result=? WHERE run=? AND turn=?")
               .run(value.slice(-16000), runId, turn());
@@ -1210,15 +1309,23 @@ export class FleetHostService {
                 result: value.slice(-RESULT_EXCERPT),
                 ...(value.length > RESULT_EXCERPT ? { truncated: true } : {}),
                 ...(blocked ? { blocked } : {}),
+                ...(usage?.costUsd !== undefined ? { costUsd: usage.costUsd } : {}),
+                ...(usage ? { tokens: (usage.inputTokens ?? 0) + (usage.outputTokens ?? 0) } : {}),
               });
+            if (applied && pause)
+              this.record(runId, "rate_limited", { turn: turn(), resumeAt, attempt: resumes + 1 });
           });
           blocked = 0;
-          if (error) this.sessions.get(runId)?.cancel();
+          if (pause) this.scheduleResume(runId, workspace, resumeAt, resumes);
+          else if (error) this.sessions.get(runId)?.cancel();
         },
         exit: (err) => {
           this.endCheckpoint(runId, turn(), workspace, "interrupted");
           this.sessions.delete(runId);
           clearTimeout(this.timers.get(runId));
+          clearTimeout(this.resumeTimers.get(runId));
+          this.resumeTimers.delete(runId);
+          this.lastPlan.delete(runId);
           this.timers.delete(runId);
           this.tx(() => {
             this.closePending(runId, "cancelled");

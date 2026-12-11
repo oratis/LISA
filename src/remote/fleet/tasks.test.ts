@@ -7,7 +7,7 @@ import path from "node:path";
 import { setTimeout as tick } from "node:timers/promises";
 import { test } from "node:test";
 import type { ClaudeEvents, ClaudeRunner } from "./claude.js";
-import { FleetHostService, LOCAL_DEVICE, type FleetNotice } from "./host-service.js";
+import { FleetHostService, LOCAL_DEVICE, resumeDelay, type FleetNotice } from "./host-service.js";
 import { HOST_API } from "./types.js";
 import type { FleetActions } from "./capabilities.js";
 
@@ -450,4 +450,74 @@ test("this Mac's own runs notify its owner with metadata only", async () => {
     await svc.shutdown();
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("cost, plan and subagents are recorded; a usage limit pauses the run and resumes it", async (t) => {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "fleet-usage-")));
+  const sent: string[] = [];
+  let events: ClaudeEvents | undefined;
+  const runner: ClaudeRunner = {
+    reason: () => null,
+    start(_c, e) {
+      events = e;
+      return { send: (x) => void sent.push(x), decide() {}, cancel: () => e.exit("") };
+    },
+  };
+  const svc = new FleetHostService(path.join(dir, "home"), runner);
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  try {
+    const a = repo(dir, "alpha");
+    const ws = svc.register("Alpha", a.root);
+    const peer = {
+      hostId: "a".repeat(32),
+      deviceId: "b".repeat(32),
+      workspaces: [ws.id],
+      control: true,
+    };
+    const id = crypto.randomUUID();
+    svc.mutate(peer, HOST_API + "/runs", {
+      operationId: id,
+      hostId: peer.hostId,
+      workspaceId: ws.id,
+      text: "Big job",
+    });
+    const plan = [{ content: "Read the code", status: "in_progress" }];
+    events!.progress!({ kind: "plan", items: plan });
+    events!.progress!({ kind: "plan", items: plan }); // unchanged: not recorded twice
+    events!.progress!({ kind: "subagent", description: "Search for callers" });
+    events!.result("Claude usage limit reached. Your limit will reset in 20 minutes.", true, {
+      costUsd: 0.25,
+      inputTokens: 1000,
+      outputTokens: 200,
+      rateLimited: true,
+    });
+    const page = () =>
+      svc.read(peer, HOST_API + "/runs/" + id + "/events") as {
+        run: { state: string; usage?: { costUsd: number; tokens: number } };
+        events: { type: string; resumeAt?: number; auto?: boolean }[];
+      };
+    assert.equal(page().run.state, "waiting", "a usage limit is a pause, not a failure");
+    assert.deepEqual(page().run.usage, { costUsd: 0.25, tokens: 1200 });
+    assert.deepEqual(
+      page().events.map((e) => e.type),
+      ["turn_started", "plan_updated", "subagent_started", "turn_completed", "rate_limited"],
+    );
+    t.mock.timers.tick(20 * 60_000);
+    assert.equal(sent.length, 2);
+    assert.match(sent[1]!, /usage limit has reset/);
+    assert.equal(page().events.at(-1)!.auto, true);
+    assert.equal(page().run.state, "running");
+  } finally {
+    t.mock.timers.reset();
+    await svc.shutdown();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("the resume time follows the limit message, else backs off", () => {
+  const now = new Date(2026, 11, 11, 13, 0, 0);
+  assert.equal(resumeDelay("try again in 20 minutes", 0, now), 20 * 60_000);
+  assert.equal(resumeDelay("Your limit resets at 3pm", 0, now), 2 * 3600_000 + 30_000);
+  assert.equal(resumeDelay("rate limited", 0, now), 15 * 60_000);
+  assert.equal(resumeDelay("rate limited", 2, now), 60 * 60_000);
 });
