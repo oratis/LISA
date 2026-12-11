@@ -78,6 +78,14 @@
     base_requires_worktree: ft("只有新建 worktree 时才能指定基线。"),
     invalid_concurrency: ft("并发数须在 1 到 8 之间。"),
     workbench_requires_claude: ft("只有 Claude Code 支持运行命令。"),
+    pr_requires_task_worktree: ft("只有带独立分支的任务 worktree 可以创建拉取请求。"),
+    pr_preview_expired: ft("拉取请求预览已过期或内容已变化，请重新预览。"),
+    pr_failed: ft("推送或创建拉取请求失败。请确认执行机上的 Git 凭据和 gh 登录。"),
+    pr_branch_changed: ft("worktree 已不在任务分支上。"),
+    no_git_remote: ft("仓库没有可推送的远端。"),
+    no_comments: ft("没有要发送的评论。"),
+    invalid_path: ft("路径无效。"),
+    unknown_editor: ft("不支持的编辑器。"),
   };
   const phase = {
     queued: ft("排队中"),
@@ -177,6 +185,12 @@
         return [ft("工作区准备脚本结束 · 退出码 ") + e.code, e.output];
       case "setup_skipped":
         return [ft("跳过工作区准备脚本 · ") + (e.reason === "untrusted" ? ft("脚本尚未在本机获得信任") : e.reason)];
+      case "pr_opened":
+        return [ft("已推送并创建拉取请求 · ") + e.url];
+      case "pr_failed":
+        return [ft("推送或创建拉取请求失败"), e.reason];
+      case "file_edited":
+        return [ft("已手动编辑 ") + e.target];
       case "history_started":
         return [ft("此任务早于任务经过功能，记录从「") + (phase[e.state] || e.state) + ft("」开始。")];
       default:
@@ -225,7 +239,7 @@
     runId = "";
     shown = "";
     timelines.clear();
-    clearChanges();
+    clearChanges(); clearReview();
     $("work").hidden = true;
     $("runs").replaceChildren();
     $("timeline").hidden = true;
@@ -427,6 +441,7 @@
     $("work").hidden = false;
     await syncTimeline(v);
     await syncChanges(v);
+    await syncReview(v);
   }
   async function syncChanges(v = version) {
     const run = runs.find((r) => r.id === runId);
@@ -506,7 +521,7 @@
             $("change-patch").hidden = true;
             const diff = await remote(id, account, route + "/" + f.id);
             if (v !== version || changesKey !== key || runId !== run.id || changesVersion !== fileRequest) return;
-            $("change-patch").textContent = (diff.truncated ? ft("差异超过 64 KiB，以下仅为开头。\n") : "") + diff.patch;
+            renderPatch((diff.truncated ? ft("差异超过 64 KiB，以下仅为开头。\n") : "") + diff.patch, f.path);
             $("change-patch").hidden = false;
             if (!cap.workspaces.find((w) => w.id === run.workspaceId)?.archived && cap?.control && cap.features.includes("file-restore") && ["completed", "cancelled", "failed"].includes(run.state)) {
               const section = $("restore");
@@ -861,6 +876,197 @@
       busy = false;
       render();
     }
+  }
+  // ── Review loop: line comments, pull request, files ───────────────────────
+  // Comments drafted on the diff are kept on this page until sent; the host
+  // stores them when they are sent, and resends every one not yet resolved.
+  let reviewDraft = [], reviewKey = "", reviewVersion = 0;
+  function currentRun() { return runs.find((r) => r.id === runId); }
+  function features(name) { return !!cap?.features?.includes(name); }
+  function clearReview() {
+    reviewVersion++; reviewKey = ""; reviewDraft = [];
+    for (const id of ["review", "pr", "files"]) { $(id).replaceChildren(); $(id).hidden = true; }
+  }
+  /** A diff whose lines can take a comment, anchored to the new file's line numbers. */
+  function renderPatch(patch, file) {
+    const box = $("change-patch");
+    box.replaceChildren();
+    const commentable = features("review-comments") && cap?.control;
+    let line = 0;
+    for (const text of patch.split("\n")) {
+      const hunk = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(text);
+      const row = make("span", text + "\n");
+      if (hunk) line = Number(hunk[1]);
+      else if (!/^(diff |index |--- |\+\+\+ |\\)/.test(text) && line) {
+        const anchor = text.startsWith("-") ? line : line++;
+        if (commentable) {
+          row.className = "commentable";
+          row.title = ft("点击为这一行写评论");
+          row.onclick = () => {
+            const body = prompt(file + ":" + anchor + "\n" + ft("写给智能体的评论："));
+            if (!body?.trim()) return;
+            reviewDraft.push({ id: crypto.randomUUID(), path: file, line: anchor, body: body.trim() });
+            renderReview();
+          };
+        }
+      }
+      box.append(row);
+    }
+  }
+  async function renderReview(stored) {
+    const run = currentRun();
+    const section = $("review");
+    if (!run || !features("review-comments")) { section.hidden = true; return; }
+    if (stored === undefined && reviewKey === timelineKey(run.id) && section.dataset.stored) stored = JSON.parse(section.dataset.stored);
+    stored = stored || [];
+    const open = stored.filter((c) => c.state !== "resolved");
+    if (!reviewDraft.length && !stored.length) { section.hidden = true; section.replaceChildren(); return; }
+    const note = document.createElement("textarea");
+    note.maxLength = 4000; note.rows = 2; note.placeholder = ft("补充说明（可选）");
+    const canSend = !!run.capabilities?.append && cap.control;
+    const send = btn(ft("把 ") + (reviewDraft.length + open.length) + ft(" 条评论发给智能体"), async () => {
+      if (busy || pending()) return;
+      const draft = reviewDraft;
+      await mutate("/runs/" + run.id + "/review", {
+        comments: draft.map(({ path, line, body }) => ({ path, line, body })),
+        commentIds: draft.map((c) => c.id),
+        ...(note.value.trim() ? { note: note.value.trim() } : {}),
+      }, run.workspaceId);
+      reviewDraft = [];
+      await syncReview(version, true);
+    });
+    send.disabled = !canSend || !(reviewDraft.length || open.length);
+    const items = [
+      ...reviewDraft.map((c, i) => {
+        const p = make("p", c.path + ":" + c.line + " · " + c.body + ft(" · 未发送 "));
+        p.append(btn(ft("删除"), () => { reviewDraft.splice(i, 1); renderReview(); }));
+        return p;
+      }),
+      ...stored.map((c) => {
+        const p = make("p", c.path + ":" + c.line + " · " + c.body + " · " + (c.state === "resolved" ? ft("已解决") : c.state === "sent" ? ft("已发送，未解决") : ft("待发送")) + " ");
+        if (cap.control) p.append(btn(c.state === "resolved" ? ft("重新打开") : ft("标为已解决"), async () => {
+          await remote(host.id, scope, "/runs/" + run.id + "/comments-resolve", "POST", {
+            hostId: host.id, workspaceId: run.workspaceId, ids: [c.id], resolved: c.state !== "resolved",
+            ...(cap.operationGeneration !== undefined ? { operationGeneration: cap.operationGeneration } : {}),
+          });
+          await syncReview(version, true);
+        }));
+        return p;
+      }),
+    ];
+    section.replaceChildren(make("h3", ft("审查评论")), ...items, note, send,
+      make("p", canSend ? ft("未解决的评论会随每次发送重新带上。") : ft("智能体完成本轮后可以发送。")));
+    section.hidden = false;
+  }
+  // Polling must not wipe a half-written title or note: redraw only when the run moved on.
+  let reviewStamp = "";
+  async function syncReview(v = version, force = false) {
+    const run = currentRun();
+    if (!host || !run) { clearReview(); reviewStamp = ""; return; }
+    const key = timelineKey(run.id);
+    if (reviewKey !== key) { clearReview(); reviewKey = key; reviewStamp = ""; }
+    const stamp = run.lastSeq + ":" + run.state;
+    if (!force && stamp === reviewStamp) return;
+    reviewStamp = stamp;
+    const rv = reviewVersion, valid = () => v === version && rv === reviewVersion && runId === run.id;
+    if (features("review-comments")) {
+      const d = await remote(host.id, scope, "/runs/" + run.id + "/comments");
+      if (!valid()) return;
+      $("review").dataset.stored = JSON.stringify(d.comments);
+      await renderReview(d.comments);
+    }
+    if (!valid()) return;
+    await renderPullRequest(run, valid);
+    if (valid()) renderFiles(run);
+  }
+  async function renderPullRequest(run, valid) {
+    const section = $("pr");
+    const tree = cap.workspaces.find((w) => w.id === run.workspaceId);
+    if (!features("pull-requests") || !tree?.branch) { section.hidden = true; return; }
+    const status = await remote(host.id, scope, "/runs/" + run.id + "/pr");
+    if (!valid()) return;
+    const parts = [make("h3", ft("拉取请求 · ") + tree.branch)];
+    if (status.pr) {
+      const pr = status.pr;
+      const link = document.createElement("a"); link.href = pr.url; link.textContent = pr.url; link.target = "_blank"; link.rel = "noopener";
+      parts.push(link);
+      if (pr.unavailable) parts.push(make("p", ft("暂时无法读取状态（需要执行机上的 gh 登录）。")));
+      else parts.push(make("p", [pr.state + (pr.draft ? ft(" · 草稿") : ""),
+        ft("检查：通过 ") + pr.checks.passing + ft(" · 失败 ") + pr.checks.failing + ft(" · 进行中 ") + pr.checks.pending,
+        pr.review ? ft("评审：") + pr.review : ""].filter(Boolean).join(" · ")),
+        ...(pr.checks.failed.length ? [make("p", ft("失败的检查：") + pr.checks.failed.join(", "))] : []));
+      parts.push(btn(ft("刷新状态"), () => syncReview(version, true)));
+    }
+    const finished = ["completed", "cancelled", "failed"].includes(run.state);
+    if (cap.control && finished && !status.pr?.state?.match(/MERGED|CLOSED/)) {
+      const title = document.createElement("input"); title.maxLength = 200; title.setAttribute("aria-label", ft("标题"));
+      const draft = document.createElement("label"); const box = document.createElement("input"); box.type = "checkbox"; draft.append(box, " " + ft("作为草稿"));
+      const preview = make("div", "");
+      parts.push(btn(status.pr ? ft("推送新的改动") : ft("提交、推送并创建拉取请求"), async () => {
+        const body = { hostId: host.id, workspaceId: run.workspaceId, draft: box.checked, ...(title.value.trim() ? { title: title.value.trim() } : {}),
+          ...(cap.operationGeneration !== undefined ? { operationGeneration: cap.operationGeneration } : {}) };
+        const packet = await remote(host.id, scope, "/runs/" + run.id + "/pr-preview", "POST", body);
+        if (!valid()) return;
+        preview.replaceChildren(
+          make("p", ft("将以你在执行机上的 Git 身份提交 ") + packet.files.length + ft(" 个文件，推送 ") + packet.branch + ft(" 到 ") + packet.remote + ft("，然后向 ") + packet.base + ft(" 发起拉取请求。")),
+          make("pre", packet.title + "\n\n" + packet.body),
+          ...(packet.files.length ? [make("pre", packet.files.join("\n"))] : []),
+          btn(ft("确认推送"), async () => {
+            await mutate("/runs/" + run.id + "/pr", { ...body, previewToken: packet.previewToken, expiresAt: packet.expiresAt }, run.workspaceId);
+            await syncReview(version, true);
+          }));
+      }), make("label", ft("标题（可选，默认取自任务）")), title, draft, preview);
+    } else if (!finished && !status.pr) parts.push(make("p", ft("任务结束后可以提交并创建拉取请求。")));
+    section.replaceChildren(...parts);
+    section.hidden = false;
+  }
+  function renderFiles(run) {
+    const section = $("files");
+    if (!features("workspace-files")) { section.hidden = true; return; }
+    if (section.dataset.run === run.id && !section.hidden) return;
+    section.dataset.run = run.id;
+    const list = make("div", ""), view = make("div", "");
+    const search = document.createElement("input"); search.placeholder = ft("在工作区中搜索…"); search.maxLength = 200;
+    const go = (q) => remote(host.id, scope, "/runs/" + run.id + q);
+    const open = async (dir) => {
+      const d = await go("/files?path=" + encodeURIComponent(dir));
+      list.replaceChildren(
+        ...(dir ? [btn("..", () => open(dir.split("/").slice(0, -1).join("/")))] : []),
+        ...d.entries.map((e) => btn((e.kind === "dir" ? "▸ " : "") + e.name, () =>
+          e.kind === "dir" ? open((dir ? dir + "/" : "") + e.name) : show((dir ? dir + "/" : "") + e.name))));
+    };
+    const show = async (file) => {
+      const d = await go("/file?path=" + encodeURIComponent(file));
+      if (d.kind !== "text") { view.replaceChildren(make("p", file + " · " + d.kind + " · " + d.size + " bytes")); return; }
+      const pre = make("pre", d.content);
+      const parts = [make("h4", file), pre];
+      const live = runs.some((r) => r.workspaceId === run.workspaceId && ["preparing", "running", "waiting", "approval", "cancelling"].includes(r.state));
+      if (cap.control && !live && !file.split("/").some((p) => p.startsWith("."))) parts.push(btn(ft("编辑"), () => {
+        const area = document.createElement("textarea"); area.value = d.content; area.rows = 16;
+        view.replaceChildren(make("h4", file), area, btn(ft("保存"), async () => {
+          await remote(host.id, scope, "/runs/" + run.id + "/file-save", "POST", { hostId: host.id, workspaceId: run.workspaceId, path: file, content: area.value,
+            ...(cap.operationGeneration !== undefined ? { operationGeneration: cap.operationGeneration } : {}) });
+          notice(ft("已保存 ") + file); await show(file);
+        }));
+      }));
+      view.replaceChildren(...parts);
+    };
+    search.onkeydown = (e) => {
+      if (e.key !== "Enter" || !search.value.trim()) return;
+      e.preventDefault();
+      guard(async () => {
+        const d = await go("/search?q=" + encodeURIComponent(search.value.trim()));
+        list.replaceChildren(...d.matches.map((m) => btn(m.path + ":" + m.line + " · " + m.text.trim(), () => show(m.path))),
+          ...(d.matches.length ? [] : [make("p", ft("没有匹配。"))]));
+      });
+    };
+    const editors = host.local ? [["vscode", "VS Code"], ["cursor", "Cursor"], ["finder", "Finder"]].map(([app, label]) =>
+      btn(ft("在 ") + label + ft(" 中打开"), () => api("/api/fleet/open", { workspaceId: run.workspaceId, app }))) : [];
+    const details = document.createElement("details");
+    details.append(make("summary", ft("文件")), ...editors, search, list, view);
+    details.ontoggle = () => { if (details.open && !list.childElementCount) guard(() => open("")); };
+    section.replaceChildren(details);
+    section.hidden = false;
   }
   $("task-form").onsubmit = (e) => {
     e.preventDefault();

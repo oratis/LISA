@@ -28,6 +28,20 @@ import {
   type ScriptRun,
 } from "./lifecycle.js";
 import { fileSummary, restoreFile, restoreState } from "./restore.js";
+import {
+  composeReviewMessage,
+  listFiles,
+  MAX_COMMENTS,
+  openPullRequest,
+  planPullRequest,
+  pullRequestStatus,
+  readFile,
+  searchFiles,
+  validComments,
+  writeFile,
+  type CommentInput,
+  type PullRequestStatus,
+} from "./review.js";
 import { setTimeout as wait } from "node:timers/promises";
 import {
   type Approval,
@@ -121,7 +135,10 @@ type EventType =
   | "worktree_created"
   | "setup_started"
   | "setup_finished"
-  | "setup_skipped";
+  | "setup_skipped"
+  | "pr_opened"
+  | "pr_failed"
+  | "file_edited";
 const ACTIVE = "('preparing','running','waiting','approval','cancelling')";
 /** The device id of runs started from this Mac's own loopback page. */
 export const LOCAL_DEVICE = "0".repeat(32);
@@ -158,6 +175,9 @@ function viewerEvent(e: Record<string, unknown>) {
     setup_started: [],
     setup_finished: ["code"],
     setup_skipped: ["reason"],
+    pr_opened: ["url"],
+    pr_failed: [],
+    file_edited: ["target"],
   };
   return Object.fromEntries(
     ["seq", "at", "type", ...(fields[String(e.type)] ?? [])]
@@ -278,7 +298,9 @@ export class FleetHostService {
       CREATE TABLE IF NOT EXISTS viewers(run TEXT NOT NULL,host TEXT NOT NULL,device TEXT NOT NULL,pairing TEXT NOT NULL,PRIMARY KEY(run,host,device));
       CREATE TABLE IF NOT EXISTS viewer_ops(host TEXT,device TEXT,pairing TEXT,id TEXT,run TEXT,hash TEXT,status TEXT,at INTEGER,approval TEXT,PRIMARY KEY(host,device,pairing,id));
       CREATE TABLE IF NOT EXISTS events(run TEXT NOT NULL,seq INTEGER NOT NULL,at INTEGER NOT NULL,type TEXT NOT NULL,data TEXT NOT NULL,PRIMARY KEY(run,seq)) WITHOUT ROWID;
-      CREATE TABLE IF NOT EXISTS workspace_ports(workspace TEXT PRIMARY KEY,port INTEGER NOT NULL UNIQUE);`);
+      CREATE TABLE IF NOT EXISTS workspace_ports(workspace TEXT PRIMARY KEY,port INTEGER NOT NULL UNIQUE);
+      CREATE TABLE IF NOT EXISTS review_comments(id TEXT PRIMARY KEY,run TEXT NOT NULL,path TEXT NOT NULL,line INTEGER NOT NULL,body TEXT NOT NULL,state TEXT NOT NULL,turn INTEGER,created INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS pull_requests(run TEXT PRIMARY KEY,url TEXT NOT NULL,branch TEXT NOT NULL,commit_id TEXT,at INTEGER NOT NULL);`);
     const workspaceColumns = new Set(
       this.db
         .prepare("PRAGMA table_info(checkpoint_workspaces)")
@@ -723,6 +745,9 @@ export class FleetHostService {
           "worktree-merge",
           "task-worktrees",
           "run-queue",
+          "review-comments",
+          "pull-requests",
+          "workspace-files",
         ],
         concurrency: this.concurrency(),
         agents: this.agents(peer),
@@ -1999,6 +2024,11 @@ export class FleetHostService {
       )
       .run(key, value);
   }
+  workspaceRoot(id: string) {
+    const workspace = this.workspaces().find((w) => w.id === id && !w.archived);
+    if (!workspace) throw new FleetError(404, "workspace_not_found");
+    return workspace.root;
+  }
   /** This Mac's id for its own tasks: stable, and independent of any account link. */
   localHostId() {
     let id = this.setting("local_host_id", "");
@@ -2419,6 +2449,248 @@ export class FleetHostService {
       // a retry must never overwrite an intervening user edit.
       return this.read(peer, HOST_API + "/operations/" + op);
     }
+  }
+  /** Comments people left on a run's diff, with what became of them. */
+  comments(peer: FleetPeer, id: string) {
+    this.getRun(peer, id);
+    return {
+      comments: this.db
+        .prepare(
+          "SELECT id,path,line,body,state,turn,created FROM review_comments WHERE run=? ORDER BY created",
+        )
+        .all(id),
+    };
+  }
+  /**
+   * Send line comments back to the agent as one follow-up turn. New comments
+   * are stored first, keyed by the caller's ids so a retried request cannot
+   * duplicate them; every comment not yet resolved goes into the turn.
+   */
+  review(peer: FleetPeer, id: string, body: Body) {
+    const run = this.getRun(peer, id);
+    if (!peer.control || body.hostId !== peer.hostId || body.workspaceId !== run.workspace)
+      throw new FleetError(403, "control_denied");
+    const workspace = this.workspaces().find((w) => w.id === run.workspace)!;
+    const incoming = validComments(body.comments ?? [], workspace.root);
+    const ids = Array.isArray(body.commentIds) ? body.commentIds.map(uuid) : [];
+    if (ids.length !== incoming.length) throw new FleetError(400, "invalid_comments");
+    const note = body.note === undefined ? undefined : requiredText(body.note, 4000);
+    this.tx(() => {
+      incoming.forEach((c, i) =>
+        this.db
+          .prepare(
+            "INSERT OR IGNORE INTO review_comments(id,run,path,line,body,state,created) VALUES(?,?,?,?,?,'open',?)",
+          )
+          .run(ids[i]!, id, c.path, c.line, c.body, Date.now()),
+      );
+    });
+    const open = this.db
+      .prepare(
+        "SELECT id,path,line,body FROM review_comments WHERE run=? AND state!='resolved' ORDER BY created",
+      )
+      .all(id) as unknown as (CommentInput & { id: string })[];
+    if (!open.length && !note) throw new FleetError(400, "no_comments");
+    const text = composeReviewMessage(open, note);
+    const reply = this.mutate(peer, HOST_API + "/runs/" + id + "/messages", {
+      operationId: body.operationId,
+      hostId: body.hostId,
+      workspaceId: body.workspaceId,
+      operationGeneration: body.operationGeneration,
+      text,
+    });
+    const turn = this.turns.get(id) ?? null;
+    this.tx(() => {
+      for (const c of open)
+        this.db
+          .prepare(
+            "UPDATE review_comments SET state='sent',turn=? WHERE id=? AND state!='resolved'",
+          )
+          .run(turn, c.id);
+    });
+    return reply;
+  }
+  resolveComments(peer: FleetPeer, id: string, body: Body) {
+    const run = this.getRun(peer, id);
+    if (!peer.control || body.hostId !== peer.hostId || body.workspaceId !== run.workspace)
+      throw new FleetError(403, "control_denied");
+    if (!Array.isArray(body.ids) || body.ids.length > MAX_COMMENTS)
+      throw new FleetError(400, "invalid_comments");
+    const resolved = body.resolved !== false;
+    this.tx(() => {
+      for (const commentId of body.ids as unknown[])
+        this.db
+          .prepare("UPDATE review_comments SET state=? WHERE id=? AND run=?")
+          .run(resolved ? "resolved" : "open", uuid(commentId), id);
+    });
+    return this.comments(peer, id);
+  }
+  /** The task's request and outcome, as a pull request's default title and body. */
+  private pullRequestText(run: RunRow) {
+    const request = String(
+      this.db.prepare("SELECT request FROM turn_context WHERE run=? AND turn=1").get(run.id)
+        ?.request ?? "",
+    );
+    const title =
+      request
+        .split("\n")
+        .map((l) => l.trim())
+        .find(Boolean)
+        ?.slice(0, 72) || "Changes from a LISA task";
+    const result = String(run.result ?? "").slice(-2000);
+    return {
+      title,
+      body:
+        `Made by ${run.agent} in a LISA Fleet task.\n\n## Request\n\n${request.slice(0, 1500)}` +
+        (result ? `\n\n## Agent's summary\n\n${result}` : ""),
+    };
+  }
+  private prPlan(peer: FleetPeer, id: string, body: Body) {
+    const run = this.getRun(peer, id);
+    if (!peer.control || body.hostId !== peer.hostId || body.workspaceId !== run.workspace)
+      throw new FleetError(403, "control_denied");
+    if (!["completed", "cancelled", "failed", "waiting"].includes(run.state) || this.setups.has(id))
+      throw new FleetError(409, "run_not_finished");
+    if (run.state === "waiting" && this.sessions.has(id))
+      throw new FleetError(409, "finish_source_first");
+    const workspace = this.workspaces().find((w) => w.id === run.workspace)!;
+    if (!workspace.taskBranch || workspace.archived)
+      throw new FleetError(409, "pr_requires_task_worktree");
+    const text = this.pullRequestText(run);
+    const plan = planPullRequest(workspace.root, workspace.taskBranch, {
+      title: body.title === undefined ? text.title : requiredText(body.title, 200),
+      body: body.body === undefined ? text.body : requiredText(body.body, 20000),
+      draft: body.draft === true,
+      base: body.base === undefined ? undefined : requiredText(body.base, 200),
+    });
+    return { run, workspace, plan };
+  }
+  /** What a push and pull request would do. Nothing leaves the machine here. */
+  previewPullRequest(peer: FleetPeer, id: string, body: Body) {
+    const { plan } = this.prPlan(peer, id, body);
+    const expiresAt = Date.now() + 10 * 60_000;
+    const previewToken = crypto
+      .createHmac("sha256", this.handoffKey)
+      .update(JSON.stringify(["pr", id, peer.deviceId, plan, expiresAt]))
+      .digest("hex");
+    return { ...plan, expiresAt, previewToken };
+  }
+  /** Commit, push and open the pull request exactly as previewed. */
+  pullRequest(peer: FleetPeer, id: string, body: Body) {
+    this.assertGeneration(body);
+    const op = uuid(body.operationId);
+    const prior = this.db.prepare("SELECT url FROM pull_requests WHERE run=?").get(id);
+    const receipt = this.db
+      .prepare("SELECT status FROM ops WHERE host=? AND device=? AND id=?")
+      .get(peer.hostId, peer.deviceId, op);
+    if (receipt)
+      return {
+        run: this.view(this.getRun(peer, id), peer),
+        url: prior?.url ?? null,
+        status: receipt.status,
+      };
+    const { run, workspace, plan } = this.prPlan(peer, id, body);
+    const expiresAt = Number(body.expiresAt);
+    const expected = crypto
+      .createHmac("sha256", this.handoffKey)
+      .update(JSON.stringify(["pr", id, peer.deviceId, plan, expiresAt]))
+      .digest("hex");
+    if (
+      !Number.isFinite(expiresAt) ||
+      expiresAt < Date.now() ||
+      typeof body.previewToken !== "string" ||
+      body.previewToken.length !== expected.length ||
+      !crypto.timingSafeEqual(Buffer.from(body.previewToken), Buffer.from(expected))
+    )
+      throw new FleetError(409, "pr_preview_expired");
+    if (this.workspacesBusy(run.workspace)) throw new FleetError(409, "host_busy");
+    // The receipt is durable before anything leaves the machine; a crash leaves it unknown.
+    this.tx(() =>
+      this.db
+        .prepare("INSERT INTO ops VALUES(?,?,?,?,?,?,?,'unknown')")
+        .run(
+          peer.hostId,
+          peer.deviceId,
+          op,
+          digest(JSON.stringify(["pr", id, body.previewToken])),
+          id,
+          "pr",
+          Date.now(),
+        ),
+    );
+    let opened: { commit: string; url: string };
+    try {
+      opened = openPullRequest(workspace.root, plan, { hooks: body.hooks === true });
+    } catch (err) {
+      this.tx(() =>
+        this.record(id, "pr_failed", {
+          reason:
+            err instanceof FleetError
+              ? err.message
+              : String((err as { stderr?: unknown }).stderr ?? (err as Error).message)
+                  .trim()
+                  .slice(-300),
+        }),
+      );
+      throw err instanceof FleetError ? err : new FleetError(502, "pr_failed");
+    }
+    this.tx(() => {
+      this.db
+        .prepare(
+          "INSERT INTO pull_requests(run,url,branch,commit_id,at) VALUES(?,?,?,?,?) ON CONFLICT(run) DO UPDATE SET url=excluded.url,commit_id=excluded.commit_id,at=excluded.at",
+        )
+        .run(id, opened.url, plan.branch, opened.commit, Date.now());
+      this.db
+        .prepare("UPDATE ops SET status='accepted' WHERE host=? AND device=? AND id=?")
+        .run(peer.hostId, peer.deviceId, op);
+      this.record(id, "pr_opened", { url: opened.url, commit: opened.commit, branch: plan.branch });
+    });
+    return {
+      run: this.view(run, peer),
+      url: opened.url,
+      commit: opened.commit,
+      status: "accepted",
+    };
+  }
+  private prStatusCache = new Map<string, { at: number; value: PullRequestStatus }>();
+  /** The pull request a run opened, with its checks and review, refreshed at most every 30 s. */
+  pullRequestOf(peer: FleetPeer, id: string) {
+    const run = this.getRun(peer, id);
+    const row = this.db
+      .prepare("SELECT url,branch,commit_id FROM pull_requests WHERE run=?")
+      .get(id);
+    if (!row) return { pr: null };
+    const cached = this.prStatusCache.get(id);
+    if (cached && Date.now() - cached.at < 30_000) return { pr: cached.value };
+    const workspace = this.workspaces().find((w) => w.id === run.workspace);
+    try {
+      const value = pullRequestStatus(workspace?.root ?? process.cwd(), String(row.url));
+      this.prStatusCache.set(id, { at: Date.now(), value });
+      return { pr: value };
+    } catch {
+      return { pr: { url: String(row.url), unavailable: true } };
+    }
+  }
+  /** Files of a run's workspace: a directory listing, one file, or a text search. */
+  browse(peer: FleetPeer, id: string, kind: "files" | "file" | "search", query: URLSearchParams) {
+    const run = this.getRun(peer, id);
+    const workspace = this.workspaces().find((w) => w.id === run.workspace);
+    if (!workspace || workspace.archived) throw new FleetError(409, "workspace_archived");
+    if (kind === "files") return listFiles(workspace.root, query.get("path") ?? "");
+    if (kind === "file") return readFile(workspace.root, query.get("path"));
+    return searchFiles(workspace.root, query.get("q"));
+  }
+  /** A small hand edit to a file while no agent is working in the workspace. */
+  saveFile(peer: FleetPeer, id: string, body: Body) {
+    this.assertGeneration(body);
+    const run = this.getRun(peer, id);
+    if (!peer.control || body.hostId !== peer.hostId || body.workspaceId !== run.workspace)
+      throw new FleetError(403, "control_denied");
+    if (this.workspacesBusy(run.workspace)) throw new FleetError(409, "host_busy");
+    const workspace = this.workspaces().find((w) => w.id === run.workspace)!;
+    if (workspace.archived) throw new FleetError(409, "workspace_archived");
+    const saved = writeFile(workspace.root, body.path, body.content);
+    this.tx(() => this.record(id, "file_edited", { target: saved.path, by: "person" }));
+    return saved;
   }
   checkpointRuns() {
     return this.db

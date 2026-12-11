@@ -293,3 +293,10 @@ main { max-width: 1116px; padding: 12px 28px 36px; }
 .script-trust pre { margin: 4px 0; white-space: pre-wrap; }
 #workbench-row { display: flex; gap: 8px; align-items: center; margin: 8px 0 0; }
 #workbench-row input { width: auto; margin: 0; }
+/* Review loop */
+#change-patch .commentable { cursor: pointer; display: block; }
+#change-patch .commentable:hover { background: var(--accent-soft); }
+.panel { border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px; margin: 12px 0; }
+.panel textarea, .panel input:not([type="checkbox"]) { width: 100%; box-sizing: border-box; margin: 6px 0; }
+.panel pre { white-space: pre-wrap; max-height: 360px; overflow: auto; }
+.panel button { margin: 4px 6px 4px 0; }

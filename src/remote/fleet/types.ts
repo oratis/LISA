@@ -57,12 +57,14 @@ export function fleetRoute(method: string, path: string): boolean {
       /^\/runs\/[a-f0-9-]{36}\/changes(?:\/\d{1,6}(?:\/\d{1,4})?)?$/.test(suffix) ||
       /^\/(?:runs|operations)\/[a-f0-9-]{36}$/.test(suffix) ||
       // The cursor has one canonical spelling, so the allow-list stays an exact match.
-      /^\/runs\/[a-f0-9-]{36}\/events(?:\?after=\d{1,15}(?:&limit=\d{1,3})?)?$/.test(suffix)
+      /^\/runs\/[a-f0-9-]{36}\/events(?:\?after=\d{1,15}(?:&limit=\d{1,3})?)?$/.test(suffix) ||
+      /^\/runs\/[a-f0-9-]{36}\/(?:comments|pr)$/.test(suffix) ||
+      /^\/runs\/[a-f0-9-]{36}\/(?:files|file|search)(?:\?(?:path|q)=[^#\s]{0,1100})?$/.test(suffix)
     );
   return (
     method === "POST" &&
     (suffix === "/runs" ||
-      /^\/runs\/[a-f0-9-]{36}\/(?:messages|decisions|cancel|handoff-preview|handoff|restore-preview|restore|continue-preview|continue|merge-preview|merge)$/.test(
+      /^\/runs\/[a-f0-9-]{36}\/(?:messages|decisions|cancel|handoff-preview|handoff|restore-preview|restore|continue-preview|continue|merge-preview|merge|review|comments-resolve|pr-preview|pr|file-save)$/.test(
         suffix,
       ))
   );

@@ -1,4 +1,5 @@
 import type { RemoteHost } from "../host.js";
+import { spawn } from "node:child_process";
 import os from "node:os";
 import path from "node:path";
 import { FleetHostService, LOCAL_DEVICE } from "./host-service.js";
@@ -22,6 +23,31 @@ import { selectSecretBackend } from "../../warden/secrets-open.js";
 import { KeychainSecretStore } from "../../warden/secrets-keychain.js";
 import { EncryptedFileSecretStore, localKeyFile } from "../../warden/secrets-file.js";
 import { loadControlPolicy } from "../../control/policy.js";
+
+/** Editors a workspace can open in, by their macOS application names and CLIs. */
+const EDITORS: Record<string, { app: string; cli: string }> = {
+  vscode: { app: "Visual Studio Code", cli: "code" },
+  cursor: { app: "Cursor", cli: "cursor" },
+  zed: { app: "Zed", cli: "zed" },
+  xcode: { app: "Xcode", cli: "xed" },
+  finder: { app: "Finder", cli: "xdg-open" },
+  terminal: { app: "Terminal", cli: "x-terminal-emulator" },
+};
+/** Open a registered workspace in an editor on this Mac. Only this Mac's owner can ask. */
+function openWorkspace(root: string, app: unknown) {
+  const editor = typeof app === "string" ? EDITORS[app] : undefined;
+  if (!editor) throw new FleetError(400, "unknown_editor");
+  const [command, args] =
+    process.platform === "darwin"
+      ? ["/usr/bin/open", ["-a", editor.app, root]]
+      : [editor.cli, [root]];
+  const child = spawn(command, args, { detached: true, stdio: "ignore" });
+  child.on("error", () => {
+    /* reported as opened; a missing editor shows nothing */
+  });
+  child.unref();
+  return { opened: true, app };
+}
 
 export class FleetApi {
   readonly host: FleetHostService;
@@ -75,6 +101,26 @@ export class FleetApi {
     body: Record<string, unknown>,
   ) {
     if (method === "POST") this.host.assertGeneration(body);
+    const review = /^\/api\/agent-host\/v1\/runs\/([a-f0-9-]{36})\/([a-z-]+)(?:\?(.*))?$/.exec(
+      route,
+    );
+    if (review) {
+      const id = uuid(review[1]),
+        action = review[2],
+        query = new URLSearchParams(review[3] ?? "");
+      if (method === "GET" && action === "comments") return this.host.comments(effective, id);
+      if (method === "GET" && action === "pr") return this.host.pullRequestOf(effective, id);
+      if (method === "GET" && (action === "files" || action === "file" || action === "search"))
+        return this.host.browse(effective, id, action, query);
+      if (method === "POST" && action === "review") return this.host.review(effective, id, body);
+      if (method === "POST" && action === "comments-resolve")
+        return this.host.resolveComments(effective, id, body);
+      if (method === "POST" && action === "pr-preview")
+        return this.host.previewPullRequest(effective, id, body);
+      if (method === "POST" && action === "pr") return this.host.pullRequest(effective, id, body);
+      if (method === "POST" && action === "file-save")
+        return this.host.saveFile(effective, id, body);
+    }
     if (method === "POST" && route.endsWith("/continue-preview"))
       return this.host.previewContinuation(effective, uuid(route.split("/").at(-2)), body);
     if (method === "POST" && route.endsWith("/handoff-preview"))
@@ -162,6 +208,8 @@ export class FleetApi {
         return this.host.configureStorage(body);
       case "/api/fleet/concurrency":
         return this.host.configureConcurrency(body.limit);
+      case "/api/fleet/open":
+        return openWorkspace(this.host.workspaceRoot(uuid(body.workspaceId)), body.app);
       case "/api/fleet/scripts/trust":
         if (typeof body.trusted !== "boolean") throw new FleetError(400, "invalid_trust");
         return this.host.trustScripts(uuid(body.workspaceId), body.hash, body.trusted);
