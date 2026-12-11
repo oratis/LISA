@@ -10,7 +10,9 @@ import {
   FleetCheckpoints,
   fleetGit,
   createCheckpointWorkspace,
+  removeTaskWorktree,
   repositoryIdentity,
+  taskBranchName,
   type Snapshot,
 } from "./checkpoints.js";
 import { prepareMerge, cleanupOwnedWorktree } from "./merge.js";
@@ -42,6 +44,9 @@ interface Workspace {
   inode: string;
   checkpoints: number;
   archived: number;
+  /** Set for a worktree made for one task: its branch, and the workspace it came from. */
+  taskBranch: string | null;
+  taskSource: string | null;
 }
 interface RunRow {
   id: string;
@@ -97,8 +102,20 @@ type EventType =
   | "handoff_started"
   | "file_restored"
   | "continuation_started"
-  | "worktree_merged";
-const ACTIVE = "('running','waiting','approval','cancelling')";
+  | "worktree_merged"
+  | "run_queued"
+  | "worktree_created"
+  | "setup_started"
+  | "setup_finished"
+  | "setup_skipped";
+const ACTIVE = "('preparing','running','waiting','approval','cancelling')";
+/** The device id of runs started from this Mac's own loopback page. */
+export const LOCAL_DEVICE = "0".repeat(32);
+const DEFAULT_CONCURRENCY = 2,
+  MAX_CONCURRENCY = 8,
+  // Registered workspaces a person chose, and worktrees made for single tasks.
+  MAX_WORKSPACES = 32,
+  MAX_TASK_WORKTREES = 64;
 // Timeline bounds. A long run drops its oldest entries and reports the gap.
 const MAX_EVENTS = 500,
   MAX_PAGE = 100,
@@ -122,6 +139,11 @@ function viewerEvent(e: Record<string, unknown>) {
     file_restored: ["turn", "target"],
     continuation_started: ["agent"],
     worktree_merged: ["turn", "commit", "cleaned"],
+    run_queued: [],
+    worktree_created: ["branch"],
+    setup_started: [],
+    setup_finished: ["code"],
+    setup_skipped: ["reason"],
   };
   return Object.fromEntries(
     ["seq", "at", "type", ...(fields[String(e.type)] ?? [])]
@@ -204,6 +226,8 @@ export class FleetHostService {
   private readonly timers = new Map<string, NodeJS.Timeout>();
   private readonly turns = new Map<string, number>();
   private retentionTimer?: NodeJS.Timeout;
+  private drainTimer?: NodeJS.Timeout;
+  private draining = false;
   private closing = false;
   private closed = false;
   private drained!: () => void;
@@ -244,7 +268,9 @@ export class FleetHostService {
         .all()
         .map((c) => c.name),
     );
-    for (const column of ["source", "source_identity", "base", "branch"])
+    // task_branch: a worktree made for one task, on its own branch. Its grant
+    // follows the source workspace, and it can be pushed for review.
+    for (const column of ["source", "source_identity", "base", "branch", "task_branch"])
       if (!workspaceColumns.has(column))
         this.db.exec(`ALTER TABLE checkpoint_workspaces ADD COLUMN ${column} TEXT`);
     if (!workspaceColumns.has("removed"))
@@ -322,10 +348,13 @@ export class FleetHostService {
       }
     });
     this.recovered = Promise.all(live.map((o) => this.stopOrphan(o))).then(() => undefined);
+    // Queued tasks never started, so starting them after a restart is what was asked.
+    void this.recovered.then(() => this.scheduleDrain());
     this.retentionTimer = setInterval(() => {
       if (!this.closing)
         try {
           this.applyRetention();
+          this.drainQueue();
         } catch {
           /* Retry maintenance; never interrupt an agent. */
         }
@@ -413,11 +442,25 @@ export class FleetHostService {
   workspaces(): Workspace[] {
     return this.db
       .prepare(
-        "SELECT workspaces.*,EXISTS(SELECT 1 FROM checkpoint_workspaces c WHERE c.workspace=workspaces.id) AS checkpoints,COALESCE((SELECT removed FROM checkpoint_workspaces c WHERE c.workspace=workspaces.id),0) AS archived FROM workspaces ORDER BY name",
+        "SELECT workspaces.*,EXISTS(SELECT 1 FROM checkpoint_workspaces c WHERE c.workspace=workspaces.id) AS checkpoints,COALESCE((SELECT removed FROM checkpoint_workspaces c WHERE c.workspace=workspaces.id),0) AS archived,(SELECT task_branch FROM checkpoint_workspaces c WHERE c.workspace=workspaces.id) AS taskBranch,(SELECT source FROM checkpoint_workspaces c WHERE c.workspace=workspaces.id AND c.task_branch IS NOT NULL) AS taskSource FROM workspaces ORDER BY name",
       )
       .all() as unknown as Workspace[];
   }
-  register(name: unknown, directory: unknown) {
+  /**
+   * A grant names the workspaces a person chose. A worktree made for one task
+   * inside such a workspace is covered by the same grant; a worktree the owner
+   * made by hand is not, and still needs its own.
+   */
+  private granted(grant: FleetGrant, workspace: string) {
+    if (grant.workspaces.includes(workspace)) return true;
+    const source = this.db
+      .prepare(
+        "SELECT source FROM checkpoint_workspaces WHERE workspace=? AND task_branch IS NOT NULL",
+      )
+      .get(workspace)?.source;
+    return typeof source === "string" && grant.workspaces.includes(source);
+  }
+  register(name: unknown, directory: unknown, task = false) {
     const value = requiredText(directory, 2048);
     if (!path.isAbsolute(value)) throw new FleetError(400, "absolute_directory_required");
     let root: string;
@@ -446,9 +489,10 @@ export class FleetHostService {
     const existing = workspaces.find((w) => fold(w.root) === fold(root));
     const token = inode(root);
     if (existing && existing.inode !== token) throw new FleetError(409, "workspace_replaced");
+    const open = workspaces.filter((w) => !w.archived && !!w.taskBranch === task).length;
     if (
       !existing &&
-      (workspaces.filter((w) => !w.archived).length >= 32 ||
+      (open >= (task ? MAX_TASK_WORKTREES : MAX_WORKSPACES) ||
         workspaces.some((w) => within(root, w.root) || within(w.root, root)))
     )
       throw new FleetError(409, "workspace_overlap_or_limit");
@@ -464,7 +508,7 @@ export class FleetHostService {
     const r = this.db
       .prepare("SELECT * FROM runs WHERE id=? AND host=? AND device=?")
       .get(id, peer.hostId, peer.deviceId) as unknown as RunRow | undefined;
-    if (!r || !peer.workspaces.includes(r.workspace)) throw new FleetError(404, "run_not_found");
+    if (!r || !this.granted(peer, r.workspace)) throw new FleetError(404, "run_not_found");
     return r;
   }
   private adapter(agent: FleetAgent) {
@@ -480,12 +524,51 @@ export class FleetHostService {
       throw new FleetError(400, "invalid_agent");
     return value;
   }
+  /** Ledger-wide maintenance (cleanup, clearing) needs no agent running at all. */
   private hostBusy() {
     return !!(
       this.db.prepare("SELECT 1 FROM maintenance").get() ||
       this.sessions.size ||
       this.db.prepare(`SELECT 1 FROM runs WHERE state IN ${ACTIVE} LIMIT 1`).get()
     );
+  }
+  concurrency() {
+    const value = Math.trunc(Number(this.setting("concurrency", String(DEFAULT_CONCURRENCY))));
+    return Math.min(
+      Math.max(Number.isFinite(value) ? value : DEFAULT_CONCURRENCY, 1),
+      MAX_CONCURRENCY,
+    );
+  }
+  /** Runs holding a slot: active in the ledger, or with a process this backend still owns. */
+  private activeRuns() {
+    const runs = new Map<string, string>();
+    for (const r of this.db.prepare(`SELECT id,workspace FROM runs WHERE state IN ${ACTIVE}`).all())
+      runs.set(String(r.id), String(r.workspace));
+    for (const id of this.sessions.keys())
+      if (!runs.has(id))
+        runs.set(
+          id,
+          String(this.db.prepare("SELECT workspace FROM runs WHERE id=?").get(id)?.workspace),
+        );
+    return runs;
+  }
+  /**
+   * A new agent needs a free slot, and a workspace no other agent is writing to.
+   * Two tasks in one repository run side by side in their own worktrees.
+   */
+  private slotBusy(workspace?: string) {
+    if (this.db.prepare("SELECT 1 FROM maintenance").get()) return true;
+    const runs = this.activeRuns();
+    return (
+      runs.size >= this.concurrency() ||
+      (workspace !== undefined && [...runs.values()].includes(workspace))
+    );
+  }
+  /** Writing into these workspaces (a merge, a restore) waits for agents working in them. */
+  private workspacesBusy(...workspaces: string[]) {
+    if (this.db.prepare("SELECT 1 FROM maintenance").get()) return true;
+    const active = new Set(this.activeRuns().values());
+    return workspaces.some((w) => active.has(w));
   }
   private agents(peer: FleetPeer) {
     return (["claude-code", "codex", "codex-workspace"] as const).map((id) => {
@@ -495,12 +578,14 @@ export class FleetHostService {
         id,
         mode: id === "codex" ? "packet-review" : "workspace-edit",
         unavailable,
-        start: peer.control && !unavailable && !this.hostBusy(),
+        start: peer.control && !unavailable && !this.slotBusy(),
+        // Busy slots do not refuse work: a new task can wait its turn.
+        queue: peer.control && !unavailable,
       };
     });
   }
   private observations(peer: FleetPeer) {
-    const workspaces = this.workspaces().filter((w) => peer.workspaces.includes(w.id));
+    const workspaces = this.workspaces().filter((w) => this.granted(peer, w.id));
     return (this.options.observed?.() ?? [])
       .flatMap((session) => {
         if (session.controllable || !["claude-code", "codex"].includes(session.agent)) return [];
@@ -529,9 +614,12 @@ export class FleetHostService {
     const tip = this.db
       .prepare("SELECT seq,at FROM events WHERE run=? ORDER BY seq DESC LIMIT 1")
       .get(r.id);
+    const source = this.workspaces().find((w) => w.id === r.workspace)?.taskSource;
     return {
       id: r.id,
       workspaceId: r.workspace,
+      // A task's own worktree belongs under the workspace it was started from.
+      ...(source ? { sourceWorkspaceId: source } : {}),
       hostId: r.host,
       agent: r.agent,
       kind: "managed",
@@ -549,7 +637,7 @@ export class FleetHostService {
           !this.workspaces().find((w) => w.id === r.workspace)?.archived &&
             !!recipient &&
             !recipient.reason() &&
-            !this.hostBusy() &&
+            !this.slotBusy(r.workspace) &&
             !!this.db
               .prepare(
                 "SELECT 1 FROM turn_context c JOIN checkpoints p ON p.run=c.run AND p.turn=c.turn WHERE c.run=? AND json_extract(p.before,'$.status')='ready' AND json_extract(p.after,'$.status')='ready' LIMIT 1",
@@ -612,7 +700,10 @@ export class FleetHostService {
           "operation-generation",
           "task-continuation",
           "worktree-merge",
+          "task-worktrees",
+          "run-queue",
         ],
+        concurrency: this.concurrency(),
         agents: this.agents(peer),
         hostId: peer.hostId,
         instanceId: this.epoch,
@@ -620,12 +711,13 @@ export class FleetHostService {
         control: peer.control,
         unavailable: this.runner.reason(),
         workspaces: this.workspaces()
-          .filter((w) => peer.workspaces.includes(w.id))
-          .map(({ id, name, checkpoints, archived }) => ({
+          .filter((w) => this.granted(peer, w.id))
+          .map(({ id, name, checkpoints, archived, taskBranch, taskSource }) => ({
             id,
             name,
             checkpoints: !!checkpoints,
             archived: !!archived,
+            ...(taskBranch ? { branch: taskBranch, sourceId: taskSource } : {}),
           })),
       };
     if (route === HOST_API + "/runs") {
@@ -633,9 +725,7 @@ export class FleetHostService {
         .prepare("SELECT * FROM runs WHERE host=? AND device=? ORDER BY created DESC LIMIT 20")
         .all(peer.hostId, peer.deviceId) as unknown as RunRow[];
       return {
-        runs: all
-          .filter((r) => peer.workspaces.includes(r.workspace))
-          .map((r) => this.view(r, peer)),
+        runs: all.filter((r) => this.granted(peer, r.workspace)).map((r) => this.view(r, peer)),
         operationGeneration: this.operationGeneration(),
         observations: this.observations(peer),
         agents: this.agents(peer),
@@ -684,7 +774,7 @@ export class FleetHostService {
     this.assertGeneration(body);
     const op = uuid(body.operationId);
     const workspaceId = uuid(body.workspaceId);
-    if (body.hostId !== peer.hostId || !peer.control || !peer.workspaces.includes(workspaceId))
+    if (body.hostId !== peer.hostId || !peer.control || !this.granted(peer, workspaceId))
       throw new FleetError(403, "control_denied");
     const handoff = route.endsWith("/handoff"),
       continuation = route.endsWith("/continue");
@@ -706,9 +796,22 @@ export class FleetHostService {
     const fields = [route, workspaceId, text, approvalId, body.allow];
     if (body.agent !== undefined || handoff || continuation)
       fields.push(body.agent, body.turn, body.verification, body.previewToken, body.expiresAt);
+    // Options added later join the receipt only when sent, so older receipts still match.
+    if (body.isolation !== undefined || body.queue !== undefined || body.base !== undefined)
+      fields.push(body.isolation, body.queue, body.base);
+    if (body.isolation !== undefined && body.isolation !== "worktree" && body.isolation !== "none")
+      throw new FleetError(400, "invalid_isolation");
+    if (body.queue !== undefined && typeof body.queue !== "boolean")
+      throw new FleetError(400, "invalid_queue");
+    const isolate = start && !handoff && !continuation && body.isolation === "worktree";
+    if (!isolate && body.base !== undefined) throw new FleetError(400, "base_requires_worktree");
     const hash = digest(JSON.stringify(fields));
     const workspace = this.workspaces().find((w) => w.id === workspaceId);
     if (!workspace) throw new FleetError(404, "workspace_not_found");
+    // The workspace the agent works in: the chosen one, or a new worktree inside it.
+    let runWorkspace = workspace,
+      queued = false,
+      madeWorktree: { source: string; root: string; branch: string } | undefined;
     this.db.exec("BEGIN IMMEDIATE");
     try {
       // A different backend may have cleared the ledger after preflight.
@@ -745,22 +848,42 @@ export class FleetHostService {
         if (!adapter) throw new FleetError(503, "agent_unavailable");
         const reason = adapter.reason();
         if (reason) throw new FleetError(503, reason);
-        if (this.hostBusy()) throw new FleetError(409, "host_busy");
+        if (
+          isolate &&
+          this.db.prepare("SELECT 1 FROM checkpoint_workspaces WHERE workspace=?").get(workspaceId)
+        )
+          throw new FleetError(409, "worktree_in_worktree");
+        queued = this.slotBusy(isolate ? undefined : workspaceId);
+        if (queued && body.queue !== true) throw new FleetError(409, "host_busy");
+        if (isolate) {
+          const made = this.createTaskWorktree(workspace, text!, runId, body.base);
+          madeWorktree = { source: workspace.root, root: made.workspace.root, branch: made.branch };
+          runWorkspace = made.workspace;
+        }
         this.db
           .prepare(
-            "INSERT INTO runs(id,host,device,workspace,epoch,state,result,pending,created,backend,agent) VALUES(?,?,?,?,?,'running','',NULL,?,?,?)",
+            "INSERT INTO runs(id,host,device,workspace,epoch,state,result,pending,created,backend,agent) VALUES(?,?,?,?,?,?,'',NULL,?,?,?)",
           )
           .run(
             runId,
             peer.hostId,
             peer.deviceId,
-            workspaceId,
+            runWorkspace.id,
             this.epoch,
+            queued ? "queued" : "running",
             Date.now(),
             process.pid,
             agent,
           );
-        this.record(runId, "turn_started", { turn: 1, prompt: text!.slice(0, PROMPT_EXCERPT) });
+        if (madeWorktree)
+          this.record(runId, "worktree_created", {
+            branch: madeWorktree.branch,
+            workspaceId: runWorkspace.id,
+            sourceWorkspaceId: workspaceId,
+          });
+        if (queued) this.record(runId, "run_queued");
+        else
+          this.record(runId, "turn_started", { turn: 1, prompt: text!.slice(0, PROMPT_EXCERPT) });
         this.db.prepare("INSERT INTO turn_context VALUES(?,1,?,NULL)").run(runId, text!);
         if (handoff) {
           const source = uuid(route.split("/").at(-2));
@@ -774,7 +897,10 @@ export class FleetHostService {
         }
       } else {
         const r = this.getRun(peer, runId);
-        if (r.workspace !== workspaceId || !this.sessions.has(runId))
+        if (
+          r.workspace !== workspaceId ||
+          (!this.sessions.has(runId) && !(action === "cancel" && r.state === "queued"))
+        )
           throw new FleetError(409, "run_not_active");
         if (r.state === "cancelling") throw new FleetError(409, "run_stopping");
         const actions = this.view(r, peer).capabilities;
@@ -808,6 +934,8 @@ export class FleetHostService {
       this.db.exec("COMMIT");
     } catch (err) {
       if (this.db.isTransaction) this.db.exec("ROLLBACK");
+      if (madeWorktree)
+        removeTaskWorktree(madeWorktree.source, madeWorktree.root, madeWorktree.branch);
       throw err;
     }
 
@@ -815,103 +943,7 @@ export class FleetHostService {
     // unknown receipt, durably paired with the original run and payload hash.
     try {
       if (start) {
-        let blocked = 0;
-        this.turns.set(runId, 1);
-        this.beginCheckpoint(runId, 1, workspace);
-        const turn = () => this.turns.get(runId) ?? 0;
-        const launched = Date.now();
-        const session = this.adapter(agent)!.start(workspace.root, {
-          approval: (a, closed) =>
-            this.tx(() => {
-              const applied = this.db
-                .prepare("UPDATE runs SET pending=?,state=? WHERE id=? AND state!='cancelling'")
-                .run(a ? JSON.stringify(a) : null, a ? "approval" : "running", runId).changes;
-              if (!applied) return;
-              // The card shows the tool and its target. Full input stays on the run view.
-              if (a)
-                this.record(runId, "approval_requested", {
-                  turn: turn(),
-                  approvalId: a.id,
-                  tool: a.tool,
-                  target: target(workspace.root, a.input.file_path),
-                  expiresAt: a.expiresAt,
-                });
-              else if (closed)
-                this.record(runId, "approval_resolved", {
-                  turn: turn(),
-                  approvalId: closed.id,
-                  outcome: closed.outcome,
-                });
-            }),
-          blocked: (tool, file) => {
-            if (++blocked <= MAX_BLOCKED_PER_TURN)
-              this.tx(() =>
-                this.record(runId, "tool_blocked", {
-                  turn: turn(),
-                  tool,
-                  target: target(workspace.root, file),
-                }),
-              );
-          },
-          result: (value, error) => {
-            const cancelling =
-              this.db.prepare("SELECT state FROM runs WHERE id=?").get(runId)?.state ===
-              "cancelling";
-            if (!cancelling) this.endCheckpoint(runId, turn(), workspace, "complete");
-            this.tx(() => {
-              this.db
-                .prepare("UPDATE turn_context SET result=? WHERE run=? AND turn=?")
-                .run(value.slice(-16000), runId, turn());
-              this.closePending(runId, "withdrawn");
-              const applied = this.db
-                .prepare(
-                  "UPDATE runs SET result=?,state=?,pending=NULL WHERE id=? AND state!='cancelling'",
-                )
-                .run(value, error ? "failed" : "waiting", runId).changes;
-              if (applied)
-                this.record(runId, error ? "turn_failed" : "turn_completed", {
-                  turn: turn(),
-                  result: value.slice(-RESULT_EXCERPT),
-                  ...(value.length > RESULT_EXCERPT ? { truncated: true } : {}),
-                  ...(blocked ? { blocked } : {}),
-                });
-            });
-            blocked = 0;
-            if (error) this.sessions.get(runId)?.cancel();
-          },
-          exit: (err) => {
-            this.endCheckpoint(runId, turn(), workspace, "interrupted");
-            this.sessions.delete(runId);
-            clearTimeout(this.timers.get(runId));
-            this.timers.delete(runId);
-            this.tx(() => {
-              this.closePending(runId, "cancelled");
-              this.db
-                .prepare(
-                  `UPDATE runs SET pending=NULL,state=CASE WHEN state='cancelling' THEN 'cancelled' WHEN state='waiting' AND ?='' THEN 'completed' ELSE 'failed' END,
-              result=CASE WHEN result='' THEN ? ELSE result END WHERE id=?`,
-                )
-                .run(err, err || "claude_closed", runId);
-              const state = this.db.prepare("SELECT state FROM runs WHERE id=?").get(runId)?.state;
-              // A stopped process exits non-zero. Only a failure needs its cause.
-              this.record(runId, "run_ended", {
-                state,
-                ...(state === "failed" ? { reason: err || "claude_closed" } : {}),
-              });
-            });
-            this.turns.delete(runId);
-            this.finishShutdown();
-          },
-        });
-        this.sessions.set(runId, session);
-        // A later backend uses this to stop or release the agent if this one dies first.
-        const pgid = processId(session.pid);
-        if (pgid)
-          this.db.prepare("UPDATE runs SET pgid=?,started=? WHERE id=?").run(pgid, launched, runId);
-        const timer = setTimeout(() => this.stopRun(runId, "timeout"), 60 * 60_000);
-        timer.unref();
-        this.timers.set(runId, timer);
-        session.send(text!);
+        if (!queued) this.launch(runId, runWorkspace, agent, text!);
       } else if (action === "messages") {
         const next = (this.turns.get(runId) ?? 0) + 1;
         this.turns.set(runId, next);
@@ -934,22 +966,10 @@ export class FleetHostService {
         .prepare("UPDATE ops SET status='accepted' WHERE host=? AND device=? AND id=?")
         .run(peer.hostId, peer.deviceId, op);
     } catch (err) {
-      if (start || action === "messages")
-        this.endCheckpoint(runId, this.turns.get(runId) ?? 1, workspace, "interrupted");
       if (start) {
-        // With a process, its exit closes the run. Without one, nothing else will.
-        const session = this.sessions.get(runId);
-        this.tx(() => {
-          this.db
-            .prepare("UPDATE runs SET state='failed',result='claude_launch_failed' WHERE id=?")
-            .run(runId);
-          if (session)
-            this.record(runId, "turn_failed", { turn: 1, result: "claude_launch_failed" });
-          else this.record(runId, "run_ended", { state: "failed", reason: "claude_launch_failed" });
-        });
-        if (!session) this.turns.delete(runId);
-        else session.cancel();
+        if (!queued) this.launchFailed(runId, runWorkspace);
       } else if (action === "messages") {
+        this.endCheckpoint(runId, this.turns.get(runId) ?? 1, workspace, "interrupted");
         this.tx(() => {
           this.db.prepare("UPDATE runs SET state='failed' WHERE id=?").run(runId);
           this.record(runId, "turn_failed", {
@@ -963,6 +983,121 @@ export class FleetHostService {
     }
     return this.read(peer, HOST_API + "/operations/" + op);
   }
+  /** Start the agent for a run whose row and receipt are already durable. */
+  private launch(runId: string, workspace: Workspace, agent: FleetAgent, text: string) {
+    let blocked = 0;
+    this.turns.set(runId, 1);
+    this.beginCheckpoint(runId, 1, workspace);
+    const turn = () => this.turns.get(runId) ?? 0;
+    const launched = Date.now();
+    const session = this.adapter(agent)!.start(workspace.root, {
+      approval: (a, closed) =>
+        this.tx(() => {
+          const applied = this.db
+            .prepare("UPDATE runs SET pending=?,state=? WHERE id=? AND state!='cancelling'")
+            .run(a ? JSON.stringify(a) : null, a ? "approval" : "running", runId).changes;
+          if (!applied) return;
+          // The card shows the tool and its target. Full input stays on the run view.
+          if (a)
+            this.record(runId, "approval_requested", {
+              turn: turn(),
+              approvalId: a.id,
+              tool: a.tool,
+              target: target(workspace.root, a.input.file_path),
+              expiresAt: a.expiresAt,
+            });
+          else if (closed)
+            this.record(runId, "approval_resolved", {
+              turn: turn(),
+              approvalId: closed.id,
+              outcome: closed.outcome,
+            });
+        }),
+      blocked: (tool, file) => {
+        if (++blocked <= MAX_BLOCKED_PER_TURN)
+          this.tx(() =>
+            this.record(runId, "tool_blocked", {
+              turn: turn(),
+              tool,
+              target: target(workspace.root, file),
+            }),
+          );
+      },
+      result: (value, error) => {
+        const cancelling =
+          this.db.prepare("SELECT state FROM runs WHERE id=?").get(runId)?.state === "cancelling";
+        if (!cancelling) this.endCheckpoint(runId, turn(), workspace, "complete");
+        this.tx(() => {
+          this.db
+            .prepare("UPDATE turn_context SET result=? WHERE run=? AND turn=?")
+            .run(value.slice(-16000), runId, turn());
+          this.closePending(runId, "withdrawn");
+          const applied = this.db
+            .prepare(
+              "UPDATE runs SET result=?,state=?,pending=NULL WHERE id=? AND state!='cancelling'",
+            )
+            .run(value, error ? "failed" : "waiting", runId).changes;
+          if (applied)
+            this.record(runId, error ? "turn_failed" : "turn_completed", {
+              turn: turn(),
+              result: value.slice(-RESULT_EXCERPT),
+              ...(value.length > RESULT_EXCERPT ? { truncated: true } : {}),
+              ...(blocked ? { blocked } : {}),
+            });
+        });
+        blocked = 0;
+        if (error) this.sessions.get(runId)?.cancel();
+      },
+      exit: (err) => {
+        this.endCheckpoint(runId, turn(), workspace, "interrupted");
+        this.sessions.delete(runId);
+        clearTimeout(this.timers.get(runId));
+        this.timers.delete(runId);
+        this.tx(() => {
+          this.closePending(runId, "cancelled");
+          this.db
+            .prepare(
+              `UPDATE runs SET pending=NULL,state=CASE WHEN state='cancelling' THEN 'cancelled' WHEN state='waiting' AND ?='' THEN 'completed' ELSE 'failed' END,
+          result=CASE WHEN result='' THEN ? ELSE result END WHERE id=?`,
+            )
+            .run(err, err || "claude_closed", runId);
+          const state = this.db.prepare("SELECT state FROM runs WHERE id=?").get(runId)?.state;
+          // A stopped process exits non-zero. Only a failure needs its cause.
+          this.record(runId, "run_ended", {
+            state,
+            ...(state === "failed" ? { reason: err || "claude_closed" } : {}),
+          });
+        });
+        this.turns.delete(runId);
+        this.finishShutdown();
+        this.scheduleDrain();
+      },
+    });
+    this.sessions.set(runId, session);
+    // A later backend uses this to stop or release the agent if this one dies first.
+    const pgid = processId(session.pid);
+    if (pgid)
+      this.db.prepare("UPDATE runs SET pgid=?,started=? WHERE id=?").run(pgid, launched, runId);
+    const timer = setTimeout(() => this.stopRun(runId, "timeout"), 60 * 60_000);
+    timer.unref();
+    this.timers.set(runId, timer);
+    session.send(text);
+  }
+  /** A launch that threw: close the run, or let its process's exit close it. */
+  private launchFailed(runId: string, workspace: Workspace) {
+    this.endCheckpoint(runId, this.turns.get(runId) ?? 1, workspace, "interrupted");
+    // With a process, its exit closes the run. Without one, nothing else will.
+    const session = this.sessions.get(runId);
+    this.tx(() => {
+      this.db
+        .prepare("UPDATE runs SET state='failed',result='claude_launch_failed' WHERE id=?")
+        .run(runId);
+      if (session) this.record(runId, "turn_failed", { turn: 1, result: "claude_launch_failed" });
+      else this.record(runId, "run_ended", { state: "failed", reason: "claude_launch_failed" });
+    });
+    if (!session) this.turns.delete(runId);
+    else session.cancel();
+  }
   /** A signed, short-lived preview is bound to the exact packet and receiving agent.
    * Nothing executes here. Confirmation rebuilds it from immutable checkpoints, then
    * compares the signature before reserving a run or recording an operation. */
@@ -972,7 +1107,7 @@ export class FleetHostService {
       !this.workspaces().find((w) => w.id === run.workspace)?.archived &&
       run.state === "unknown" &&
       run.verified_stopped === 1 &&
-      !this.hostBusy() &&
+      !this.slotBusy(run.workspace) &&
       !!adapter &&
       !adapter.reason() &&
       !!this.db.prepare("SELECT 1 FROM turn_context WHERE run=? AND turn=1").get(run.id)
@@ -1065,7 +1200,7 @@ export class FleetHostService {
       !["completed", "cancelled", "failed"].includes(source.state)
     )
       throw new FleetError(409, "finish_source_first");
-    if (this.hostBusy()) throw new FleetError(409, "host_busy");
+    if (this.slotBusy(source.workspace)) throw new FleetError(409, "host_busy");
     const agent = this.agent(body.agent);
     if (agent === source.agent) throw new FleetError(400, "handoff_agent_required");
     const adapter = this.adapter(agent);
@@ -1150,21 +1285,154 @@ export class FleetHostService {
    * where the device can no longer see or cancel them.
    */
   enforceGrant(deviceId: string, grant: FleetGrant | undefined) {
-    for (const id of [...this.sessions.keys()]) {
+    const queued = this.db
+      .prepare("SELECT id FROM runs WHERE device=? AND state='queued'")
+      .all(deviceId)
+      .map((r) => String(r.id));
+    for (const id of [...this.sessions.keys(), ...queued]) {
       const r = this.db.prepare("SELECT device,workspace FROM runs WHERE id=?").get(id);
       if (r?.device !== deviceId) continue;
-      if (!grant?.control || !grant.workspaces.includes(String(r.workspace)))
-        this.stopRun(id, "revoked");
+      if (!grant?.control || !this.granted(grant, String(r.workspace))) this.stopRun(id, "revoked");
     }
   }
-  /** Remote control was switched off on this Mac. No remote agent keeps running. */
+  /** Remote control was switched off on this Mac. No remote agent keeps running or waits. */
   stopRemoteRuns() {
-    for (const id of [...this.sessions.keys()]) this.stopRun(id, "policy");
+    const queued = this.db
+      .prepare("SELECT id FROM runs WHERE state='queued' AND device!=?")
+      .all(LOCAL_DEVICE)
+      .map((r) => String(r.id));
+    for (const id of [...this.sessions.keys(), ...queued])
+      if (this.db.prepare("SELECT device FROM runs WHERE id=?").get(id)?.device !== LOCAL_DEVICE)
+        this.stopRun(id, "policy");
+  }
+  /** A worktree and branch of its own for one task, covered by the source's grant. */
+  private createTaskWorktree(source: Workspace, request: string, runId: string, base: unknown) {
+    const branch = taskBranchName(request, runId);
+    let created: ReturnType<typeof createCheckpointWorkspace>;
+    try {
+      created = createCheckpointWorkspace(source.root, {
+        branch,
+        base: base as string | undefined,
+      });
+    } catch (err) {
+      if (err instanceof FleetError) throw err;
+      throw new FleetError(400, "git_worktree_unavailable");
+    }
+    try {
+      const registered = this.register(
+        source.name.slice(0, 40) + " · " + branch.slice("lisa/".length).slice(0, 20),
+        created.root,
+        true,
+      );
+      this.db
+        .prepare(
+          "INSERT INTO checkpoint_workspaces(workspace,identity,source,source_identity,base,branch,task_branch) VALUES(?,?,?,?,?,?,?)",
+        )
+        .run(
+          registered.id,
+          created.gitIdentity,
+          source.id,
+          created.sourceIdentity,
+          created.base,
+          created.branch,
+          branch,
+        );
+      return { workspace: this.workspaces().find((w) => w.id === registered.id)!, branch };
+    } catch (err) {
+      removeTaskWorktree(source.root, created.root, branch);
+      throw err;
+    }
+  }
+  private scheduleDrain() {
+    if (this.closing || this.drainTimer) return;
+    this.drainTimer = setTimeout(() => {
+      this.drainTimer = undefined;
+      try {
+        this.drainQueue();
+      } catch {
+        /* The next exit or the minute timer tries again. */
+      }
+    }, 0);
+    this.drainTimer.unref();
+  }
+  /** Start queued tasks, oldest first, as slots and their workspaces come free. */
+  drainQueue() {
+    if (this.closing || this.closed || this.draining) return;
+    this.draining = true;
+    try {
+      const rows = this.db
+        .prepare("SELECT * FROM runs WHERE state='queued' ORDER BY created")
+        .all() as unknown as RunRow[];
+      for (const row of rows) {
+        if (this.slotBusy(row.workspace)) continue;
+        const workspace = this.workspaces().find((w) => w.id === row.workspace);
+        const text = String(
+          this.db.prepare("SELECT request FROM turn_context WHERE run=? AND turn=1").get(row.id)
+            ?.request ?? "",
+        );
+        const adapter = this.adapter(row.agent);
+        let reason =
+          !workspace || workspace.archived
+            ? "workspace_unavailable"
+            : !adapter
+              ? "agent_unavailable"
+              : adapter.reason();
+        if (!reason && workspace)
+          try {
+            if (
+              fs.realpathSync.native(workspace.root) !== workspace.root ||
+              inode(workspace.root) !== workspace.inode
+            )
+              reason = "workspace_replaced";
+          } catch {
+            reason = "workspace_replaced";
+          }
+        // Claimed with a conditional update, so two backends on one ledger never both start it.
+        const claimed = this.tx(() => {
+          if (reason) {
+            if (
+              this.db
+                .prepare("UPDATE runs SET state='failed',result=? WHERE id=? AND state='queued'")
+                .run(reason, row.id).changes
+            )
+              this.record(row.id, "run_ended", { state: "failed", reason });
+            return false;
+          }
+          const changes = this.db
+            .prepare(
+              "UPDATE runs SET state='running',epoch=?,backend=? WHERE id=? AND state='queued'",
+            )
+            .run(this.epoch, process.pid, row.id).changes;
+          if (changes)
+            this.record(row.id, "turn_started", { turn: 1, prompt: text.slice(0, PROMPT_EXCERPT) });
+          return changes === 1;
+        });
+        if (!claimed) continue;
+        try {
+          this.launch(row.id, workspace!, row.agent, text);
+        } catch {
+          this.launchFailed(row.id, workspace!);
+        }
+      }
+    } finally {
+      this.draining = false;
+    }
   }
   private stopRun(
     id: string,
     by: "controller" | "owner" | "timeout" | "shutdown" | "revoked" | "policy",
   ) {
+    const withdrawn = this.tx(() => {
+      const changes = this.db
+        .prepare("UPDATE runs SET state='cancelled' WHERE id=? AND state='queued'")
+        .run(id).changes;
+      if (changes) {
+        this.record(id, "cancel_requested", { by });
+        this.record(id, "run_ended", { state: "cancelled" });
+      }
+      return changes > 0;
+    });
+    if (withdrawn) return;
     this.tx(() => {
       this.closePending(id, "cancelled");
       const applied = this.db
@@ -1226,8 +1494,9 @@ export class FleetHostService {
     return { released: true };
   }
   /** Called in the same transaction as the unknown receipt, before filesystem writes. */
-  private reserveMaintenance(kind: string, operation?: string) {
-    if (this.hostBusy()) throw new FleetError(409, "host_busy");
+  private reserveMaintenance(kind: string, operation?: string, workspaces?: string[]) {
+    if (workspaces ? this.workspacesBusy(...workspaces) : this.hostBusy())
+      throw new FleetError(409, "host_busy");
     const token = operation ?? crypto.randomUUID();
     this.db
       .prepare("INSERT INTO maintenance VALUES(1,?,?,'running',?)")
@@ -1247,7 +1516,10 @@ export class FleetHostService {
     const run = this.getRun(peer, id);
     if (!peer.control || body.hostId !== peer.hostId || body.workspaceId !== run.workspace)
       throw new FleetError(403, "control_denied");
-    if (this.hostBusy() || !["completed", "cancelled", "failed"].includes(run.state))
+    if (
+      this.workspacesBusy(run.workspace) ||
+      !["completed", "cancelled", "failed"].includes(run.state)
+    )
       throw new FleetError(409, "run_not_finished");
     const workspace = this.workspaces().find((w) => w.id === run.workspace)!;
     const provenance = this.db
@@ -1257,6 +1529,8 @@ export class FleetHostService {
     const source = this.workspaces().find((w) => w.id === provenance.source);
     if (!source || source.archived || !peer.workspaces.includes(source.id))
       throw new FleetError(403, "source_control_denied");
+    // Another task may be working in the source checkout itself.
+    if (this.workspacesBusy(source.id)) throw new FleetError(409, "host_busy");
     for (const w of [workspace, source]) {
       try {
         if (fs.realpathSync.native(w.root) !== w.root || inode(w.root) !== w.inode)
@@ -1284,12 +1558,15 @@ export class FleetHostService {
         repositoryIdentity(workspace.root) !== provenance.identity
       )
         throw new FleetError(409, "workspace_replaced");
+      // A hand-made worktree stays detached; a task's worktree stays on its own branch.
+      let head: string | null = null;
       try {
-        fleetGit(workspace.root, ["symbolic-ref", "--quiet", "HEAD"]);
-        throw new FleetError(409, "merge_worktree_changed");
+        head = fleetGit(workspace.root, ["symbolic-ref", "--quiet", "HEAD"]).toString().trim();
       } catch (err) {
         if ((err as { status?: number }).status !== 1) throw err;
       }
+      if (head !== (provenance.task_branch ? "refs/heads/" + String(provenance.task_branch) : null))
+        throw new FleetError(409, "merge_worktree_changed");
       const current = this.checkpoints.probe(workspace.root, String(provenance.identity));
       if (
         snapshot.changed ||
@@ -1415,7 +1692,14 @@ export class FleetHostService {
         if (Number(this.db.prepare("SELECT COUNT(*) AS n FROM ops").get()?.n) >= 50000)
           throw new FleetError(507, "receipt_capacity");
         plan = this.mergePlan(peer, id, body, true);
-        token = this.reserveMaintenance("merge", resultKey);
+        token = this.reserveMaintenance("merge", resultKey, [
+          run.workspace,
+          String(
+            this.db
+              .prepare("SELECT source FROM checkpoint_workspaces WHERE workspace=?")
+              .get(run.workspace)?.source,
+          ),
+        ]);
         this.db
           .prepare("INSERT INTO ops VALUES(?,?,?,?,?,?,?,'unknown')")
           .run(peer.hostId, peer.deviceId, op, hash, id, "merge", Date.now());
@@ -1475,6 +1759,23 @@ export class FleetHostService {
         "INSERT INTO fleet_settings VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
       )
       .run(key, value);
+  }
+  /** This Mac's id for its own tasks: stable, and independent of any account link. */
+  localHostId() {
+    let id = this.setting("local_host_id", "");
+    if (!/^[0-9a-f]{32}$/.test(id)) {
+      id = crypto.randomBytes(16).toString("hex");
+      this.setSetting("local_host_id", id);
+    }
+    return id;
+  }
+  configureConcurrency(limit: unknown) {
+    const value = Number(limit);
+    if (!Number.isInteger(value) || value < 1 || value > MAX_CONCURRENCY)
+      throw new FleetError(400, "invalid_concurrency");
+    this.setSetting("concurrency", String(value));
+    this.scheduleDrain();
+    return { concurrency: value };
   }
   operationGeneration() {
     return this.setting("operation_generation", "");
@@ -1698,7 +1999,10 @@ export class FleetHostService {
     const run = this.getRun(peer, id);
     if (!peer.control || body.hostId !== peer.hostId || body.workspaceId !== run.workspace)
       throw new FleetError(403, "control_denied");
-    if (this.hostBusy() || !["completed", "cancelled", "failed"].includes(run.state))
+    if (
+      this.workspacesBusy(run.workspace) ||
+      !["completed", "cancelled", "failed"].includes(run.state)
+    )
       throw new FleetError(409, "run_not_finished");
     const turn = Number(body.turn),
       file = Number(body.file);
@@ -1804,7 +2108,7 @@ export class FleetHostService {
       // Rebuild the preview under the lock too: checkpoint/ledger cleanup in
       // another backend must not authorize a restore from an obsolete plan.
       const prepared = this.restorePlan(peer, id, body, true);
-      token = this.reserveMaintenance("restore");
+      token = this.reserveMaintenance("restore", undefined, [run.workspace]);
       if (Number(this.db.prepare("SELECT COUNT(*) AS n FROM ops").get()?.n) >= 50000)
         throw new FleetError(507, "receipt_capacity");
       this.db
@@ -1908,7 +2212,7 @@ export class FleetHostService {
       peer?.hostId === r.host &&
       peer.deviceId === r.device &&
       peer.control &&
-      peer.workspaces.includes(r.workspace)
+      this.granted(peer, r.workspace)
       ? peer
       : undefined;
   }
@@ -2076,12 +2380,16 @@ export class FleetHostService {
   }
   ownerRuns() {
     const rows = this.db
-      .prepare(`SELECT * FROM runs WHERE state IN ${ACTIVE} ORDER BY created`)
+      .prepare(`SELECT * FROM runs WHERE state IN ${ACTIVE} OR state='queued' ORDER BY created`)
       .all() as unknown as RunRow[];
     return rows.map((r) => ({ id: r.id, workspaceId: r.workspace, state: this.view(r).state }));
   }
   ownerStop(id: string, confirmed: boolean) {
-    if (this.sessions.has(id)) this.stopRun(id, "owner");
+    if (
+      this.sessions.has(id) ||
+      this.db.prepare("SELECT 1 FROM runs WHERE id=? AND state='queued'").get(id)
+    )
+      this.stopRun(id, "owner");
     else if (confirmed) {
       // The local owner checked the machine after an unclean backend shutdown.
       // Preserve the uncertain outcome and its receipt while releasing the slot.
@@ -2112,6 +2420,7 @@ export class FleetHostService {
   shutdown(): Promise<void> {
     this.closing = true;
     clearInterval(this.retentionTimer);
+    clearTimeout(this.drainTimer);
     for (const id of this.sessions.keys()) this.stopRun(id, "shutdown");
     this.finishShutdown();
     return this.stopped;

@@ -70,8 +70,17 @@
     handoff_preview_expired: ft("交接预览已过期，请重新预览。"),
     checkpoint_unavailable: ft("检查点不完整或已清理，无法展示差异。"),
     secure_pocket_required: ft("请选择已通过安全配对的 Pocket；旧版配对需撤销后重新配对。"),
+    base_not_found: ft("找不到指定的基线分支或提交。"),
+    invalid_base: ft("基线名称无效。"),
+    branch_exists: ft("同名分支已存在，请稍后重试。"),
+    worktree_in_worktree: ft("此工作区本身就是任务 worktree，请回到原工作区发起。"),
+    git_worktree_unavailable: ft("无法创建 worktree：请确认工作区是已有提交、位于分支上的 Git 仓库根目录。"),
+    base_requires_worktree: ft("只有新建 worktree 时才能指定基线。"),
+    invalid_concurrency: ft("并发数须在 1 到 8 之间。"),
   };
   const phase = {
+    queued: ft("排队中"),
+    preparing: ft("正在准备工作区"),
     running: ft("执行中"),
     approval: ft("等待审批"),
     waiting: ft("本轮已完成，可追加指令"),
@@ -103,6 +112,10 @@
     claude_protocol_error: ft("Claude Code 的输出无法识别"),
     claude_input_closed: ft("Claude Code 的输入通道已关闭"),
     claude_launch_failed: ft("Claude Code 启动失败"),
+    workspace_unavailable: ft("工作区已归档或不可用"),
+    workspace_replaced: ft("工作区目录已变化"),
+    agent_unavailable: ft("执行智能体不可用"),
+    setup_failed: ft("工作区准备脚本失败"),
   };
   // An entry type this page does not know yet is shown by name.
   function describe(e) {
@@ -152,6 +165,16 @@
         return [ft("已将 ") + e.target + ft(" 回退到第 ") + e.turn + ft(" 轮开始时的内容。")];
       case "checkpoints_cleared":
         return [ft("执行机所有者已清理此任务的改动检查点。")];
+      case "run_queued":
+        return [ft("已排队，等待空闲的执行位。")];
+      case "worktree_created":
+        return [ft("已为此任务新建 worktree 与分支 · ") + e.branch];
+      case "setup_started":
+        return [ft("正在运行工作区准备脚本")];
+      case "setup_finished":
+        return [ft("工作区准备脚本结束 · 退出码 ") + e.code, e.output];
+      case "setup_skipped":
+        return [ft("跳过工作区准备脚本 · ") + (e.reason === "untrusted" ? ft("脚本尚未在本机获得信任") : e.reason)];
       case "history_started":
         return [ft("此任务早于任务经过功能，记录从「") + (phase[e.state] || e.state) + ft("」开始。")];
       default:
@@ -275,9 +298,11 @@
           b.append(
             make(
               "small",
-              (h.online ? ft("在线") : ft("离线")) +
-                " · " +
-                (h.paired ? ft("已配对") : ft("等待配对")),
+              h.local
+                ? ft("本机 · 直接运行")
+                : (h.online ? ft("在线") : ft("离线")) +
+                    " · " +
+                    (h.paired ? ft("已配对") : ft("等待配对")),
             ),
           );
           b.dataset.online = String(h.online);
@@ -285,9 +310,9 @@
           return b;
         }),
       );
-      if (!hosts.length) {
+      if (!hosts.some((h) => !h.local)) {
         const empty = make("div", ""); empty.className = "host-empty";
-        empty.append(make("h3", ft("连接你的第一台 Mac")), make("p", ft("在另一台 Mac 上登录同一个 LISA 账号，启用账号连接，再回到这里刷新设备。")), btn(ft("查看本机设置"), openSetup));
+        empty.append(make("h3", ft("连接另一台 Mac")), make("p", ft("在另一台 Mac 上登录同一个 LISA 账号，启用账号连接，再回到这里刷新设备。")), btn(ft("查看本机设置"), openSetup));
         $("hosts").append(empty);
       }
       const selected = hosts.find((h) => h.id === host?.id);
@@ -322,7 +347,7 @@
     $("fingerprint").textContent = h.id;
     for (const [i, b] of [...$("hosts").children].entries())
       b.setAttribute("aria-pressed", String(hosts[i]?.id === h.id));
-    if (h.paired)
+    if (h.paired && !h.local)
       $("pairing").append(
         btn(ft("移除本机保存的配对"), async () => {
           if (!confirm(ft("移除这台 Mac 的配对？再次连接时需要重新核对验证码。"))) return;
@@ -365,7 +390,7 @@
       option.value = a.id; return option;
     }));
     $("workspace").replaceChildren(
-      ...c.workspaces.map((w) => {
+      ...c.workspaces.filter((w) => !w.branch).map((w) => {
         const o = make("option", w.name + (w.archived ? ft(" · 已归档") : ""));
         o.value = w.id;
         return o;
@@ -388,6 +413,11 @@
       cap.operationGeneration = d.operationGeneration;
     }
     runs = d.runs;
+    if (runs.some((r) => !cap.workspaces.some((w) => w.id === r.workspaceId))) {
+      const fresh = await remote(host.id, scope, "/capabilities");
+      if (v !== version) return;
+      cap.workspaces = fresh.workspaces;
+    }
     observations = d.observations || [];
     if (d.agents) cap.agents = d.agents;
     if (typeof d.control === "boolean") cap.control = d.control;
@@ -457,7 +487,7 @@
               if (!confirm(ft("将以下全部改动作为一个新提交合并到「") + packet.sourceName + ft("」的 ") + packet.branch + "？" + (remove ? ft("确认后将清理此隔离工作区。") : ft("将保留此隔离工作区。")))) return;
               if (!current() || selected !== revision) return;
               clearMerge();
-              await mutate("/runs/" + run.id + "/merge", { turn: t.turn, cleanup: remove, previewToken: packet.previewToken, expiresAt: packet.expiresAt });
+              await mutate("/runs/" + run.id + "/merge", { turn: t.turn, cleanup: remove, previewToken: packet.previewToken, expiresAt: packet.expiresAt }, run.workspaceId);
             });
             content.replaceChildren(make("h4", packet.sourceName + " · " + packet.branch),
               make("p", ft("包含此检查点相对原分支的全部改动。原仓库须干净，且仍处于创建工作区时的提交。")),
@@ -493,7 +523,7 @@
                   if (!validRestore()) return;
                   clearRestore();
                   await mutate("/runs/" + run.id + "/restore", { turn: t.turn, file: f.id,
-                    previewToken: packet.previewToken, expiresAt: packet.expiresAt });
+                    previewToken: packet.previewToken, expiresAt: packet.expiresAt }, run.workspaceId);
                 });
                 section.replaceChildren(make("h4", packet.path + ft(" · 回退预览")),
                   make("p", ft("仅修改这个文件，不改变 Git 暂存区。预览有效至 ") + new Date(packet.expiresAt).toLocaleString(window.LisaFleetLocale.language)),
@@ -577,8 +607,8 @@
   function render(rebuild = true) {
     if (!host || !cap) return;
     const wid = $("workspace").value,
-      rows = runs.filter((r) => r.workspaceId === wid),
-      active = rows.find((r) => ["running", "waiting", "approval", "cancelling"].includes(r.state));
+      rows = runs.filter((r) => r.workspaceId === wid || r.sourceWorkspaceId === wid),
+      active = rows.find((r) => ["queued", "preparing", "running", "waiting", "approval", "cancelling"].includes(r.state));
     if (!rows.some((r) => r.id === runId)) runId = (active || rows[0])?.id || "";
     renderTimeline();
     if (changesKey && changesKey !== timelineKey(runId)) clearChanges();
@@ -608,9 +638,13 @@
       : selectedAgent === "codex" ? ft("Codex 只读复核发送的文本与改动；不读取项目、不执行验证命令，不支持追加或审批；中断后可预览上下文并新建复核任务。内容使用执行机的 OpenAI API 配置发送。")
       : selectedAgent === "codex-workspace" ? ft("Codex · List / Read / Edit / Write 逐次审批，支持追加与取消；仅批准的目录内普通文件，不支持点文件、链接或执行命令。内容使用执行机的 OpenAI API 配置发送。")
       : ft("Claude Code · 文件操作逐次审批，可用工具取决于执行机上的版本。支持轮间追加与取消；确认旧进程退出后可创建续接任务。内容使用执行机的 Claude API 配置发送。");
-    const activeRun = runs.find((x) => ["running", "waiting", "approval", "cancelling"].includes(x.state));
+    const activeRun = runs.find((x) => ["queued", "preparing", "running", "waiting", "approval", "cancelling"].includes(x.state));
+    // A host that queues work takes a new task while others run; it starts when a slot frees.
+    const queues = cap.features?.includes("run-queue");
+    const worktrees = cap.features?.includes("task-worktrees") && !cap.workspaces.find((w) => w.id === wid)?.checkpoints;
+    $("isolation-row").hidden = !worktrees;
     $("start").disabled = blocked || !$("prompt").value.trim() || !wid || cap.workspaces.find((w) => w.id === wid)?.archived || !cap.control || !!unavailable ||
-      (cap.agents && !provider?.start) || runs.some((x) => ["running", "waiting", "approval", "cancelling"].includes(x.state));
+      (cap.agents && !(provider?.start || (queues && provider?.queue))) || (!queues && runs.some((x) => ["queued", "preparing", "running", "waiting", "approval", "cancelling"].includes(x.state)));
     $("follow").disabled = blocked || !actions.append || !$("prompt").value.trim();
     $("follow").hidden = !actions.append;
     $("start").hidden = !!actions.append;
@@ -621,7 +655,8 @@
       : !cap.control ? ft("当前设备只有查看权限。请在执行机上授予控制权限。")
       : cap.workspaces.find((w) => w.id === wid)?.archived ? ft("此工作区已归档，可查看历史任务。请选择其他工作区发起任务。")
       : unavailable ? messages[unavailable] || unavailable
-      : activeRun && !actions.append ? (activeRun.workspaceId !== wid ? ft("这台 Mac 正在处理其他工作区的任务。完成或取消后可开始新任务。") : r?.state === "approval" ? ft("请先处理任务中的审批请求。") : ft("任务正在进行中，完成本轮后可追加指令。"))
+      : queues && activeRun && !actions.append && !provider?.start ? ft("执行位已满。新任务会排队，前面的任务结束后自动开始。")
+      : activeRun && !actions.append && !queues ? (activeRun.workspaceId !== wid ? ft("这台 Mac 正在处理其他工作区的任务。完成或取消后可开始新任务。") : r?.state === "approval" ? ft("请先处理任务中的审批请求。") : ft("任务正在进行中，完成本轮后可追加指令。"))
       : "";
     if (!rebuild) return;
     const list = $("runs");
@@ -666,14 +701,14 @@
         [ft("拒绝"), false],
       ]) {
         const b = btn(label, () =>
-          mutate("/runs/" + r.id + "/decisions", { approvalId: a.id, allow }),
+          mutate("/runs/" + r.id + "/decisions", { approvalId: a.id, allow }, r.workspaceId),
         );
         b.disabled = blocked;
         card.append(b);
       }
     }
     if (actions.cancel) {
-      const b = btn(ft("取消此任务"), () => mutate("/runs/" + r.id + "/cancel", {}));
+      const b = btn(r.state === "queued" ? ft("撤回排队的任务") : ft("取消此任务"), () => mutate("/runs/" + r.id + "/cancel", {}, r.workspaceId));
       b.disabled = blocked;
       card.append(b);
     }
@@ -702,7 +737,7 @@
     const valid = () => v === version && request === handoffVersion && handoffKey === key && runId === run.id;
     const send = btn(ft("确认开始新的续接任务"), async () => {
       if (!valid() || !packet || !body || busy || pending()) return;
-      await mutate("/runs/" + run.id + "/continue", { ...body, previewToken: packet.previewToken, expiresAt: packet.expiresAt });
+      await mutate("/runs/" + run.id + "/continue", { ...body, previewToken: packet.previewToken, expiresAt: packet.expiresAt }, run.workspaceId);
     });
     send.disabled = true;
     const prepare = btn(ft("预览续接上下文"), async () => {
@@ -752,7 +787,7 @@
       send.hidden = false;
       send.onclick = () => guard(async () => {
         if (expected !== generation || handoffKey !== key) return;
-        await mutate("/runs/" + run.id + "/handoff", { ...body, previewToken: packet.previewToken, expiresAt: packet.expiresAt });
+        await mutate("/runs/" + run.id + "/handoff", { ...body, previewToken: packet.previewToken, expiresAt: packet.expiresAt }, run.workspaceId);
       });
     });
     prepare.disabled = !agent.value || !turn.value;
@@ -761,15 +796,17 @@
       agent, turn, make("p", ft("验证说明（由你提供，原样发送，不代表平台验证）")), verification, prepare, preview, send);
     section.hidden = false;
   }
-  async function mutate(path, values) {
+  async function mutate(path, values, workspaceId = $("workspace").value) {
     if (busy || pending()) return;
     const op = {
       path,
       account: scope,
       id: host.id,
+      // The workspace chosen on the page, which a task worktree's run belongs under.
+      selected: $("workspace").value,
       payload: {
         ...values,
-        workspaceId: $("workspace").value,
+        workspaceId,
         hostId: host.id,
         operationId: crypto.randomUUID(),
         ...(cap.operationGeneration !== undefined ? { operationGeneration: cap.operationGeneration } : {}),
@@ -784,7 +821,7 @@
       !op ||
       op.id !== host?.id ||
       op.account !== scope ||
-      op.payload.workspaceId !== $("workspace").value
+      (op.selected ?? op.payload.workspaceId) !== $("workspace").value
     )
       return;
     const savedKey = key(),
@@ -825,10 +862,15 @@
   $("task-form").onsubmit = (e) => {
     e.preventDefault();
     if (!$("follow").hidden) { $("follow").click(); return; }
-    if (!$("start").disabled) guard(() => mutate("/runs", { text: $("prompt").value, ...(cap.agents ? { agent: $("agent").value } : {}) }));
+    if (!$("start").disabled) guard(() => mutate("/runs", {
+      text: $("prompt").value,
+      ...(cap.agents ? { agent: $("agent").value } : {}),
+      ...(!$("isolation-row").hidden && $("isolation").checked ? { isolation: "worktree", ...($("base").value.trim() ? { base: $("base").value.trim() } : {}) } : {}),
+      ...(cap.features?.includes("run-queue") ? { queue: true } : {}),
+    }));
   };
   $("follow").onclick = () => {
-    if (!$("follow").disabled) guard(() => mutate("/runs/" + runId + "/messages", { text: $("prompt").value }));
+    if (!$("follow").disabled) guard(() => mutate("/runs/" + runId + "/messages", { text: $("prompt").value }, runs.find((r) => r.id === runId)?.workspaceId));
   };
   $("prompt").addEventListener("input", () => render(false));
   $("agent").onchange = () => render();
@@ -917,8 +959,17 @@
         await api("/api/fleet/maintenance/release", { confirmed: true }); await local();
       }));
     }
+    const taskTrees = d.workspaces.filter((w) => w.taskBranch && !w.archived).length;
+    const limit = document.createElement("input");
+    limit.type = "number"; limit.min = "1"; limit.max = "8"; limit.value = String(d.concurrency ?? 2);
+    limit.setAttribute("aria-label", ft("同时运行的任务数"));
+    $("concurrency").replaceChildren(
+      make("label", ft("同时运行的任务数")), limit,
+      btn(ft("保存"), async () => { await api("/api/fleet/concurrency", { limit: Number(limit.value) }); await local(); }),
+      make("p", ft("同一工作区一次只运行一个任务；为任务新建 worktree 后，同一仓库的多个任务可以并行。当前任务 worktree：") + taskTrees),
+    );
     $("local-workspaces").replaceChildren(
-      ...d.workspaces.map((w) => {
+      ...d.workspaces.filter((w) => !w.taskBranch).map((w) => {
         const row = make("p", w.name + " · " + w.root + (w.checkpoints ? ft(" · 检查点已启用") : ""));
         if (w.archived) { row.append(make("span", ft(" · 已清理，保留历史"))); return row; }
         row.append(btn(ft("从当前提交创建隔离工作区"), async () => {
@@ -933,7 +984,7 @@
       ...d.runs.map((r) => {
         const row = make("p", r.id + " · " + (phase[r.state] || r.state) + " ");
         row.append(
-          btn(r.state === "unknown" ? ft("确认旧进程已退出，释放执行机") : ft("停止本机任务"), async () => {
+          btn(r.state === "unknown" ? ft("确认旧进程已退出，释放执行机") : r.state === "queued" ? ft("撤回排队的任务") : ft("停止本机任务"), async () => {
             await api("/api/fleet/local-stop", {
               runId: r.id,
               confirmUnknown: r.state === "unknown",

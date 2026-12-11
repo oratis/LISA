@@ -28,7 +28,10 @@ export function runActions(
   return {
     ...observedActions,
     append: active && agent !== "codex" && state === "waiting",
-    cancel: active && ["running", "waiting", "approval"].includes(state),
+    // A queued run has no process yet: withdrawing it only needs control.
+    cancel:
+      (active && ["preparing", "running", "waiting", "approval"].includes(state)) ||
+      (control && state === "queued"),
     approve: active && agent !== "codex" && state === "approval" && pending,
     // The host may separately offer a new continuation after verifying the old process stopped.
     handoff: control && !live && ["completed", "cancelled", "failed"].includes(state) && context,

@@ -1,0 +1,303 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import crypto from "node:crypto";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { setTimeout as tick } from "node:timers/promises";
+import { test } from "node:test";
+import type { ClaudeEvents, ClaudeRunner } from "./claude.js";
+import { FleetHostService, LOCAL_DEVICE } from "./host-service.js";
+import { HOST_API } from "./types.js";
+import type { FleetActions } from "./capabilities.js";
+
+// Several tasks on one Mac: a slot limit with a queue, one writer per
+// workspace, and a worktree on its own branch for each task that asks for one.
+
+interface RunView {
+  id: string;
+  state: string;
+  workspaceId: string;
+  capabilities: FleetActions;
+}
+interface Page {
+  run: RunView;
+  events: { type: string; branch?: string; by?: string; state?: string }[];
+}
+
+function repo(dir: string, name: string) {
+  const root = path.join(dir, name);
+  fs.mkdirSync(root);
+  const git = (...args: string[]) =>
+    execFileSync(
+      "git",
+      [
+        "-c",
+        "core.hooksPath=/dev/null",
+        "-c",
+        "user.name=Test",
+        "-c",
+        "user.email=test@localhost",
+        ...args,
+      ],
+      {
+        cwd: root,
+        env: { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" },
+      },
+    )
+      .toString()
+      .trim();
+  git("init", "--template=", "--initial-branch=main");
+  fs.writeFileSync(path.join(root, "file.txt"), "one\n");
+  git("add", ".");
+  git("commit", "-m", "first");
+  const first = git("rev-parse", "HEAD");
+  fs.writeFileSync(path.join(root, "file.txt"), "two\n");
+  git("commit", "-am", "second");
+  return { root, git, first };
+}
+
+function fixture() {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "fleet-tasks-")));
+  const home = path.join(dir, "home");
+  const events: Record<string, ClaudeEvents> = {};
+  const started: { cwd: string; text: string }[] = [];
+  const runner: ClaudeRunner = {
+    reason: () => null,
+    start(cwd, e) {
+      const slot = { cwd, text: "" };
+      started.push(slot);
+      return {
+        send(text) {
+          slot.text = text;
+          // The run id is not visible to a runner; tests find a run by its request.
+          events[text] = e;
+        },
+        decide() {},
+        cancel: () => e.exit(""),
+      };
+    },
+  };
+  const svc = new FleetHostService(home, runner);
+  const a = repo(dir, "alpha"),
+    b = repo(dir, "beta"),
+    c = repo(dir, "gamma");
+  const ws = {
+    a: svc.register("Alpha", a.root),
+    b: svc.register("Beta", b.root),
+    c: svc.register("Gamma", c.root),
+  };
+  const peer = {
+    hostId: "a".repeat(32),
+    deviceId: "b".repeat(32),
+    workspaces: [ws.a.id, ws.b.id, ws.c.id],
+    control: true,
+  };
+  const start = (workspaceId: string, text: string, extra: object = {}, as = peer) => {
+    const operationId = crypto.randomUUID();
+    svc.mutate(as, HOST_API + "/runs", {
+      operationId,
+      hostId: as.hostId,
+      workspaceId,
+      text,
+      ...extra,
+    });
+    return operationId;
+  };
+  const page = (id: string, as = peer) =>
+    svc.read(as, HOST_API + "/runs/" + id + "/events") as Page;
+  return {
+    dir,
+    home,
+    svc,
+    repos: { a, b, c },
+    ws,
+    peer,
+    start,
+    page,
+    started,
+    events,
+    finish: (text: string) => events[text]!.exit(""),
+    async close() {
+      await svc.shutdown();
+      fs.rmSync(dir, { recursive: true, force: true });
+    },
+  };
+}
+
+test("tasks in different workspaces share the slots; the rest wait and start in order", async () => {
+  const f = fixture();
+  try {
+    assert.equal(f.svc.concurrency(), 2, "two tasks at once by default");
+    const one = f.start(f.ws.a.id, "one");
+    const two = f.start(f.ws.b.id, "two");
+    assert.equal(f.page(one).run.state, "running");
+    assert.equal(f.page(two).run.state, "running");
+    // Without asking to queue, a full host still refuses.
+    assert.throws(() => f.start(f.ws.c.id, "three"), /host_busy/);
+    const three = f.start(f.ws.c.id, "three", { queue: true });
+    const queued = f.page(three);
+    assert.equal(queued.run.state, "queued");
+    assert.deepEqual(
+      queued.events.map((e) => e.type),
+      ["run_queued"],
+    );
+    assert.equal(queued.run.capabilities.cancel, true, "a waiting task can be withdrawn");
+    assert.equal(f.started.length, 2, "nothing starts for a queued task");
+    f.finish("one");
+    await tick(10);
+    const after = f.page(three);
+    assert.equal(after.run.state, "running");
+    assert.deepEqual(
+      after.events.map((e) => e.type),
+      ["run_queued", "turn_started"],
+    );
+    assert.equal(f.started.at(-1)!.text, "three");
+  } finally {
+    await f.close();
+  }
+});
+
+test("one workspace has one writer: a second task there waits even with a free slot", async () => {
+  const f = fixture();
+  try {
+    f.svc.configureConcurrency(3);
+    f.start(f.ws.a.id, "first");
+    assert.throws(() => f.start(f.ws.a.id, "second"), /host_busy/);
+    const second = f.start(f.ws.a.id, "second", { queue: true });
+    const other = f.start(f.ws.b.id, "elsewhere");
+    assert.equal(f.page(second).run.state, "queued");
+    assert.equal(f.page(other).run.state, "running");
+    f.finish("first");
+    await tick(10);
+    assert.equal(f.page(second).run.state, "running");
+  } finally {
+    await f.close();
+  }
+});
+
+test("a queued task is withdrawn without a process, and a revoked grant withdraws it too", async () => {
+  const f = fixture();
+  try {
+    f.svc.configureConcurrency(1);
+    f.start(f.ws.a.id, "busy");
+    const withdrawn = f.start(f.ws.b.id, "later", { queue: true });
+    f.svc.mutate(f.peer, HOST_API + "/runs/" + withdrawn + "/cancel", {
+      operationId: crypto.randomUUID(),
+      hostId: f.peer.hostId,
+      workspaceId: f.ws.b.id,
+    });
+    const page = f.page(withdrawn);
+    assert.equal(page.run.state, "cancelled");
+    assert.deepEqual(
+      page.events.map((e) => [e.type, e.by ?? e.state]),
+      [
+        ["run_queued", undefined],
+        ["cancel_requested", "controller"],
+        ["run_ended", "cancelled"],
+      ],
+    );
+    const revoked = f.start(f.ws.c.id, "revoked later", { queue: true });
+    f.svc.enforceGrant(f.peer.deviceId, { workspaces: [f.ws.a.id], control: true });
+    assert.equal(f.page(revoked, { ...f.peer, workspaces: [f.ws.c.id] }).run.state, "cancelled");
+    f.finish("busy");
+    await tick(10);
+    assert.equal(f.started.length, 1, "neither withdrawn task ever starts");
+  } finally {
+    await f.close();
+  }
+});
+
+test("a task can get its own worktree and branch, covered by the source's grant", async () => {
+  const f = fixture();
+  try {
+    const id = f.start(f.ws.a.id, "Fix the login form!", { isolation: "worktree" });
+    const page = f.page(id);
+    assert.notEqual(page.run.workspaceId, f.ws.a.id);
+    const made = page.events.find((e) => e.type === "worktree_created");
+    assert.match(made!.branch!, /^lisa\/fix-the-login-form-[0-9a-f]{6}$/);
+    const worktree = f.svc.workspaces().find((w) => w.id === page.run.workspaceId)!;
+    assert.equal(worktree.taskBranch, made!.branch);
+    assert.equal(worktree.taskSource, f.ws.a.id);
+    assert.equal(f.started[0]!.cwd, worktree.root, "the agent works in the new worktree");
+    assert.equal(
+      execFileSync("git", ["symbolic-ref", "HEAD"], { cwd: worktree.root }).toString().trim(),
+      "refs/heads/" + made!.branch,
+    );
+    // The grant names only the source; the task's worktree follows it.
+    const caps = f.svc.read(f.peer, HOST_API + "/capabilities") as {
+      workspaces: { id: string; branch?: string; sourceId?: string }[];
+    };
+    assert.deepEqual(
+      caps.workspaces.find((w) => w.id === worktree.id),
+      {
+        id: worktree.id,
+        name: worktree.name,
+        checkpoints: true,
+        archived: false,
+        branch: made!.branch,
+        sourceId: f.ws.a.id,
+      },
+    );
+    // Another task in the same repository runs beside it in a worktree of its own.
+    const second = f.start(f.ws.a.id, "Second task", { isolation: "worktree" });
+    assert.equal(f.page(second).run.state, "running");
+    assert.notEqual(f.page(second).run.workspaceId, page.run.workspaceId);
+    // A device without the source in its grant sees neither.
+    assert.throws(() => f.page(id, { ...f.peer, workspaces: [f.ws.b.id] }), /run_not_found/);
+    // A worktree is not made inside another task's worktree.
+    assert.throws(
+      () => f.start(worktree.id, "nested", { isolation: "worktree" }),
+      /worktree_in_worktree/,
+    );
+  } finally {
+    await f.close();
+  }
+});
+
+test("a task's worktree starts at the base asked for, and a bad base leaves nothing behind", async () => {
+  const f = fixture();
+  try {
+    const id = f.start(f.ws.a.id, "From the first commit", {
+      isolation: "worktree",
+      base: f.repos.a.first,
+    });
+    const root = f.svc.workspaces().find((w) => w.id === f.page(id).run.workspaceId)!.root;
+    assert.equal(fs.readFileSync(path.join(root, "file.txt"), "utf8"), "one\n");
+    const before = f.repos.a.git("branch", "--list", "lisa/*").split("\n").length;
+    const parent = fs.readdirSync(path.dirname(f.repos.a.root)).length;
+    assert.throws(
+      () => f.start(f.ws.a.id, "nowhere", { isolation: "worktree", base: "no-such-branch" }),
+      /base_not_found/,
+    );
+    assert.throws(() => f.start(f.ws.a.id, "flat", { base: "main" }), /base_requires_worktree/);
+    assert.equal(f.repos.a.git("branch", "--list", "lisa/*").split("\n").length, before);
+    assert.equal(fs.readdirSync(path.dirname(f.repos.a.root)).length, parent);
+  } finally {
+    await f.close();
+  }
+});
+
+test("this Mac's own tasks have a stable host id and survive the remote-control switch", async () => {
+  const f = fixture();
+  try {
+    const id = f.svc.localHostId();
+    assert.match(id, /^[0-9a-f]{32}$/);
+    assert.equal(f.svc.localHostId(), id);
+    const local = {
+      hostId: id,
+      deviceId: LOCAL_DEVICE,
+      workspaces: [f.ws.a.id, f.ws.b.id],
+      control: true,
+    };
+    const mine = f.start(f.ws.a.id, "local work", {}, local);
+    const theirs = f.start(f.ws.b.id, "remote work");
+    f.svc.stopRemoteRuns();
+    assert.equal(f.page(mine, local).run.state, "running");
+    const stopped = f.page(theirs);
+    assert.equal(stopped.run.state, "cancelled");
+    assert.ok(stopped.events.some((e) => e.type === "cancel_requested" && e.by === "policy"));
+  } finally {
+    await f.close();
+  }
+});

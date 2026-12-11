@@ -281,3 +281,11 @@ main { max-width: 1116px; padding: 12px 28px 36px; }
 @media (max-width: 420px) {
   .fleet-intro { flex-direction: column; gap: 12px; }
 }
+
+/* Per-task worktree option in the task form. */
+.isolation { display: grid; gap: 6px; margin: 8px 0 4px; }
+.isolation .check { display: flex; gap: 8px; align-items: center; }
+.isolation input[type="checkbox"] { width: auto; margin: 0; }
+#concurrency { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+#concurrency input { width: 5em; }
+#concurrency p { flex-basis: 100%; }

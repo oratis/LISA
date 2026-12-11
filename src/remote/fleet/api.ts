@@ -1,6 +1,7 @@
 import type { RemoteHost } from "../host.js";
+import os from "node:os";
 import path from "node:path";
-import { FleetHostService } from "./host-service.js";
+import { FleetHostService, LOCAL_DEVICE } from "./host-service.js";
 import { FleetController } from "./controller.js";
 import { LocalClaude } from "./claude.js";
 import { LocalCodexWorkspace } from "./codex-workspace.js";
@@ -9,6 +10,7 @@ import { getCurrentHub } from "../../integrations/current-hub.js";
 import {
   digest,
   FleetError,
+  fleetRoute,
   HOST_API,
   HOST_ID,
   requiredText,
@@ -48,6 +50,29 @@ export class FleetApi {
   }
   peer(peer: FleetPeer, route: string, method: string, body: Record<string, unknown>) {
     const effective = { ...peer, control: peer.control && loadControlPolicy().remoteControl };
+    return this.dispatch(effective, route, method, body);
+  }
+  /**
+   * The owner at this Mac's own loopback page runs tasks here directly: no
+   * relay, no pairing, every registered workspace, and not subject to the
+   * remote-control switch, which governs other devices.
+   */
+  local(route: string, method: string, body: Record<string, unknown>) {
+    if (!fleetRoute(method, route)) throw new FleetError(404, "route_not_found");
+    const peer: FleetPeer = {
+      hostId: this.host.localHostId(),
+      deviceId: LOCAL_DEVICE,
+      workspaces: this.host.workspaces().map((w) => w.id),
+      control: true,
+    };
+    return this.dispatch(peer, route, method, body);
+  }
+  private dispatch(
+    effective: FleetPeer,
+    route: string,
+    method: string,
+    body: Record<string, unknown>,
+  ) {
     if (method === "POST") this.host.assertGeneration(body);
     if (method === "POST" && route.endsWith("/continue-preview"))
       return this.host.previewContinuation(effective, uuid(route.split("/").at(-2)), body);
@@ -82,14 +107,31 @@ export class FleetApi {
   }
   async owner(link: RemoteHost, route: string, method: string, body: Record<string, unknown>) {
     if (method === "GET" && route === "/api/fleet/hosts") {
-      const directory = await this.controller.list();
-      const localId = link.status().hostId;
-      return { ...directory, hosts: directory.hosts.filter((h) => h.id !== localId) };
+      const here = {
+        id: this.host.localHostId(),
+        name: os.hostname().replace(/\.local$/, "") || "This Mac",
+        online: true,
+        paired: true,
+        local: true,
+      };
+      // Without an account link this Mac still runs its own tasks.
+      let directory: { scope: string; hosts: { id: string }[] } = { scope: "local", hosts: [] };
+      try {
+        directory = await this.controller.list();
+      } catch {
+        /* no account or relay: only this Mac */
+      }
+      const linkedId = link.status().hostId;
+      return {
+        ...directory,
+        hosts: [here, ...directory.hosts.filter((h) => h.id !== linkedId && h.id !== here.id)],
+      };
     }
     if (method === "GET" && route === "/api/fleet/local")
       return {
         link: link.status(),
         workspaces: this.host.workspaces(),
+        concurrency: this.host.concurrency(),
         runs: this.host.ownerRuns(),
         checkpointRuns: this.host.checkpointRuns(),
         storage: this.host.storage(),
@@ -116,6 +158,8 @@ export class FleetApi {
         return this.host.releaseMaintenance(body.confirmed === true);
       case "/api/fleet/storage":
         return this.host.configureStorage(body);
+      case "/api/fleet/concurrency":
+        return this.host.configureConcurrency(body.limit);
       case "/api/fleet/ledger/preview":
         return this.host.previewCleanup();
       case "/api/fleet/ledger/clear":
@@ -160,6 +204,19 @@ export class FleetApi {
     if (route === "/api/fleet/forget") {
       await this.controller.forget(id);
       return { forgotten: true };
+    }
+    if (route === "/api/fleet/request" && id === this.host.localHostId()) {
+      const payload = body.payload;
+      if (
+        payload !== undefined &&
+        (!payload || typeof payload !== "object" || Array.isArray(payload))
+      )
+        throw new FleetError(400, "invalid_payload");
+      return this.local(
+        HOST_API + String(body.path),
+        String(body.method),
+        (payload as Record<string, unknown> | undefined) ?? {},
+      );
     }
     if (route === "/api/fleet/request") {
       const payload = body.payload;
