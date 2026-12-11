@@ -2,6 +2,20 @@
 
 Fleet lets a controlling Mac start work in a separately authorized workspace on an executing Mac. Start from **Control → Remote Macs** in the web workspace. Remote tasks stay inside Control alongside **This Mac**, with the same appearance and interface language. The interface follows the system language (Chinese or English); task content is kept as written. Each Mac needs a running LISA backend and the same LISA account; the executing Mac must stay awake. See [Mac connection setup](REMOTE_CONNECTIONS.md) for account pairing and network recovery.
 
+## This Mac, parallel tasks and the workbench
+
+Since 0.35.0 **This Mac** is first in the host list: its own tasks run directly, without pairing. A host runs up to two tasks at once by default (1–8 under **Parallel tasks**), one per workspace; more wait in a queue. Leave **Give this task its own worktree and branch** on to start each task in a new worktree (`lisa/<slug>-<id>`) from the current commit or a base you name; the grant for a workspace covers the worktrees made from it.
+
+A repository can describe its worktrees in `.lisa/workspace.json` (Conductor's `conductor.json` also works):
+
+```json
+{ "setup": "pnpm install", "run": "pnpm dev --port $LISA_PORT", "test": "pnpm test", "archive": "docker compose down" }
+```
+
+Trust the scripts once under **Set up this Mac → Projects & workspaces**; any change asks again. Scripts run confined to the worktree with network access, and see `LISA_PORT` (a block of 10), `LISA_WORKSPACE_PATH`, `LISA_ROOT_PATH`, `LISA_DB_NAME`, `COMPOSE_PROJECT_NAME` and the matching `CONDUCTOR_*` names. List ignored files a worktree needs (an `.env`) in `.worktreeinclude`.
+
+On a task: **Allow commands** lets Claude Code run commands, each approved and sandboxed; **Plan first** makes its plan an approval. The task card then offers line comments on the diff, a commit-push-pull-request flow with a preview, CI status, optional auto-fix and auto-merge, **Run tests** and **Mark verified done**, a file browser, a terminal (kept by tmux when installed), a dev-server preview with Design Mode, and best-of-N comparison. Lisa's `fleet` tool, `lisa fleet` and the MCP scopes `fleet:read`/`fleet:write` drive the same tasks. What each does and its limits are in the [0.35.0 release notes](RELEASE_v0.35.0.md).
+
 ## Set up an executing Mac
 
 1. Open the executing Mac's own local LISA page, then **Control → Remote Macs → Set up this Mac**. Host configuration is restricted to the local owner.

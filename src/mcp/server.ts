@@ -370,7 +370,7 @@ export class PortableLisaMcpServer {
     this.home = opts.home ?? lisaHome();
     this.scopes = new Set(opts.scopes ?? DEFAULT_PORTABLE_SCOPES);
     this.clientLabel = opts.clientLabel ?? "portable-mcp";
-    this.version = opts.version ?? "0.34.0";
+    this.version = opts.version ?? "0.35.0";
     this.cwd = opts.cwd ?? process.cwd();
   }
 

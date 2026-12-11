@@ -7,6 +7,19 @@ Entries from 0.13.0 onward are generated from `docs/RELEASE_v*.md` by
 `npm run changelog` — edit the release note, not this file. See
 [docs/RELEASING.md](docs/RELEASING.md).
 
+## [0.35.0] — 2026-12-11
+
+Lisa 0.35.0 brings the selling points of the parallel coding-agent workspaces (Orca, Mira, T3 Code, Conductor and their peers) to Fleet, following the [six-phase plan](docs/PLAN_T4_AGENT_WORKSPACES_2026-12-11.md) drawn from the [research](docs/RESEARCH_T4_AGENT_WORKSPACES_2026-12-11.md). Fleet now runs on this Mac as well as paired ones, several tasks at a time, each in its own worktree and branch; it carries a task from setup through review, pull request, CI and merge; and Lisa, scripts, other agents and the phone can drive it. Agents stay inside an OS sandbox with each file edit and command approved, which none of the compared products do by default.
+
+- Run tasks on this Mac, several at once, each in its own worktree
+- Review, pull request, CI and merge in one place
+- Terminal, preview, notifications and what needs you
+- Drive Fleet from Lisa, scripts and other agents
+- Not in this release
+- Follow-up verification
+
+[Release notes](docs/RELEASE_v0.35.0.md) · [GitHub release](https://github.com/oratis/LISA/releases/tag/v0.35.0)
+
 ## [0.34.0] — 2026-11-24
 
 Lisa 0.34.0 lands the full post-0.33 product, security, and platform alignment wave across the Mac app, CLI, self-hosted web shell, and Lisa Pocket (iOS). It adds a dedicated Web and iOS Tasks view with workspace-contained artifact previews, hardens Warden across chat, channels, and autonomous runs with Ed25519 challenge-bound approvals and provenance tracking, introduces the Portable LISA MCP server and Recipe Gallery, launches Improve LISA M0/M1 personal capabilities with safe rollback, expands dispatch to Cursor and Gemini CLI, adds a dedicated Mac Room window and sovereign room decoration, and introduces a zero-egress local telemetry ledger.
