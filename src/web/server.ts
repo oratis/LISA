@@ -704,7 +704,7 @@ export async function startWebServer(opts: WebServerOptions): Promise<http.Serve
   let remoteHost: RemoteHost | undefined;
   let fleet: FleetApi | undefined;
   /** Set once the reach-out gate exists: Fleet tasks that need the owner, or ended. */
-  let fleetNotify: ((notice: FleetNotice) => void) | undefined;
+  let fleetNotify: ((notice: FleetNotice) => void) | undefined = undefined;
   /** Opened on first use, or at startup when an earlier backend left a task ledger. */
   const openFleet = async (): Promise<FleetApi> => {
     if (!fleet) {
