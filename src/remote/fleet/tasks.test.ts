@@ -374,3 +374,28 @@ test("the workbench tier lets Claude run approved commands, with the worktree's 
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("old task worktrees are pruned only when finished and clean; the branch stays", async () => {
+  const f = fixture();
+  try {
+    f.svc.configureConcurrency(4);
+    const ids = ["one", "two", "three"].map((t) =>
+      f.start(f.ws.a.id, t, { isolation: "worktree" }),
+    );
+    const roots = ids.map(
+      (id) => f.svc.workspaces().find((w) => w.id === f.page(id).run.workspaceId)!.root,
+    );
+    for (const t of ["one", "two", "three"]) f.finish(t);
+    await tick(10);
+    // "two" leaves a change behind: it is never pruned.
+    fs.writeFileSync(path.join(roots[1]!, "file.txt"), "changed\n");
+    const removed = f.svc.pruneTaskWorktrees(0);
+    assert.equal(removed.length, 2);
+    assert.ok(!fs.existsSync(roots[0]!) && !fs.existsSync(roots[2]!));
+    assert.ok(fs.existsSync(roots[1]!), "a worktree with changes stays");
+    const branches = f.repos.a.git("branch", "--list", "lisa/*").split("\n").filter(Boolean);
+    assert.equal(branches.length, 3, "branches are kept");
+  } finally {
+    await f.close();
+  }
+});

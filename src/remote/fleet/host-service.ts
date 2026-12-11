@@ -2061,8 +2061,55 @@ export class FleetHostService {
     this.applyRetention();
     return this.storage();
   }
+  /**
+   * Keep the newest task worktrees and remove older ones only when nothing
+   * would be lost: their task is over, and the checkout has no change, no
+   * untracked file and no ignored file. The branch stays. Returns what it removed.
+   */
+  pruneTaskWorktrees(keep = Number(this.setting("worktree_keep", "15"))) {
+    if (this.db.prepare("SELECT 1 FROM maintenance").get()) return [];
+    const busy = new Set(this.activeRuns().values());
+    const open = this.workspaces()
+      .filter((w) => w.taskBranch && !w.archived)
+      .map((w) => ({
+        w,
+        last: Number(
+          this.db
+            .prepare(
+              "SELECT MAX(COALESCE((SELECT MAX(at) FROM events e WHERE e.run=r.id),r.created)) AS at FROM runs r WHERE r.workspace=?",
+            )
+            .get(w.id)?.at ?? 0,
+        ),
+        queued: !!this.db
+          .prepare("SELECT 1 FROM runs WHERE workspace=? AND state='queued'")
+          .get(w.id),
+      }))
+      .sort((a, b) => b.last - a.last);
+    const removed: string[] = [];
+    for (const { w, queued } of open.slice(Math.max(0, keep))) {
+      if (busy.has(w.id) || queued || !w.taskSource) continue;
+      const source = this.workspaces().find((x) => x.id === w.taskSource);
+      if (!source) continue;
+      try {
+        if (fleetGit(w.root, ["status", "--porcelain=v1", "-z", "--untracked-files=all"]).length)
+          continue;
+        cleanupOwnedWorktree(source.root, w.root);
+      } catch {
+        continue;
+      }
+      this.db.prepare("UPDATE checkpoint_workspaces SET removed=1 WHERE workspace=?").run(w.id);
+      this.db.prepare("DELETE FROM workspace_ports WHERE workspace=?").run(w.id);
+      removed.push(w.id);
+    }
+    return removed;
+  }
   applyRetention(now = Date.now()) {
     if (this.db.prepare("SELECT 1 FROM maintenance").get()) return;
+    try {
+      this.pruneTaskWorktrees();
+    } catch {
+      /* Retention never interrupts anything; the next minute tries again. */
+    }
     const days = Number(this.setting("checkpoint_retention_days", "0"));
     if (!days) return;
     const rows = this.db
