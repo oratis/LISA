@@ -12,6 +12,8 @@ const FILE_TOOLS = ["Read", "Edit", "Write"];
 /** The workbench tier adds commands: each one is approved, and still runs inside the sandbox. */
 const COMMAND_TOOLS = ["Bash"];
 /** No effect outside the agent: a plan it keeps, and (workbench) subagents whose own calls are still approved. */
+/** Plan mode ends with this request: approving it lets the agent start on the plan. */
+const PLAN_EXIT = "ExitPlanMode";
 const PLAN_TOOLS = ["TodoWrite"],
   SUBAGENT_TOOLS = ["Task"];
 const MAX_COMMAND = 4000;
@@ -56,10 +58,16 @@ export interface ClaudeStartOptions {
   commands?: boolean;
   /** Extra variables for the agent and its commands (a task worktree's port, say). */
   env?: Record<string, string>;
+  /** Start in plan mode: the agent reads and plans; its plan is approved before any edit. */
+  plan?: boolean;
 }
 export interface ClaudeRunner {
   reason(): string | null;
   start(cwd: string, events: ClaudeEvents, options?: ClaudeStartOptions): ClaudeSession;
+}
+function planInput(input: unknown): boolean {
+  const plan = (input as { plan?: unknown } | undefined)?.plan;
+  return typeof plan === "string" && plan.length <= 12000;
 }
 /** A command request: plain text of bounded size. Where it may write is the sandbox's job. */
 function commandInput(input: unknown): boolean {
@@ -136,7 +144,11 @@ export class LocalClaude implements ClaudeRunner {
     return null;
   }
   start(cwd: string, events: ClaudeEvents, options: ClaudeStartOptions = {}): ClaudeSession {
-    const TOOLS = options.commands ? [...FILE_TOOLS, ...COMMAND_TOOLS] : FILE_TOOLS;
+    const TOOLS = [
+      ...FILE_TOOLS,
+      ...(options.commands ? COMMAND_TOOLS : []),
+      ...(options.plan ? [PLAN_EXIT] : []),
+    ];
     const PASSIVE = options.commands ? [...PLAN_TOOLS, ...SUBAGENT_TOOLS] : PLAN_TOOLS;
     const reason = this.reason();
     if (reason) throw new FleetError(503, reason);
@@ -203,7 +215,7 @@ export class LocalClaude implements ClaudeRunner {
       "--permission-prompt-tool",
       "stdio",
       "--permission-mode",
-      "default",
+      options.plan ? "plan" : "default",
       "--no-session-persistence",
       "--setting-sources",
       "",
@@ -263,9 +275,11 @@ export class LocalClaude implements ClaudeRunner {
       const { request, cliId } = pending;
       const valid =
         Date.now() < request.expiresAt &&
-        (COMMAND_TOOLS.includes(request.tool)
-          ? commandInput(request.input)
-          : projectFile(cwd, request.input.file_path));
+        (request.tool === PLAN_EXIT
+          ? planInput(request.input)
+          : COMMAND_TOOLS.includes(request.tool)
+            ? commandInput(request.input)
+            : projectFile(cwd, request.input.file_path));
       response(cliId, allow && valid, request.input);
       pending = undefined;
       clearTimeout(approvalTimer);
@@ -302,9 +316,11 @@ export class LocalClaude implements ClaudeRunner {
               r.subtype !== "can_use_tool" ||
               !TOOLS.includes(r.tool_name) ||
               pending ||
-              !(COMMAND_TOOLS.includes(r.tool_name)
-                ? commandInput(r.input)
-                : projectFile(cwd, r.input?.file_path)) ||
+              !(r.tool_name === PLAN_EXIT
+                ? planInput(r.input)
+                : COMMAND_TOOLS.includes(r.tool_name)
+                  ? commandInput(r.input)
+                  : projectFile(cwd, r.input?.file_path)) ||
               JSON.stringify(r.input).length > 16384
             ) {
               response(msg.request_id, false, {});

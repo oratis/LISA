@@ -521,3 +521,129 @@ test("the resume time follows the limit message, else backs off", () => {
   assert.equal(resumeDelay("rate limited", 0, now), 15 * 60_000);
   assert.equal(resumeDelay("rate limited", 2, now), 60 * 60_000);
 });
+
+test("plan first: the agent starts in plan mode and its plan is an approval", async () => {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "fleet-plan-")));
+  const options: unknown[] = [];
+  let events: ClaudeEvents | undefined;
+  const runner: ClaudeRunner = {
+    reason: () => null,
+    start(_c, e, o) {
+      options.push(o);
+      events = e;
+      return { send() {}, decide() {}, cancel: () => e.exit("") };
+    },
+  };
+  const svc = new FleetHostService(path.join(dir, "home"), runner, { codexWorkspace: runner });
+  try {
+    const a = repo(dir, "alpha");
+    const ws = svc.register("Alpha", a.root);
+    const peer = {
+      hostId: "a".repeat(32),
+      deviceId: "b".repeat(32),
+      workspaces: [ws.id],
+      control: true,
+    };
+    const id = crypto.randomUUID();
+    assert.throws(
+      () =>
+        svc.mutate(peer, HOST_API + "/runs", {
+          operationId: crypto.randomUUID(),
+          hostId: peer.hostId,
+          workspaceId: ws.id,
+          text: "x",
+          agent: "codex-workspace",
+          plan: true,
+        }),
+      /plan_requires_claude/,
+    );
+    svc.mutate(peer, HOST_API + "/runs", {
+      operationId: id,
+      hostId: peer.hostId,
+      workspaceId: ws.id,
+      text: "Refactor",
+      plan: true,
+    });
+    assert.deepEqual(options[0], { commands: false, plan: true, env: {} });
+    events!.approval({
+      id: crypto.randomUUID(),
+      tool: "ExitPlanMode",
+      input: { plan: "1. Split the module\n2. Update callers" },
+      expiresAt: Date.now() + 9000,
+    });
+    const page = svc.read(peer, HOST_API + "/runs/" + id + "/events") as {
+      events: { type: string; tool?: string; target?: string }[];
+    };
+    const asked = page.events.find((e) => e.type === "approval_requested")!;
+    assert.deepEqual([asked.tool, asked.target], ["ExitPlanMode", "1. Split the module"]);
+  } finally {
+    await svc.shutdown();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test(
+  "keep awake while agents run; a task worktree's dev server runs confined on its port",
+  { skip: process.platform !== "darwin" },
+  async () => {
+    const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "fleet-awake-")));
+    let events: ClaudeEvents | undefined;
+    const runner: ClaudeRunner = {
+      reason: () => null,
+      start(_c, e) {
+        events = e;
+        return { send() {}, decide() {}, cancel: () => e.exit("") };
+      },
+    };
+    const svc = new FleetHostService(path.join(dir, "home"), runner);
+    try {
+      const a = repo(dir, "alpha");
+      fs.mkdirSync(path.join(a.root, ".lisa"));
+      fs.writeFileSync(
+        path.join(a.root, ".lisa", "workspace.json"),
+        JSON.stringify({ run: 'echo "serving on $LISA_PORT"; exec sleep 30' }),
+      );
+      a.git("add", ".");
+      a.git("commit", "-m", "scripts");
+      const ws = svc.register("Alpha", a.root);
+      const peer = {
+        hostId: "a".repeat(32),
+        deviceId: "b".repeat(32),
+        workspaces: [ws.id],
+        control: true,
+      };
+      const id = crypto.randomUUID();
+      svc.mutate(peer, HOST_API + "/runs", {
+        operationId: id,
+        hostId: peer.hostId,
+        workspaceId: ws.id,
+        text: "x",
+        isolation: "worktree",
+      });
+      assert.equal(svc.keepAwake().active, true, "caffeinate holds the Mac awake");
+      events!.exit("");
+      await tick(10);
+      assert.equal(svc.keepAwake().active, false);
+      assert.throws(() => svc.devServer(id, "start"), /scripts_untrusted/);
+      svc.trustScripts(ws.id, svc.scriptStatus()[0]!.hash, true);
+      const status = svc.devServer(id, "start") as { running: boolean; port: number };
+      assert.equal(status.running, true);
+      for (
+        let i = 0;
+        i < 100 && !(svc.devServerStatus(id) as { output?: string }).output?.includes("serving");
+        i++
+      )
+        await tick(30);
+      assert.match(
+        (svc.devServerStatus(id) as { output: string }).output,
+        new RegExp("serving on " + status.port),
+      );
+      svc.devServer(id, "stop");
+      for (let i = 0; i < 100 && svc.devServerStatus(id).running; i++) await tick(30);
+      assert.equal(svc.devServerStatus(id).running, false);
+    } finally {
+      await svc.shutdown();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  },
+);

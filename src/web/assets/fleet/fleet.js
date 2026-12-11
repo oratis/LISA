@@ -87,6 +87,8 @@
     invalid_path: ft("路径无效。"),
     unknown_editor: ft("不支持的编辑器。"),
     no_test_script: ft("仓库没有在 .lisa/workspace.json 中声明 test 脚本。"),
+    no_run_script: ft("仓库没有声明 run 脚本。"),
+    plan_requires_claude: ft("只有 Claude Code 支持先出计划。"),
     scripts_untrusted: ft("请先在本机设置中信任仓库脚本。"),
   };
   const phase = {
@@ -677,6 +679,7 @@
     const worktrees = cap.features?.includes("task-worktrees") && !cap.workspaces.find((w) => w.id === wid)?.checkpoints;
     $("isolation-row").hidden = !worktrees;
     $("workbench-row").hidden = !!actions.append || !provider?.tools?.includes("workbench");
+    $("plan-row").hidden = !!actions.append || !provider?.plan;
     $("start").disabled = blocked || !$("prompt").value.trim() || !wid || cap.workspaces.find((w) => w.id === wid)?.archived || !cap.control || !!unavailable ||
       (cap.agents && !(provider?.start || (queues && provider?.queue))) || (!queues && runs.some((x) => ["queued", "preparing", "running", "waiting", "approval", "cancelling"].includes(x.state)));
     $("follow").disabled = blocked || !actions.append || !$("prompt").value.trim();
@@ -903,7 +906,7 @@
   function features(name) { return !!cap?.features?.includes(name); }
   function clearReview() {
     reviewVersion++; reviewKey = ""; reviewDraft = [];
-    for (const id of ["review", "pr", "files"]) { $(id).replaceChildren(); $(id).hidden = true; }
+    for (const id of ["review", "pr", "files", "preview"]) { $(id).replaceChildren(); $(id).hidden = true; }
   }
   /** A diff whose lines can take a comment, anchored to the new file's line numbers. */
   function renderPatch(patch, file) {
@@ -996,6 +999,29 @@
     if (!valid()) return;
     await renderPullRequest(run, valid);
     if (valid()) renderFiles(run);
+    if (valid()) await renderPreview(run);
+  }
+  /** This Mac's task worktrees can run their dev server and show it here. */
+  async function renderPreview(run) {
+    const section = $("preview");
+    const tree = cap.workspaces.find((w) => w.id === run.workspaceId);
+    if (!host?.local || !tree?.branch || tree.archived) { section.hidden = true; return; }
+    const draw = (s) => {
+      const parts = [make("h3", ft("预览 · 端口 ") + (s.port || tree.port || ""))];
+      if (s.running) {
+        const frame = document.createElement("iframe");
+        frame.src = s.url; frame.title = ft("开发服务器预览"); frame.className = "preview-frame";
+        const link = document.createElement("a"); link.href = s.url; link.target = "_blank"; link.rel = "noopener"; link.textContent = s.url;
+        parts.push(link, btn(ft("停止开发服务器"), () => guard(async () => draw(await api("/api/fleet/dev-server", { runId: run.id, action: "stop" })))),
+          btn(ft("刷新"), () => { frame.src = s.url; }), frame, make("pre", s.output || ""));
+      } else parts.push(make("p", ft("用仓库的 run 脚本在这个 worktree 启动开发服务器（需在本机设置中信任脚本）。")),
+        btn(ft("启动开发服务器"), () => guard(async () => draw(await api("/api/fleet/dev-server", { runId: run.id, action: "start" })))));
+      section.replaceChildren(...parts);
+      section.hidden = false;
+    };
+    let status = { running: false, port: tree.port };
+    try { status = await api("/api/fleet/dev-server?runId=" + run.id); } catch { /* shown as stopped */ }
+    if (currentRun()?.id === run.id) draw({ port: tree.port, ...status });
   }
   async function renderPullRequest(run, valid) {
     const section = $("pr");
@@ -1111,6 +1137,7 @@
       ...(!$("isolation-row").hidden && $("isolation").checked ? { isolation: "worktree", ...($("base").value.trim() ? { base: $("base").value.trim() } : {}) } : {}),
       ...(cap.features?.includes("run-queue") ? { queue: true } : {}),
       ...(!$("workbench-row").hidden && $("workbench").checked ? { tools: "workbench" } : {}),
+      ...(!$("plan-row").hidden && $("plan").checked ? { plan: true } : {}),
     }));
   };
   $("follow").onclick = () => {
@@ -1207,7 +1234,11 @@
     const limit = document.createElement("input");
     limit.type = "number"; limit.min = "1"; limit.max = "8"; limit.value = String(d.concurrency ?? 2);
     limit.setAttribute("aria-label", ft("同时运行的任务数"));
+    const awake = document.createElement("input"); awake.type = "checkbox"; awake.checked = d.keepAwake?.enabled !== false;
+    awake.onchange = () => guard(async () => { await api("/api/fleet/keep-awake", { enabled: awake.checked }); await local(); });
+    const awakeLabel = make("label", ""); awakeLabel.className = "check"; awakeLabel.append(awake, " " + ft("任务运行时保持本机唤醒") + (d.keepAwake?.active ? ft("（正在保持）") : ""));
     $("concurrency").replaceChildren(
+      awakeLabel,
       make("label", ft("同时运行的任务数")), limit,
       btn(ft("保存"), async () => { await api("/api/fleet/concurrency", { limit: Number(limit.value) }); await local(); }),
       make("p", ft("同一工作区一次只运行一个任务；为任务新建 worktree 后，同一仓库的多个任务可以并行。当前任务 worktree：") + taskTrees),

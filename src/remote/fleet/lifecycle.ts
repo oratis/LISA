@@ -274,6 +274,8 @@ export function runWorkspaceScript(
     env: Record<string, string>;
     serverPort?: number;
     timeoutMs?: number;
+    /** Live output, for a long-running script such as a dev server. */
+    onOutput?: (chunk: string) => void;
   },
   done: (code: number | null, output: string) => void,
 ): ScriptRun | undefined {
@@ -306,7 +308,9 @@ export function runWorkspaceScript(
   let output = "",
     finished = false;
   const keep = (chunk: Buffer) => {
-    output = (output + chunk.toString("utf8")).slice(-OUTPUT_TAIL);
+    const text = chunk.toString("utf8");
+    output = (output + text).slice(-OUTPUT_TAIL);
+    opts.onOutput?.(text);
   };
   child.stdout?.on("data", keep);
   child.stderr?.on("data", keep);

@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
@@ -313,6 +313,12 @@ export class FleetHostService {
   /** Setup scripts running before a task's agent starts. */
   private readonly setups = new Map<string, ScriptRun>();
   private readonly resumes = new Map<string, number>();
+  /** Dev servers started from a task worktree's trusted run script, by run. */
+  private readonly servers = new Map<
+    string,
+    { run: ScriptRun; port: number; output: string; started: number; code?: number | null }
+  >();
+  private awake?: ChildProcess;
   private readonly resumeTimers = new Map<string, NodeJS.Timeout>();
   private readonly lastPlan = new Map<string, string>();
   private readonly timers = new Map<string, NodeJS.Timeout>();
@@ -395,6 +401,8 @@ export class FleetHostService {
     if (!columns.has("tools"))
       this.db.exec("ALTER TABLE runs ADD COLUMN tools TEXT NOT NULL DEFAULT 'files'");
     // What the agent's turns cost, as its CLI reported them.
+    if (!columns.has("plan_first"))
+      this.db.exec("ALTER TABLE runs ADD COLUMN plan_first INTEGER NOT NULL DEFAULT 0");
     if (!columns.has("cost_usd"))
       this.db.exec("ALTER TABLE runs ADD COLUMN cost_usd REAL NOT NULL DEFAULT 0");
     if (!columns.has("tokens"))
@@ -739,7 +747,7 @@ export class FleetHostService {
       return {
         id,
         mode: id === "codex" ? "packet-review" : "workspace-edit",
-        ...(id === "claude-code" ? { tools: ["files", "workbench"] } : {}),
+        ...(id === "claude-code" ? { tools: ["files", "workbench"], plan: true } : {}),
         unavailable,
         start: peer.control && !unavailable && !this.slotBusy(),
         // Busy slots do not refuse work: a new task can wait its turn.
@@ -980,6 +988,11 @@ export class FleetHostService {
     if (body.isolation !== undefined || body.queue !== undefined || body.base !== undefined)
       fields.push(body.isolation, body.queue, body.base);
     if (body.tools !== undefined) fields.push("tools", body.tools);
+    if (body.plan !== undefined) fields.push("plan", body.plan);
+    if (body.plan !== undefined && typeof body.plan !== "boolean")
+      throw new FleetError(400, "invalid_plan");
+    if (body.plan === true && agent !== "claude-code")
+      throw new FleetError(400, "plan_requires_claude");
     if (body.tools !== undefined && body.tools !== "files" && body.tools !== "workbench")
       throw new FleetError(400, "invalid_tools");
     const tools = start && !handoff && body.tools === "workbench" ? "workbench" : "files";
@@ -1053,7 +1066,7 @@ export class FleetHostService {
         if (!queued && scripts?.trusted) setup = scripts.scripts.setup;
         this.db
           .prepare(
-            "INSERT INTO runs(id,host,device,workspace,epoch,state,result,pending,created,backend,agent,tools) VALUES(?,?,?,?,?,?,'',NULL,?,?,?,?)",
+            "INSERT INTO runs(id,host,device,workspace,epoch,state,result,pending,created,backend,agent,tools,plan_first) VALUES(?,?,?,?,?,?,'',NULL,?,?,?,?,?)",
           )
           .run(
             runId,
@@ -1067,6 +1080,7 @@ export class FleetHostService {
             agent,
             // A continuation keeps the tier its task was given.
             continuation ? this.getRun(peer, uuid(route.split("/").at(-2))).tools : tools,
+            start && !handoff && !continuation && body.plan === true ? 1 : 0,
           );
         if (made)
           this.record(runId, "worktree_created", {
@@ -1220,8 +1234,9 @@ export class FleetHostService {
   }
   /** Start the agent for a run whose row and receipt are already durable. */
   private launch(runId: string, workspace: Workspace, agent: FleetAgent, text: string) {
-    const commands =
-      this.db.prepare("SELECT tools FROM runs WHERE id=?").get(runId)?.tools === "workbench";
+    const tier = this.db.prepare("SELECT tools,plan_first FROM runs WHERE id=?").get(runId);
+    const commands = tier?.tools === "workbench",
+      plan = tier?.plan_first === 1;
     let blocked = 0;
     this.turns.set(runId, 1);
     this.beginCheckpoint(runId, 1, workspace);
@@ -1245,7 +1260,11 @@ export class FleetHostService {
                 target:
                   a.tool === "Bash"
                     ? String(a.input.command ?? "").slice(0, 200)
-                    : target(workspace.root, a.input.file_path),
+                    : a.tool === "ExitPlanMode"
+                      ? String(a.input.plan ?? "")
+                          .split("\n")[0]!
+                          .slice(0, 200)
+                      : target(workspace.root, a.input.file_path),
                 expiresAt: a.expiresAt,
               });
             else if (closed)
@@ -1343,15 +1362,21 @@ export class FleetHostService {
             });
           });
           this.turns.delete(runId);
+          this.syncAwake();
           this.finishShutdown();
           this.scheduleDrain();
         },
       },
-      commands
-        ? { commands, env: workspace.taskBranch ? this.scriptEnv(workspace) : {} }
+      commands || plan
+        ? {
+            commands,
+            plan,
+            env: commands && workspace.taskBranch ? this.scriptEnv(workspace) : {},
+          }
         : undefined,
     );
     this.sessions.set(runId, session);
+    this.syncAwake();
     // A later backend uses this to stop or release the agent if this one dies first.
     const pgid = processId(session.pid);
     if (pgid)
@@ -1741,6 +1766,7 @@ export class FleetHostService {
       },
       (code, output) => {
         this.setups.delete(runId);
+        this.syncAwake();
         if (this.closed) return;
         const state = this.db.prepare("SELECT state FROM runs WHERE id=?").get(runId)?.state;
         this.tx(() => {
@@ -1774,6 +1800,7 @@ export class FleetHostService {
     );
     if (!run) return fail("sandbox_unavailable");
     this.setups.set(runId, run);
+    this.syncAwake();
     // A later backend stops the script the way it stops a leftover agent.
     const pgid = processId(run.pid);
     if (pgid)
@@ -1783,6 +1810,103 @@ export class FleetHostService {
   private setupScript(workspace: Workspace) {
     const found = this.trustedScripts(workspace);
     return found?.trusted ? found.scripts.setup : undefined;
+  }
+  /**
+   * Keep this Mac from idle sleep while its agents work (macOS caffeinate),
+   * and let it sleep again when they stop. On by default; the owner can turn it off.
+   */
+  private syncAwake() {
+    const want =
+      process.platform === "darwin" &&
+      !this.closing &&
+      this.setting("keep_awake", "1") === "1" &&
+      (this.sessions.size > 0 || this.setups.size > 0 || this.servers.size > 0);
+    if (want && !this.awake) {
+      try {
+        const child = spawn("/usr/bin/caffeinate", ["-i", "-w", String(process.pid)], {
+          stdio: "ignore",
+        });
+        child.on("error", () => (this.awake = undefined));
+        child.on("exit", () => {
+          if (this.awake === child) this.awake = undefined;
+        });
+        this.awake = child;
+      } catch {
+        this.awake = undefined;
+      }
+    } else if (!want && this.awake) {
+      this.awake.kill();
+      this.awake = undefined;
+    }
+  }
+  keepAwake() {
+    return { enabled: this.setting("keep_awake", "1") === "1", active: !!this.awake };
+  }
+  configureKeepAwake(enabled: unknown) {
+    if (typeof enabled !== "boolean") throw new FleetError(400, "invalid_setting");
+    this.setSetting("keep_awake", enabled ? "1" : "0");
+    this.syncAwake();
+    return this.keepAwake();
+  }
+  /** Start or stop a task worktree's dev server from its trusted run script. This Mac's owner only. */
+  devServer(id: string, action: unknown) {
+    const run = this.db.prepare("SELECT * FROM runs WHERE id=?").get(id) as unknown as
+      RunRow | undefined;
+    if (!run) throw new FleetError(404, "run_not_found");
+    const workspace = this.workspaces().find((w) => w.id === run.workspace);
+    if (!workspace || workspace.archived) throw new FleetError(409, "workspace_archived");
+    const current = this.servers.get(id);
+    if (action === "stop") {
+      current?.run.cancel();
+      return this.devServerStatus(id);
+    }
+    if (action !== "start") throw new FleetError(400, "invalid_action");
+    if (current) return this.devServerStatus(id);
+    const found = this.trustedScripts(workspace);
+    if (!found?.scripts.run) throw new FleetError(409, "no_run_script");
+    if (!found.trusted) throw new FleetError(409, "scripts_untrusted");
+    const port = this.portFor(workspace.id);
+    const entry = { port, output: "", started: Date.now() } as {
+      run: ScriptRun;
+      port: number;
+      output: string;
+      started: number;
+      code?: number | null;
+    };
+    const started = runWorkspaceScript(
+      {
+        cwd: workspace.root,
+        script: found.scripts.run,
+        home: this.home,
+        env: this.scriptEnv(workspace),
+        serverPort: this.options.serverPort,
+        timeoutMs: 12 * 3600_000,
+        onOutput: (chunk) => (entry.output = (entry.output + chunk).slice(-8000)),
+      },
+      (code) => {
+        entry.code = code;
+        this.servers.delete(id);
+        this.syncAwake();
+        this.finishShutdown();
+      },
+    );
+    if (!started) throw new FleetError(503, "sandbox_unavailable");
+    entry.run = started;
+    this.servers.set(id, entry);
+    this.syncAwake();
+    return this.devServerStatus(id);
+  }
+  devServerStatus(id: string) {
+    const s = this.servers.get(id);
+    return s
+      ? {
+          running: true,
+          port: s.port,
+          url: `http://localhost:${s.port}/`,
+          startedAt: s.started,
+          output: s.output,
+        }
+      : { running: false };
   }
   private scheduleDrain() {
     if (this.closing || this.drainTimer) return;
@@ -2926,6 +3050,7 @@ export class FleetHostService {
       },
       (code, output) => {
         this.setups.delete(id);
+        this.syncAwake();
         if (this.closed) return;
         this.tx(() => {
           this.db
@@ -3267,7 +3392,13 @@ export class FleetHostService {
     return { ok: true };
   }
   private finishShutdown() {
-    if (this.closing && !this.closed && !this.sessions.size && !this.setups.size) {
+    if (
+      this.closing &&
+      !this.closed &&
+      !this.sessions.size &&
+      !this.setups.size &&
+      !this.servers.size
+    ) {
       this.closed = true;
       this.db.close();
       this.drained();
@@ -3279,6 +3410,8 @@ export class FleetHostService {
     clearInterval(this.retentionTimer);
     clearTimeout(this.drainTimer);
     for (const id of [...this.sessions.keys(), ...this.setups.keys()]) this.stopRun(id, "shutdown");
+    for (const s of this.servers.values()) s.run.cancel();
+    this.syncAwake();
     this.finishShutdown();
     return this.stopped;
   }

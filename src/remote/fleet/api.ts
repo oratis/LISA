@@ -177,11 +177,16 @@ export class FleetApi {
         hosts: [here, ...directory.hosts.filter((h) => h.id !== linkedId && h.id !== here.id)],
       };
     }
+    if (method === "GET" && route.startsWith("/api/fleet/dev-server?"))
+      return this.host.devServerStatus(
+        uuid(new URLSearchParams(route.slice(route.indexOf("?") + 1)).get("runId")),
+      );
     if (method === "GET" && route === "/api/fleet/local")
       return {
         link: link.status(),
         workspaces: this.host.workspaces(),
         concurrency: this.host.concurrency(),
+        keepAwake: this.host.keepAwake(),
         scripts: this.host.scriptStatus(),
         runs: this.host.ownerRuns(),
         checkpointRuns: this.host.checkpointRuns(),
@@ -211,6 +216,10 @@ export class FleetApi {
         return this.host.configureStorage(body);
       case "/api/fleet/concurrency":
         return this.host.configureConcurrency(body.limit);
+      case "/api/fleet/keep-awake":
+        return this.host.configureKeepAwake(body.enabled);
+      case "/api/fleet/dev-server":
+        return this.host.devServer(uuid(body.runId), body.action);
       case "/api/fleet/open":
         return openWorkspace(this.host.workspaceRoot(uuid(body.workspaceId)), body.app);
       case "/api/fleet/scripts/trust":

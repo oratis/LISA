@@ -304,3 +304,7 @@ main { max-width: 1116px; padding: 12px 28px 36px; }
 .needs-me button[data-rank="needs-me"] { border-left: 3px solid var(--warm); }
 .needs-me button[data-rank="failed"] { border-left: 3px solid var(--err-color); }
 .needs-me button[data-rank="done"] { border-left: 3px solid var(--proactive); }
+#plan-row { display: flex; gap: 8px; align-items: center; margin: 8px 0 0; }
+#plan-row input, #concurrency .check input { width: auto; margin: 0; }
+#concurrency .check { display: flex; gap: 8px; align-items: center; flex-basis: 100%; }
+.preview-frame { width: 100%; height: 420px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
