@@ -13,7 +13,9 @@ import { readFile } from "node:fs/promises";
 import { atomicWrite } from "../fs-utils.js";
 import { lisaHome } from "../paths.js";
 
-export type ScheduledAgent = "claude" | "codex" | "opencode" | "aider";
+import type { DispatchBackend } from "../orchestrator/capabilities.js";
+
+export type ScheduledAgent = DispatchBackend;
 
 export interface ScheduledDispatch {
   id: string;

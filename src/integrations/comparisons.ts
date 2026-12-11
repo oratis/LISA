@@ -10,7 +10,10 @@ import { readFile } from "node:fs/promises";
 import { atomicWrite } from "../fs-utils.js";
 import { lisaHome } from "../paths.js";
 
-export type CompareAgentKind = "claude" | "codex" | "opencode" | "aider";
+import type { DispatchBackend } from "../orchestrator/capabilities.js";
+
+/** Any dispatch backend. The same agent may appear more than once (best of N). */
+export type CompareAgentKind = DispatchBackend;
 
 export interface ComparisonEntry {
   agent: CompareAgentKind;

@@ -10,6 +10,8 @@
  *   copilot   → copilot -p "<task>"
  *   cursor    → agent -p "<task>" / cursor-agent -p "<task>" (or LISA_CURSOR_CMD)
  *   gemini    → gemini -p "<task>" (or LISA_GEMINI_CLI_CMD)
+ *   pi        → pi -p "<task>" (or LISA_PI_CMD, e.g. omp for Oh My Pi)
+ *   custom    → a descriptor in ~/.lisa/agents.d/<id>.json (see orchestrator/custom-agents.ts)
  *
  * The agent is spawned detached so it keeps running independently; it then
  * shows up in the orchestrator hub via its normal session file (the same
@@ -25,6 +27,13 @@
  */
 
 import { detectPlan, findExecutable } from "../model/plans.js";
+import { confineDispatch } from "../sandbox/dispatch.js";
+import { lisaHome } from "../paths.js";
+import {
+  customAgentArgv,
+  loadCustomAgents,
+  type CustomAgent,
+} from "../orchestrator/custom-agents.js";
 import { spawn } from "node:child_process";
 import { childEnv } from "../child-env.js";
 import fs from "node:fs";
@@ -56,7 +65,9 @@ import {
 export type DispatchAgentKind = DispatchBackend;
 
 interface DispatchInput {
-  agent: DispatchAgentKind | "auto";
+  agent: DispatchAgentKind | "auto" | "custom";
+  /** With agent "custom": the id of a descriptor in ~/.lisa/agents.d. */
+  customAgent?: string;
   task: string;
   cwd?: string;
   /** Override the L4 same-cwd conflict guard / lock (default false). */
@@ -128,6 +139,10 @@ export function buildDispatchArgv(
       const override = env.LISA_GEMINI_CLI_CMD?.trim();
       return { cmd: override || "gemini", args: ["-p", task] };
     }
+    case "pi": {
+      const override = env.LISA_PI_CMD?.trim();
+      return { cmd: override || "pi", args: ["-p", task] };
+    }
     default: {
       // exhaustiveness guard
       const _never: never = agent;
@@ -178,6 +193,19 @@ export function resolveDispatchBinary(
           'No executable found for cursor (tried "agent" and "cursor-agent" on PATH). Install Cursor CLI or set LISA_CURSOR_CMD.',
       };
     }
+    return { ok: true, cmd: resolved };
+  }
+  if (agent === "pi") {
+    const override = env.LISA_PI_CMD?.trim();
+    const resolved = findExecutable(override || "pi", env);
+    if (!resolved)
+      return {
+        ok: false,
+        cmd: override || "pi",
+        error: override
+          ? `No executable found for pi (LISA_PI_CMD="${override}" is not an executable on an absolute path or PATH).`
+          : 'No executable found for pi ("pi" not found on PATH). Install Pi or set LISA_PI_CMD.',
+      };
     return { ok: true, cmd: resolved };
   }
   if (agent === "gemini") {
@@ -231,6 +259,8 @@ export interface LaunchResult {
   id?: string;
   /** Captured-output log path, when capture succeeded. */
   logPath?: string;
+  /** How the agent is confined: Seatbelt, bubblewrap, or not at all. */
+  sandbox?: "seatbelt" | "bubblewrap" | "none";
 }
 
 /**
@@ -251,15 +281,44 @@ export async function launchAgent(
     typeof logOrOpts === "function"
       ? { ...extraOpts, log: logOrOpts }
       : { ...logOrOpts, ...extraOpts };
-  const log = opts.log;
   const invocation = buildDispatchArgv(agent, task);
+  const resolved = resolveDispatchBinary(agent);
+  if (!resolved.ok) return { cmd: resolved.cmd, error: resolved.error };
+  return launchResolved(agent, resolved.cmd, invocation.args, task, cwd, opts);
+}
 
+/** Launch an agent described in ~/.lisa/agents.d, with the same lock, ledger and sandbox. */
+export async function launchCustomAgent(
+  custom: CustomAgent,
+  task: string,
+  cwd: string,
+  opts: LaunchAgentOptions = {},
+): Promise<LaunchResult> {
+  const { cmd, args } = customAgentArgv(custom, task);
+  const resolved = findExecutable(cmd, process.env);
+  if (!resolved)
+    return {
+      cmd,
+      error: `No executable found for ${custom.label} ("${cmd}" is not an executable on an absolute path or PATH; see ${custom.file}).`,
+    };
+  return launchResolved("custom:" + custom.id, resolved, args, task, cwd, opts);
+}
+
+async function launchResolved(
+  agent: string,
+  cmd: string,
+  args: string[],
+  task: string,
+  cwd: string,
+  opts: LaunchAgentOptions,
+): Promise<LaunchResult> {
+  const log = opts.log;
   let lock: CwdLockInfo | null = null;
   if (!opts.force && !opts.worktree && !opts.readOnly) {
     const lockRes = acquireCwdLock({ cwd, agent });
     if (!lockRes.acquired) {
       return {
-        cmd: invocation.cmd,
+        cmd,
         error:
           `Refusing to launch ${agent} in ${cwd}: ${lockRes.reason}. ` +
           `Wait for it to finish, pass worktree:true for an isolated worktree, readOnly:true if non-mutating, or force:true to override.`,
@@ -275,13 +334,8 @@ export async function launchAgent(
     }
   };
 
-  const resolved = resolveDispatchBinary(agent);
-  if (!resolved.ok) {
-    releaseLock();
-    return { cmd: resolved.cmd, error: resolved.error };
-  }
-  const cmd = resolved.cmd;
-  const { args } = invocation;
+  // An OS boundary under the vendor CLI's own permissions (sandbox/dispatch.ts).
+  const confined = confineDispatch({ command: cmd, args, cwd, lisaHome: lisaHome() });
 
   // Capture the agent's stdout+stderr so dispatch isn't fire-and-forget: LISA
   // can read back what the agent SHE launched produced (D1 feedback). Detached
@@ -305,7 +359,7 @@ export async function launchAgent(
 
   let child;
   try {
-    child = spawn(cmd, args, {
+    child = spawn(confined?.command ?? cmd, confined?.args ?? args, {
       cwd,
       env: childEnv(),
       detached: true,
@@ -418,14 +472,44 @@ export async function launchAgent(
     releaseLock();
   }
   child.unref();
-  return { pid, cmd, id, logPath };
+  return { pid, cmd, id, logPath, sandbox: confined?.mode ?? "none" };
+}
+
+/** Which keys in LISA's environment make a vendor CLI bill an API account instead of its login. */
+const API_KEY_ENV: Partial<Record<DispatchBackend, string[]>> = {
+  claude: ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"],
+  codex: ["OPENAI_API_KEY", "CODEX_API_KEY"],
+  gemini: ["GEMINI_API_KEY", "GOOGLE_API_KEY"],
+  cursor: ["CURSOR_API_KEY"],
+};
+/**
+ * How this launch is paid for, said plainly: never a silent switch between a
+ * subscription and an API key. Exported for tests.
+ */
+export function billingNote(
+  agent: DispatchBackend,
+  env: Record<string, string | undefined> = process.env,
+): string {
+  const keys = (API_KEY_ENV[agent] ?? []).filter((k) => env[k]?.trim());
+  if (keys.length)
+    return `Billing: API key (${keys.join(", ")} in LISA's environment), not your ${agent} sign-in.`;
+  return `Billing: the ${agent} CLI's own sign-in (its subscription or key, as configured there).`;
+}
+
+function sandboxNote(mode: LaunchResult["sandbox"]) {
+  return mode === "seatbelt" || mode === "bubblewrap"
+    ? ` (sandboxed by ${mode}: it writes only here, to temp and to its own state folders, and cannot read LISA's data)`
+    : mode === "none"
+      ? " (not sandboxed: no OS sandbox on this machine, or LISA_DISPATCH_SANDBOX=off)"
+      : "";
 }
 
 export const dispatchAgentTool: ToolDefinition<DispatchInput, string> = {
   name: "dispatch_agent",
   description:
-    "Launch another CLI coding agent (claude, codex, opencode, aider, copilot, cursor, gemini — " +
-    "or 'auto' to pick the best backend via capability routing) to work on a task autonomously in a " +
+    "Launch another CLI coding agent (claude, codex, opencode, aider, copilot, cursor, gemini, pi, " +
+    "a custom agent described in ~/.lisa/agents.d — or 'auto' to pick the best backend via capability " +
+    "routing) to work on a task autonomously in a " +
     "given directory. The agent runs in the background and appears in the agent session monitor. " +
     "Enforces an exclusive same-cwd concurrency lock for non-worktree mutating runs (pass worktree:true " +
     "for isolated worktrees or readOnly:true for non-mutating tasks; recommendOnly:true previews routing). " +
@@ -436,9 +520,13 @@ export const dispatchAgentTool: ToolDefinition<DispatchInput, string> = {
     properties: {
       agent: {
         type: "string",
-        enum: ["claude", "codex", "opencode", "aider", "copilot", "cursor", "gemini", "auto"],
+        enum: [...DISPATCH_BACKENDS, "auto", "custom"],
         description:
-          "Which CLI agent to launch, or 'auto' to select the highest-ranked capable backend for the task.",
+          "Which CLI agent to launch, 'auto' to select the highest-ranked capable backend for the task, or 'custom' with customAgent.",
+      },
+      customAgent: {
+        type: "string",
+        description: "With agent 'custom': the id of a descriptor in ~/.lisa/agents.d/<id>.json.",
       },
       task: {
         type: "string",
@@ -476,6 +564,37 @@ export const dispatchAgentTool: ToolDefinition<DispatchInput, string> = {
     additionalProperties: false,
   },
   async execute(input, ctx) {
+    if (input.agent === "custom") {
+      const { agents, problems } = loadCustomAgents();
+      const custom = agents.find((a) => a.id === input.customAgent);
+      if (!custom)
+        return (
+          `No custom agent "${input.customAgent ?? ""}". ` +
+          (agents.length
+            ? `Available: ${agents.map((a) => a.id).join(", ")}.`
+            : "Describe one in ~/.lisa/agents.d/<id>.json.") +
+          (problems.length
+            ? ` Unusable descriptors: ${problems.map((p) => `${path.basename(p.file)} (${p.reason})`).join("; ")}.`
+            : "")
+        );
+      const cwd = input.cwd && input.cwd.startsWith("/") ? input.cwd : ctx.cwd;
+      if (!input.force && !input.worktree && !input.readOnly) {
+        const clash = activeAgentInCwd(cwd);
+        if (clash)
+          return `Refusing to launch ${custom.label} in ${cwd}: ${clash} is already active there.`;
+      }
+      const r = await launchCustomAgent(custom, input.task, cwd, {
+        log: ctx.log,
+        force: input.force,
+        worktree: input.worktree,
+        readOnly: input.readOnly,
+      });
+      if (r.error) return r.error;
+      return (
+        `Launched ${custom.label} (pid ${r.pid}) in ${cwd}${sandboxNote(r.sandbox)}.\n` +
+        `Check it with dispatch_status${r.id ? ` (id ${r.id})` : ""}; signal_agent lists/cancels it.`
+      );
+    }
     let chosenAgent: DispatchAgentKind;
     let routeNote = "";
     if (input.recommendOnly || input.agent === "auto") {
@@ -514,7 +633,7 @@ export const dispatchAgentTool: ToolDefinition<DispatchInput, string> = {
       }
     }
 
-    const { pid, error, id } = await launchAgent(chosenAgent, input.task, cwd, {
+    const { pid, error, id, sandbox } = await launchAgent(chosenAgent, input.task, cwd, {
       log: ctx.log,
       force: input.force,
       worktree: input.worktree,
@@ -526,7 +645,9 @@ export const dispatchAgentTool: ToolDefinition<DispatchInput, string> = {
       `[dispatch] launched ${chosenAgent} (pid ${pid}) in ${cwd}: ${input.task.slice(0, 80)}`,
     );
     return (
-      `Launched ${chosenAgent} (pid ${pid}) in ${cwd}.\n` +
+      `Launched ${chosenAgent} (pid ${pid}) in ${cwd}${sandboxNote(sandbox)}.\n` +
+      billingNote(chosenAgent) +
+      "\n" +
       `Running autonomously — I won't block on it. Check whether it finished and read ` +
       `its output with dispatch_status${id ? ` (id ${id})` : ""}; signal_agent lists/cancels it.` +
       routeNote

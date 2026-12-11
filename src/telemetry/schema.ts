@@ -340,6 +340,7 @@ export const DISPATCH_AGENT_KINDS = keysOfExhaustive<DispatchAgentKind>({
   cursor: true,
   gemini: true,
   copilot: true,
+  pi: true,
 });
 export const QUOTA_TIERS = keysOfExhaustive<QuotaTier>({
   free: true,

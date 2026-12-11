@@ -17,6 +17,7 @@ import type { ToolDefinition } from "../types.js";
 import { getCurrentHub } from "../integrations/current-hub.js";
 import { launchAgent } from "./dispatch_agent.js";
 import { runIn, gitRoot } from "./exec-util.js";
+import { DISPATCH_BACKENDS } from "../orchestrator/capabilities.js";
 import {
   loadComparisons,
   addComparison,
@@ -81,7 +82,7 @@ export const compareAgentsTool: ToolDefinition<CompareInput, string> = {
       },
       agents: {
         type: "array",
-        items: { type: "string", enum: ["claude", "codex", "opencode", "aider"] },
+        items: { type: "string", enum: [...DISPATCH_BACKENDS] },
         description: "Agents to compare (for start). Default [claude, codex].",
       },
       cwd: {
@@ -105,11 +106,12 @@ export const compareAgentsTool: ToolDefinition<CompareInput, string> = {
     if (action === "start") {
       const task = input.task?.trim();
       if (!task) return "(start needs a task)";
+      // The same agent may run more than once: best of N on one task.
       const agents =
         input.agents && input.agents.length
-          ? Array.from(new Set(input.agents))
+          ? input.agents.slice(0, 6)
           : (["claude", "codex"] as CompareAgentKind[]);
-      if (agents.length < 2) return "(comparing needs at least 2 agents)";
+      if (agents.length < 2) return "(comparing needs at least 2 runs)";
       const cwd = input.cwd && input.cwd.startsWith("/") ? input.cwd : ctx.cwd;
       const repo = await gitRoot(cwd, ctx.signal);
       if (!repo)
@@ -118,9 +120,12 @@ export const compareAgentsTool: ToolDefinition<CompareInput, string> = {
       const id = newJobId();
       await mkdir(path.join(compareRoot(), id), { recursive: true });
       const entries: ComparisonEntry[] = [];
-      for (const agent of agents) {
-        const branch = `lisa-compare/${id}-${agent}`;
-        const worktree = path.join(compareRoot(), id, agent);
+      for (const [index, agent] of agents.entries()) {
+        // Numbered only when an agent repeats, so existing single-run names stay as they were.
+        const name =
+          agents.indexOf(agent) === agents.lastIndexOf(agent) ? agent : `${agent}-${index + 1}`;
+        const branch = `lisa-compare/${id}-${name}`;
+        const worktree = path.join(compareRoot(), id, name);
         const wt = await runIn(
           repo,
           "git",
