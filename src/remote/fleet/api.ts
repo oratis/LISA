@@ -120,6 +120,8 @@ export class FleetApi {
       if (method === "POST" && action === "pr") return this.host.pullRequest(effective, id, body);
       if (method === "POST" && action === "file-save")
         return this.host.saveFile(effective, id, body);
+      if (method === "POST" && action === "tests") return this.host.runTests(effective, id, body);
+      if (method === "POST" && action === "verify") return this.host.verify(effective, id, body);
     }
     if (method === "POST" && route.endsWith("/continue-preview"))
       return this.host.previewContinuation(effective, uuid(route.split("/").at(-2)), body);

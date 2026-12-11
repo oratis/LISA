@@ -4,6 +4,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { setTimeout as tick } from "node:timers/promises";
 import { test } from "node:test";
 import type { ClaudeEvents, ClaudeRunner } from "./claude.js";
@@ -254,3 +255,49 @@ test("a setup in progress is cancelled with its run", { skip: !confinable }, asy
     fs.rmSync(f.r.dir, { recursive: true, force: true });
   }
 });
+
+test(
+  "a task is verified done only with passing tests and its pull request",
+  { skip: !confinable },
+  async () => {
+    const f = host({ ".lisa/workspace.json": JSON.stringify({ test: "test -f done.txt" }) });
+    try {
+      f.svc.trustScripts(f.ws.id, f.svc.scriptStatus()[0]!.hash, true);
+      const id = f.start("Make it pass");
+      const ws = f.page(id).run.workspaceId;
+      const peer = {
+        hostId: "a".repeat(32),
+        deviceId: "b".repeat(32),
+        workspaces: [f.ws.id],
+        control: true,
+      };
+      const body = { hostId: peer.hostId, workspaceId: ws };
+      f.events[0]!.result("done", false);
+      f.events[0]!.exit("");
+      const before = f.svc.verify(peer, id, body);
+      assert.deepEqual([before.verified, before.missing], [false, ["testPassed", "prUrl"]]);
+      f.svc.runTests(peer, id, body);
+      await until(() => f.page(id).events.some((e) => e.type === "checks_finished"));
+      assert.equal(f.page(id).events.find((e) => e.type === "checks_finished")!.code, 1);
+      const root = f.svc.workspaces().find((w) => w.id === ws)!.root;
+      fs.writeFileSync(path.join(root, "done.txt"), "ok\n");
+      f.svc.runTests(peer, id, body);
+      await until(() => f.page(id).events.filter((e) => e.type === "checks_finished").length === 2);
+      assert.deepEqual(f.svc.verify(peer, id, body).missing, ["prUrl"]);
+      const db = new DatabaseSync(path.join(f.r.dir, "home", "fleet", "runs.sqlite"));
+      db.prepare("INSERT INTO pull_requests VALUES(?,?,?,?,?)").run(
+        id,
+        "https://github.com/example/p/pull/1",
+        "lisa/x",
+        "abc",
+        Date.now(),
+      );
+      db.close();
+      assert.equal(f.svc.verify(peer, id, body).verified, true);
+      assert.equal(f.page(id).events.at(-1)!.type, "run_verified");
+    } finally {
+      await f.svc.shutdown();
+      fs.rmSync(f.r.dir, { recursive: true, force: true });
+    }
+  },
+);

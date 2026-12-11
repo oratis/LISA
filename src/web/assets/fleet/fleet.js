@@ -86,6 +86,8 @@
     no_comments: ft("没有要发送的评论。"),
     invalid_path: ft("路径无效。"),
     unknown_editor: ft("不支持的编辑器。"),
+    no_test_script: ft("仓库没有在 .lisa/workspace.json 中声明 test 脚本。"),
+    scripts_untrusted: ft("请先在本机设置中信任仓库脚本。"),
   };
   const phase = {
     queued: ft("排队中"),
@@ -185,6 +187,14 @@
         return [ft("工作区准备脚本结束 · 退出码 ") + e.code, e.output];
       case "setup_skipped":
         return [ft("跳过工作区准备脚本 · ") + (e.reason === "untrusted" ? ft("脚本尚未在本机获得信任") : e.reason)];
+      case "checks_started":
+        return [ft("开始运行测试")];
+      case "checks_finished":
+        return [(e.code === 0 ? ft("测试通过") : ft("测试未通过 · 退出码 ") + e.code), e.output];
+      case "run_verified":
+        return [ft("已按证据标为完成")];
+      case "worktree_archived":
+        return [ft("拉取请求已合并，任务 worktree 已清理；分支保留。")];
       case "pr_opened":
         return [ft("已推送并创建拉取请求 · ") + e.url];
       case "pr_failed":
@@ -1017,6 +1027,22 @@
           }));
       }), make("label", ft("标题（可选，默认取自任务）")), title, draft, preview);
     } else if (!finished && !status.pr) parts.push(make("p", ft("任务结束后可以提交并创建拉取请求。")));
+    if (features("completion-evidence") && cap.control && finished) {
+      const gen = cap.operationGeneration !== undefined ? { operationGeneration: cap.operationGeneration } : {};
+      const scope2 = { hostId: host.id, workspaceId: run.workspaceId, ...gen };
+      parts.push(
+        btn(ft("运行测试"), async () => {
+          await remote(host.id, scope, "/runs/" + run.id + "/tests", "POST", scope2);
+          notice(ft("测试已开始，结果会出现在任务经过中。"));
+        }),
+        btn(ft("标为已验证完成"), async () => {
+          const r = await remote(host.id, scope, "/runs/" + run.id + "/verify", "POST", scope2);
+          const names = { testPassed: ft("测试通过"), prUrl: ft("拉取请求"), screenshotPath: ft("截图") };
+          notice(r.verified ? ft("已验证完成。") : ft("还缺少证据：") + r.missing.map((m) => names[m] || m).join(", "));
+          await syncReview(version, true);
+        }),
+      );
+    }
     section.replaceChildren(...parts);
     section.hidden = false;
   }

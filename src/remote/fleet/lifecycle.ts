@@ -23,6 +23,8 @@ export interface WorkspaceScripts {
   setup?: string;
   run?: string;
   archive?: string;
+  /** How to check a task's work; its result is the evidence a task is done. */
+  test?: string;
   /** Content hash. Trust is granted to this exact content and lapses when it changes. */
   hash: string;
 }
@@ -67,12 +69,25 @@ export function readWorkspaceScripts(root: string): WorkspaceScripts | undefined
     const scripts = pick(data as Record<string, unknown>);
     if (!scripts || typeof scripts !== "object") continue;
     const s = scripts as Record<string, unknown>;
-    const found = { setup: script(s.setup), run: script(s.run), archive: script(s.archive) };
-    if (!found.setup && !found.run && !found.archive) continue;
+    const found = {
+      setup: script(s.setup),
+      run: script(s.run),
+      archive: script(s.archive),
+      test: script(s.test),
+    };
+    if (!found.setup && !found.run && !found.archive && !found.test) continue;
     return {
       file,
       ...found,
-      hash: digest(JSON.stringify([found.setup ?? "", found.run ?? "", found.archive ?? ""])),
+      // A file without "test" hashes as before, so existing trust still holds.
+      hash: digest(
+        JSON.stringify([
+          found.setup ?? "",
+          found.run ?? "",
+          found.archive ?? "",
+          ...(found.test ? [found.test] : []),
+        ]),
+      ),
     };
   }
   return undefined;

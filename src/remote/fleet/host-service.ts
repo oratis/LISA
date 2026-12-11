@@ -28,6 +28,7 @@ import {
   type ScriptRun,
 } from "./lifecycle.js";
 import { fileSummary, restoreFile, restoreState } from "./restore.js";
+import { verifyCompletionEvidence } from "../../orchestrator/evidence.js";
 import {
   composeReviewMessage,
   listFiles,
@@ -138,7 +139,11 @@ type EventType =
   | "setup_skipped"
   | "pr_opened"
   | "pr_failed"
-  | "file_edited";
+  | "file_edited"
+  | "checks_started"
+  | "checks_finished"
+  | "run_verified"
+  | "worktree_archived";
 const ACTIVE = "('preparing','running','waiting','approval','cancelling')";
 /** The device id of runs started from this Mac's own loopback page. */
 export const LOCAL_DEVICE = "0".repeat(32);
@@ -178,6 +183,10 @@ function viewerEvent(e: Record<string, unknown>) {
     pr_opened: ["url"],
     pr_failed: [],
     file_edited: ["target"],
+    checks_started: [],
+    checks_finished: ["code"],
+    run_verified: [],
+    worktree_archived: [],
   };
   return Object.fromEntries(
     ["seq", "at", "type", ...(fields[String(e.type)] ?? [])]
@@ -300,7 +309,8 @@ export class FleetHostService {
       CREATE TABLE IF NOT EXISTS events(run TEXT NOT NULL,seq INTEGER NOT NULL,at INTEGER NOT NULL,type TEXT NOT NULL,data TEXT NOT NULL,PRIMARY KEY(run,seq)) WITHOUT ROWID;
       CREATE TABLE IF NOT EXISTS workspace_ports(workspace TEXT PRIMARY KEY,port INTEGER NOT NULL UNIQUE);
       CREATE TABLE IF NOT EXISTS review_comments(id TEXT PRIMARY KEY,run TEXT NOT NULL,path TEXT NOT NULL,line INTEGER NOT NULL,body TEXT NOT NULL,state TEXT NOT NULL,turn INTEGER,created INTEGER NOT NULL);
-      CREATE TABLE IF NOT EXISTS pull_requests(run TEXT PRIMARY KEY,url TEXT NOT NULL,branch TEXT NOT NULL,commit_id TEXT,at INTEGER NOT NULL);`);
+      CREATE TABLE IF NOT EXISTS pull_requests(run TEXT PRIMARY KEY,url TEXT NOT NULL,branch TEXT NOT NULL,commit_id TEXT,at INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS run_evidence(run TEXT PRIMARY KEY,test_passed INTEGER,test_at INTEGER,verified_at INTEGER);`);
     const workspaceColumns = new Set(
       this.db
         .prepare("PRAGMA table_info(checkpoint_workspaces)")
@@ -748,6 +758,7 @@ export class FleetHostService {
           "review-comments",
           "pull-requests",
           "workspace-files",
+          "completion-evidence",
         ],
         concurrency: this.concurrency(),
         agents: this.agents(peer),
@@ -2665,10 +2676,43 @@ export class FleetHostService {
     try {
       const value = pullRequestStatus(workspace?.root ?? process.cwd(), String(row.url));
       this.prStatusCache.set(id, { at: Date.now(), value });
+      if (value.state === "MERGED" && workspace?.taskBranch && !workspace.archived)
+        this.archiveMerged(id, workspace);
       return { pr: value };
     } catch {
       return { pr: { url: String(row.url), unavailable: true } };
     }
+  }
+  /** Once its pull request merged, a task's clean worktree is removed. Its branch and history stay. */
+  private archiveMerged(id: string, workspace: Workspace) {
+    if (this.workspacesBusy(workspace.id)) return;
+    const source = this.workspaces().find((w) => w.id === workspace.taskSource);
+    if (!source) return;
+    try {
+      if (
+        fleetGit(workspace.root, ["status", "--porcelain=v1", "-z", "--untracked-files=all"]).length
+      )
+        return;
+      const scripts = this.trustedScripts(workspace);
+      if (scripts?.trusted && scripts.scripts.archive)
+        runArchiveScriptSync({
+          cwd: workspace.root,
+          script: scripts.scripts.archive,
+          home: this.home,
+          env: this.scriptEnv(workspace),
+          serverPort: this.options.serverPort,
+        });
+      cleanupOwnedWorktree(source.root, workspace.root);
+    } catch {
+      return;
+    }
+    this.tx(() => {
+      this.db
+        .prepare("UPDATE checkpoint_workspaces SET removed=1 WHERE workspace=?")
+        .run(workspace.id);
+      this.db.prepare("DELETE FROM workspace_ports WHERE workspace=?").run(workspace.id);
+      this.record(id, "worktree_archived", { reason: "pr_merged" });
+    });
   }
   /** Files of a run's workspace: a directory listing, one file, or a text search. */
   browse(peer: FleetPeer, id: string, kind: "files" | "file" | "search", query: URLSearchParams) {
@@ -2678,6 +2722,81 @@ export class FleetHostService {
     if (kind === "files") return listFiles(workspace.root, query.get("path") ?? "");
     if (kind === "file") return readFile(workspace.root, query.get("path"));
     return searchFiles(workspace.root, query.get("q"));
+  }
+  /** Run the repository's trusted test script in the task's worktree, confined. */
+  runTests(peer: FleetPeer, id: string, body: Body) {
+    this.assertGeneration(body);
+    const run = this.getRun(peer, id);
+    if (!peer.control || body.hostId !== peer.hostId || body.workspaceId !== run.workspace)
+      throw new FleetError(403, "control_denied");
+    if (this.workspacesBusy(run.workspace) || this.setups.has(id))
+      throw new FleetError(409, "host_busy");
+    const workspace = this.workspaces().find((w) => w.id === run.workspace)!;
+    const found = this.trustedScripts(workspace);
+    if (!found?.scripts.test) throw new FleetError(409, "no_test_script");
+    if (!found.trusted) throw new FleetError(409, "scripts_untrusted");
+    this.tx(() => this.record(id, "checks_started"));
+    const started = runWorkspaceScript(
+      {
+        cwd: workspace.root,
+        script: found.scripts.test,
+        home: this.home,
+        env: this.scriptEnv(workspace),
+        serverPort: this.options.serverPort,
+      },
+      (code, output) => {
+        this.setups.delete(id);
+        if (this.closed) return;
+        this.tx(() => {
+          this.db
+            .prepare(
+              "INSERT INTO run_evidence(run,test_passed,test_at) VALUES(?,?,?) ON CONFLICT(run) DO UPDATE SET test_passed=excluded.test_passed,test_at=excluded.test_at",
+            )
+            .run(id, code === 0 ? 1 : 0, Date.now());
+          this.record(id, "checks_finished", { code, output: output.slice(-2000) });
+        });
+        this.finishShutdown();
+      },
+    );
+    if (!started) throw new FleetError(503, "sandbox_unavailable");
+    // Held like a setup, so no agent or edit starts in the worktree meanwhile.
+    this.setups.set(id, started);
+    return { started: true };
+  }
+  /**
+   * Mark a task verified done only with evidence: its tests passed (when the
+   * repository declares a test script) and, for a task on its own branch, a
+   * pull request exists. Missing evidence is named, not waved through.
+   */
+  verify(peer: FleetPeer, id: string, body: Body) {
+    const run = this.getRun(peer, id);
+    if (!peer.control || body.hostId !== peer.hostId || body.workspaceId !== run.workspace)
+      throw new FleetError(403, "control_denied");
+    if (!["completed", "cancelled", "failed", "waiting", "unknown"].includes(run.state))
+      throw new FleetError(409, "run_not_finished");
+    const workspace = this.workspaces().find((w) => w.id === run.workspace)!;
+    const scripts = this.trustedScripts(workspace);
+    const evidence = this.db.prepare("SELECT test_passed FROM run_evidence WHERE run=?").get(id);
+    const pr = this.db.prepare("SELECT url FROM pull_requests WHERE run=?").get(id);
+    const result = verifyCompletionEvidence(
+      { testPassed: evidence?.test_passed === 1, prUrl: pr ? String(pr.url) : null },
+      {
+        requireTestPassed: !!scripts?.scripts.test,
+        requirePrUrl: !!workspace.taskBranch,
+        requireScreenshot: false,
+      },
+    );
+    if (!result.verified)
+      return { verified: false, missing: result.missing, summary: result.summary };
+    this.tx(() => {
+      this.db
+        .prepare(
+          "INSERT INTO run_evidence(run,verified_at) VALUES(?,?) ON CONFLICT(run) DO UPDATE SET verified_at=excluded.verified_at",
+        )
+        .run(id, Date.now());
+      this.record(id, "run_verified", { evidence: result.evidence });
+    });
+    return { verified: true, missing: [], summary: result.summary };
   }
   /** A small hand edit to a file while no agent is working in the workspace. */
   saveFile(peer: FleetPeer, id: string, body: Body) {
