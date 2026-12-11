@@ -75,6 +75,10 @@ export function routeFleet(
   body: Record<string, unknown>,
 ) {
   if (method === "POST") host.assertGeneration(body);
+  if (route === HOST_API + "/goals")
+    return method === "GET" ? host.goals(effective) : host.createGoal(effective, body);
+  const goal = /^\/api\/agent-host\/v1\/goals\/([a-f0-9-]{36})\/confirm$/.exec(route);
+  if (goal && method === "POST") return host.confirmGoal(effective, uuid(goal[1]), body);
   if (method === "GET" && route.startsWith(HOST_API + "/issues?"))
     return host.issues(
       effective,

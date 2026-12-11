@@ -318,3 +318,6 @@ main { max-width: 1116px; padding: 12px 28px 36px; }
 .variant { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--line); }
 .variant.current strong { color: var(--accent); }
 #variants-row { display: flex; gap: 8px; align-items: center; margin: 8px 0 0; }
+.goal { border-top: 1px solid var(--line); padding: 8px 0; }
+.goal pre { white-space: pre-wrap; }
+#goals input, #goals textarea { width: 100%; box-sizing: border-box; margin: 4px 0; }

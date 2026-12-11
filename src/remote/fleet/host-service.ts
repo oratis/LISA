@@ -30,6 +30,7 @@ import {
 import { fileSummary, restoreFile, restoreState } from "./restore.js";
 import { verifyCompletionEvidence } from "../../orchestrator/evidence.js";
 import { fleetActivity, publishFleet, type FleetSessionView } from "./activity.js";
+import { startDesignProxy, type DesignProxy } from "./design-proxy.js";
 import {
   setAutoMerge,
   listIssues,
@@ -347,7 +348,14 @@ export class FleetHostService {
   /** Dev servers started from a task worktree's trusted run script, by run. */
   private readonly servers = new Map<
     string,
-    { run: ScriptRun; port: number; output: string; started: number; code?: number | null }
+    {
+      run: ScriptRun;
+      port: number;
+      output: string;
+      started: number;
+      code?: number | null;
+      design?: DesignProxy;
+    }
   >();
   private awake?: ChildProcess;
   private readonly resumeTimers = new Map<string, NodeJS.Timeout>();
@@ -395,6 +403,7 @@ export class FleetHostService {
       CREATE TABLE IF NOT EXISTS review_comments(id TEXT PRIMARY KEY,run TEXT NOT NULL,path TEXT NOT NULL,line INTEGER NOT NULL,body TEXT NOT NULL,state TEXT NOT NULL,turn INTEGER,created INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS pull_requests(run TEXT PRIMARY KEY,url TEXT NOT NULL,branch TEXT NOT NULL,commit_id TEXT,at INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS mailbox(id TEXT PRIMARY KEY,from_run TEXT,to_run TEXT NOT NULL,text TEXT NOT NULL,at INTEGER NOT NULL,thread TEXT NOT NULL,hops INTEGER NOT NULL,delivered_turn INTEGER);
+      CREATE TABLE IF NOT EXISTS goals(id TEXT PRIMARY KEY,host TEXT NOT NULL,device TEXT NOT NULL,workspace TEXT NOT NULL,title TEXT NOT NULL,spec TEXT NOT NULL,items TEXT NOT NULL,state TEXT NOT NULL,created INTEGER NOT NULL,confirmed INTEGER);
       CREATE TABLE IF NOT EXISTS pr_settings(run TEXT PRIMARY KEY,auto_fix TEXT NOT NULL DEFAULT 'off',fixes INTEGER NOT NULL DEFAULT 0,fixed_commit TEXT,auto_merge INTEGER NOT NULL DEFAULT 0,checked INTEGER NOT NULL DEFAULT 0);
       CREATE TABLE IF NOT EXISTS run_evidence(run TEXT PRIMARY KEY,test_passed INTEGER,test_at INTEGER,verified_at INTEGER);`);
     const workspaceColumns = new Set(
@@ -962,6 +971,8 @@ export class FleetHostService {
           "issue-intake",
           "best-of-n",
           "pr-automation",
+          "goals",
+          "design-mode",
         ],
         concurrency: this.concurrency(),
         agents: this.agents(peer),
@@ -2115,6 +2126,7 @@ export class FleetHostService {
       output: string;
       started: number;
       code?: number | null;
+      design?: DesignProxy;
     };
     const started = runWorkspaceScript(
       {
@@ -2128,6 +2140,7 @@ export class FleetHostService {
       },
       (code) => {
         entry.code = code;
+        entry.design?.close();
         this.servers.delete(id);
         this.syncAwake();
         this.finishShutdown();
@@ -2136,6 +2149,13 @@ export class FleetHostService {
     if (!started) throw new FleetError(503, "sandbox_unavailable");
     entry.run = started;
     this.servers.set(id, entry);
+    // Design Mode sees the app through its own proxy origin, never LISA's.
+    void startDesignProxy(port)
+      .then((proxy) => {
+        if (this.servers.get(id) === entry) entry.design = proxy;
+        else proxy.close();
+      })
+      .catch(() => undefined);
     this.syncAwake();
     return this.devServerStatus(id);
   }
@@ -2146,6 +2166,7 @@ export class FleetHostService {
           running: true,
           port: s.port,
           url: `http://localhost:${s.port}/`,
+          ...(s.design ? { designUrl: `http://127.0.0.1:${s.design.port}/` } : {}),
           startedAt: s.started,
           output: s.output,
         }
@@ -3417,6 +3438,104 @@ export class FleetHostService {
         this.record(id, "ci_fix_started", { fixRunId: fix, checks: status.checks.failed });
       });
     }
+  }
+  /**
+   * A goal, spec first: a title, a written spec and a checklist. Nothing runs
+   * until the person confirms the spec; then each item becomes a task in its
+   * own worktree (drafts unless they chose to run now), grouped under the
+   * goal. The goal is accepted when every task was verified done on evidence.
+   */
+  createGoal(peer: FleetPeer, body: Body) {
+    const workspaceId = uuid(body.workspaceId);
+    if (!peer.control || body.hostId !== peer.hostId || !this.granted(peer, workspaceId))
+      throw new FleetError(403, "control_denied");
+    const title = requiredText(body.title, 200);
+    const spec = requiredText(body.spec, 16000);
+    if (!Array.isArray(body.items) || !body.items.length || body.items.length > 12)
+      throw new FleetError(400, "invalid_items");
+    const items = body.items.map((i) => ({ text: requiredText(i, 2000) }));
+    const id = crypto.randomUUID();
+    this.db
+      .prepare("INSERT INTO goals VALUES(?,?,?,?,?,?,?,'spec',?,NULL)")
+      .run(
+        id,
+        peer.hostId,
+        peer.deviceId,
+        workspaceId,
+        title,
+        spec,
+        JSON.stringify(items),
+        Date.now(),
+      );
+    return this.goal(peer, id);
+  }
+  confirmGoal(peer: FleetPeer, id: string, body: Body) {
+    const row = this.db
+      .prepare("SELECT * FROM goals WHERE id=? AND host=? AND device=?")
+      .get(id, peer.hostId, peer.deviceId);
+    if (!row || !this.granted(peer, String(row.workspace)))
+      throw new FleetError(404, "goal_not_found");
+    if (!peer.control) throw new FleetError(403, "control_denied");
+    if (row.state !== "spec") return this.goal(peer, id);
+    const items = JSON.parse(String(row.items)) as { text: string; runId?: string }[];
+    const run = body.mode === "run";
+    for (const item of items) {
+      const runId = crypto.randomUUID();
+      this.mutate(peer, HOST_API + "/runs", {
+        operationId: runId,
+        hostId: peer.hostId,
+        workspaceId: String(row.workspace),
+        text:
+          `Goal: ${String(row.title)}\n\nSpec, as the person confirmed it:\n${String(row.spec)}\n\n` +
+          `Your part: ${item.text}\n\nDo only your part. Say what you changed and how you checked it.`,
+        isolation: "worktree",
+        queue: true,
+        group: id,
+        ...(run ? {} : { draft: true, source: "goal" }),
+      });
+      item.runId = runId;
+    }
+    this.db
+      .prepare("UPDATE goals SET state='working',confirmed=?,items=? WHERE id=?")
+      .run(Date.now(), JSON.stringify(items), id);
+    return this.goal(peer, id);
+  }
+  goal(peer: FleetPeer, id: string) {
+    const row = this.db
+      .prepare("SELECT * FROM goals WHERE id=? AND host=? AND device=?")
+      .get(id, peer.hostId, peer.deviceId);
+    if (!row || !this.granted(peer, String(row.workspace)))
+      throw new FleetError(404, "goal_not_found");
+    const items = (JSON.parse(String(row.items)) as { text: string; runId?: string }[]).map((i) => {
+      if (!i.runId) return i;
+      const r = this.db.prepare("SELECT state FROM runs WHERE id=?").get(i.runId);
+      const verified = !!this.db
+        .prepare("SELECT 1 FROM events WHERE run=? AND type='run_verified'")
+        .get(i.runId);
+      return { ...i, state: String(r?.state ?? "unknown"), verified };
+    });
+    const accepted = row.state !== "spec" && items.every((i) => "verified" in i && i.verified);
+    return {
+      id,
+      workspaceId: String(row.workspace),
+      title: String(row.title),
+      spec: String(row.spec),
+      items,
+      state: row.state === "spec" ? "spec" : accepted ? "accepted" : "working",
+      createdAt: Number(row.created),
+      confirmedAt: row.confirmed === null ? null : Number(row.confirmed),
+    };
+  }
+  goals(peer: FleetPeer) {
+    return {
+      goals: this.db
+        .prepare(
+          "SELECT id,workspace FROM goals WHERE host=? AND device=? ORDER BY created DESC LIMIT 20",
+        )
+        .all(peer.hostId, peer.deviceId)
+        .filter((g) => this.granted(peer, String(g.workspace)))
+        .map((g) => this.goal(peer, String(g.id))),
+    };
   }
   /** Comments people resolved on earlier tasks in this repository: what worked here before. */
   reviewLessons(workspaceId: string, limit = 6): string[] {

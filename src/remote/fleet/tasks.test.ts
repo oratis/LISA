@@ -705,3 +705,40 @@ test("the backend's host publishes this Mac's runs to the roster as metadata", a
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("a goal runs nothing until its spec is confirmed, then is accepted only on evidence", async () => {
+  const f = fixture();
+  try {
+    const body = { hostId: f.peer.hostId, workspaceId: f.ws.a.id };
+    assert.throws(
+      () => f.svc.createGoal(f.peer, { ...body, title: "Dark mode", spec: "x", items: [] }),
+      /invalid_items/,
+    );
+    const goal = f.svc.createGoal(f.peer, {
+      ...body,
+      title: "Dark mode",
+      spec: "Add a dark theme behind a toggle; keep contrast AA.",
+      items: ["Theme tokens", "Toggle in settings"],
+    });
+    assert.equal(goal.state, "spec");
+    assert.equal(f.started.length, 0, "nothing runs before confirmation");
+    const confirmed = f.svc.confirmGoal(f.peer, goal.id, { hostId: f.peer.hostId });
+    assert.equal(confirmed.state, "working");
+    assert.ok(
+      confirmed.items.every((i) => "state" in i && i.state === "draft"),
+      "drafts by default",
+    );
+    assert.match(
+      (f.svc.read(f.peer, HOST_API + "/runs") as { runs: { group?: string }[] }).runs[0]!.group!,
+      new RegExp(goal.id),
+    );
+    assert.equal(f.svc.goals(f.peer).goals.length, 1);
+    assert.equal(
+      f.svc.confirmGoal(f.peer, goal.id, {}).items.length,
+      2,
+      "confirming twice changes nothing",
+    );
+  } finally {
+    await f.close();
+  }
+});

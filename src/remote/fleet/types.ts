@@ -53,7 +53,7 @@ export function fleetRoute(method: string, path: string): boolean {
   const suffix = path.slice(HOST_API.length);
   if (method === "GET")
     return (
-      ["/capabilities", "/runs"].includes(suffix) ||
+      ["/capabilities", "/runs", "/goals"].includes(suffix) ||
       /^\/issues\?workspace=[0-9a-f-]{36}$/.test(suffix) ||
       /^\/runs\/[a-f0-9-]{36}\/changes(?:\/\d{1,6}(?:\/\d{1,4})?)?$/.test(suffix) ||
       /^\/(?:runs|operations)\/[a-f0-9-]{36}$/.test(suffix) ||
@@ -65,6 +65,8 @@ export function fleetRoute(method: string, path: string): boolean {
   return (
     method === "POST" &&
     (suffix === "/runs" ||
+      suffix === "/goals" ||
+      /^\/goals\/[a-f0-9-]{36}\/confirm$/.test(suffix) ||
       /^\/runs\/[a-f0-9-]{36}\/(?:messages|decisions|cancel|handoff-preview|handoff|restore-preview|restore|continue-preview|continue|merge-preview|merge|review|comments-resolve|pr-preview|pr|file-save|tests|verify|launch|send|discard|pr-settings)$/.test(
         suffix,
       ))

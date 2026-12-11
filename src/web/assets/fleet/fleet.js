@@ -442,6 +442,36 @@
     if (saved && c.workspaces.some((w) => w.id === saved.payload.workspaceId))
       $("workspace").value = saved.payload.workspaceId;
     await refreshRuns(v);
+    renderGoals();
+  }
+  // ── Goals: a written spec and checklist; tasks only after confirmation ────
+  async function renderGoals() {
+    const section = $("goals");
+    if (!cap?.features?.includes("goals")) { section.hidden = true; return; }
+    section.hidden = false;
+    const v = version, d = await remote(host.id, scope, "/goals").catch(() => ({ goals: [] }));
+    if (v !== version) return;
+    const gen = cap.operationGeneration !== undefined ? { operationGeneration: cap.operationGeneration } : {};
+    const title = document.createElement("input"); title.maxLength = 200; title.placeholder = ft("目标");
+    const spec = document.createElement("textarea"); spec.rows = 4; spec.placeholder = ft("规格：要做到什么、不做什么、怎样算完成");
+    const items = document.createElement("textarea"); items.rows = 3; items.placeholder = ft("每行一项，最多 12 项，每项成为一个任务");
+    const create = btn(ft("保存规格（不会开始任何任务）"), () => guard(async () => {
+      await remote(host.id, scope, "/goals", "POST", { hostId: host.id, workspaceId: $("workspace").value, title: title.value, spec: spec.value,
+        items: items.value.split("\n").map((l) => l.trim()).filter(Boolean), ...gen });
+      await renderGoals();
+    }));
+    const list = d.goals.map((g) => {
+      const box = make("div", ""); box.className = "goal";
+      const label = { spec: ft("待确认规格"), working: ft("进行中"), accepted: ft("已验收") }[g.state] || g.state;
+      box.append(make("strong", g.title + " · " + label), make("pre", g.spec),
+        ...g.items.map((i) => make("p", (i.verified ? "☑ " : "☐ ") + i.text + (i.state ? " · " + (phase[i.state] || i.state) : ""))));
+      if (g.state === "spec" && cap.control) box.append(
+        btn(ft("确认规格，写成草稿"), () => guard(async () => { await remote(host.id, scope, "/goals/" + g.id + "/confirm", "POST", { hostId: host.id, mode: "drafts", ...gen }); await refreshRuns(); await renderGoals(); })),
+        btn(ft("确认规格并开始"), () => guard(async () => { await remote(host.id, scope, "/goals/" + g.id + "/confirm", "POST", { hostId: host.id, mode: "run", ...gen }); await refreshRuns(); await renderGoals(); })));
+      return box;
+    });
+    $("goal-list").replaceChildren(...list, make("h4", ft("新目标")), title, spec, items, create,
+      make("p", ft("每个任务完成后用「标为已验证完成」核对证据；全部核对后目标才算验收。")));
   }
   async function refreshRuns(v = version) {
     if (!host || !cap) return;
@@ -1097,6 +1127,8 @@
     section.replaceChildren(make("h3", ft("终端")), open, end, note, box);
     section.hidden = false;
   }
+  let designHandler = null;
+  window.addEventListener("message", (e) => designHandler?.(e));
   /** This Mac's task worktrees can run their dev server and show it here. */
   async function renderPreview(run) {
     const section = $("preview");
@@ -1107,9 +1139,34 @@
       if (s.running) {
         const frame = document.createElement("iframe");
         frame.src = s.url; frame.title = ft("开发服务器预览"); frame.className = "preview-frame";
+        const picked = make("div", "");
+        // Design Mode: the same app through its proxy origin, where a click describes an element.
+        const design = document.createElement("input"); design.type = "checkbox"; design.disabled = !s.designUrl;
+        const designLabel = make("label", ""); designLabel.className = "check";
+        designLabel.append(design, " " + ft("设计模式：点选页面元素，附上说明发给智能体"));
+        design.onchange = () => {
+          frame.src = design.checked ? s.designUrl : s.url;
+          frame.onload = () => { if (design.checked) frame.contentWindow.postMessage({ type: "lisa-design", on: true }, new URL(s.designUrl).origin); };
+        };
+        designHandler = (e) => {
+          if (!s.designUrl || e.origin !== new URL(s.designUrl).origin || e.data?.type !== "lisa-pick") return;
+          const d = e.data, note = document.createElement("textarea");
+          note.rows = 2; note.placeholder = ft("想怎么改？");
+          picked.replaceChildren(make("p", d.selector + " · " + d.page), make("pre", d.html.slice(0, 600)), note,
+            btn(ft("发给智能体"), () => guard(async () => {
+              const r = currentRun();
+              if (!r?.capabilities?.append) { notice(ft("智能体完成本轮后才能接收；也可以新建任务。")); return; }
+              const styles = Object.entries(d.styles).map(([k, v]) => k + ": " + v).join("; ");
+              await mutate("/runs/" + r.id + "/messages", {
+                text: "Design feedback on the element `" + d.selector + "` (page " + d.page + "):\n" + (note.value.trim() || "(see the element)") +
+                  "\n\nElement HTML (start):\n" + d.html.slice(0, 2000) + "\n\nComputed styles: " + styles,
+              }, r.workspaceId);
+              picked.replaceChildren(make("p", ft("已发送。")));
+            })));
+        };
         const link = document.createElement("a"); link.href = s.url; link.target = "_blank"; link.rel = "noopener"; link.textContent = s.url;
         parts.push(link, btn(ft("停止开发服务器"), () => guard(async () => draw(await api("/api/fleet/dev-server", { runId: run.id, action: "stop" })))),
-          btn(ft("刷新"), () => { frame.src = s.url; }), frame, make("pre", s.output || ""));
+          btn(ft("刷新"), () => { frame.src = design.checked ? s.designUrl : s.url; }), designLabel, frame, picked, make("pre", s.output || ""));
       } else parts.push(make("p", ft("用仓库的 run 脚本在这个 worktree 启动开发服务器（需在本机设置中信任脚本）。")),
         btn(ft("启动开发服务器"), () => guard(async () => draw(await api("/api/fleet/dev-server", { runId: run.id, action: "start" })))));
       section.replaceChildren(...parts);
