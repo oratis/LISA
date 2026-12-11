@@ -178,6 +178,8 @@ export const AUTONOMOUS_BLOCKED_TOOL_NAMES = new Set([
   "task",
   "dispatch_agent",
   "fleet",
+  // A draft launches nothing, but it already makes the task's worktree and branch.
+  "fleet_draft",
   "run_on_plan",
   "signal_agent",
   "scheduled_dispatch",

@@ -6,8 +6,8 @@
  * Starting, messaging and cancelling are changes the approval mode asks
  * about; under Warden an unattended routine's start becomes an approval in
  * the inbox, so nothing launches unseen. fleet_draft only writes a draft
- * that waits for the person to start it, which is all a remote channel or an
- * untrusted trigger gets.
+ * that waits for the person to start it. Neither is offered to unattended
+ * runs or chat channels: a draft already makes its worktree and branch.
  */
 import crypto from "node:crypto";
 import type { ToolDefinition } from "../types.js";
@@ -241,7 +241,7 @@ export const fleetDraftTool: ToolDefinition<DraftInput, string> = {
   name: "fleet_draft",
   description:
     "Write a coding task for this Mac's Fleet as a draft. Nothing runs: the person reads it on the Fleet page or in " +
-    "their needs-me list and starts it themselves. Use this when asked from a chat channel or a routine.",
+    "their needs-me list and starts it themselves. Use this when the person wants to review a task before it starts.",
   inputSchema: {
     type: "object",
     properties: {

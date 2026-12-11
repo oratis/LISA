@@ -31,7 +31,7 @@ Lisa 0.35.0 brings the selling points of the parallel coding-agent workspaces (O
 
 ## Drive Fleet from Lisa, scripts and other agents
 
-- **`fleet` tool**: Lisa lists, reads, waits on, starts, messages and cancels tasks; starting, messaging and cancelling ask for approval, and under Warden a routine's start becomes an inbox approval. **`fleet_draft`** only writes a draft the person starts, and is all a chat channel gets.
+- **`fleet` tool**: Lisa lists, reads, waits on, starts, messages and cancels tasks; starting, messaging and cancelling ask for approval, and under Warden a routine's start becomes an inbox approval. **`fleet_draft`** only writes a draft the person starts. Neither tool is offered to unattended runs or chat channels, because a draft already creates its worktree and branch.
 - **Mailbox between tasks** with Mira-style circuit breakers (8 KB, 30-second duplicates, 24 hops, ping-pong, bursts).
 - **`lisa fleet`** CLI (`--json`, `--wait`, exit 3 when a task waits on a person) and portable MCP scopes `fleet:read` and opt-in `fleet:write` (start defaults to a draft).
 - Start a task **from a GitHub issue**; add **what Lisa remembers** about the project (memory, past conversations, earlier review comments) to the instructions for review before sending.
@@ -39,7 +39,7 @@ Lisa 0.35.0 brings the selling points of the parallel coding-agent workspaces (O
 
 ## Not in this release
 
-Planned items still open: Fleet tasks billed through a Claude or ChatGPT subscription (Fleet still uses API keys; dispatch already uses subscriptions); a generic ACP adapter, and Pi or custom agents inside Fleet (they are dispatch-only); starting tasks and a needs-me view in Lisa Pocket, and native Windows or Android clients; sharing tasks with other accounts; posting results back to chat threads; SSH host bootstrap; multi-repository tasks; Linear, Jira and non-GitHub forges; a simulator or computer-use panel; agents messaging each other on their own initiative (people, Lisa, the CLI and MCP send for them). A Fleet task was started against a real Claude Code binary only up to launch, with a placeholder key; tasks with a real model, and Linux executors on real hardware, still need acceptance runs.
+Planned items still open: Fleet tasks billed through a Claude or ChatGPT subscription (Fleet still uses API keys; dispatch already uses subscriptions); a generic ACP adapter, and Pi or custom agents inside Fleet (they are dispatch-only); starting tasks and a needs-me view in Lisa Pocket, and native Windows or Android clients; sharing tasks with other accounts; writing drafts from chat channels and posting results back to their threads; SSH host bootstrap; multi-repository tasks; Linear, Jira and non-GitHub forges; a simulator or computer-use panel; agents messaging each other on their own initiative (people, Lisa, the CLI and MCP send for them). A Fleet task was started against a real Claude Code binary only up to launch, with a placeholder key; tasks with a real model, and Linux executors on real hardware, still need acceptance runs.
 
 ## Follow-up verification
 
