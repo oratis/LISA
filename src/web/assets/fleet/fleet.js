@@ -906,7 +906,8 @@
   function features(name) { return !!cap?.features?.includes(name); }
   function clearReview() {
     reviewVersion++; reviewKey = ""; reviewDraft = [];
-    for (const id of ["review", "pr", "files", "preview"]) { $(id).replaceChildren(); $(id).hidden = true; }
+    for (const id of ["review", "pr", "files", "preview", "terminal"]) { $(id).replaceChildren(); $(id).hidden = true; delete $(id).dataset.workspace; delete $(id).dataset.run; }
+    closeTerminalView();
   }
   /** A diff whose lines can take a comment, anchored to the new file's line numbers. */
   function renderPatch(patch, file) {
@@ -1000,6 +1001,74 @@
     await renderPullRequest(run, valid);
     if (valid()) renderFiles(run);
     if (valid()) await renderPreview(run);
+    if (valid()) renderTerminal(run);
+  }
+  // ── Terminal: this Mac's own workspaces, kept in tmux when it is installed ──
+  let xtermReady = null, termSession = null;
+  function loadXterm() {
+    xtermReady ??= new Promise((resolve, reject) => {
+      const css = document.createElement("link");
+      css.rel = "stylesheet"; css.href = "/assets/fleet/vendor/xterm.css"; document.head.append(css);
+      const core = document.createElement("script");
+      core.src = "/assets/fleet/vendor/xterm.js";
+      core.onerror = reject;
+      core.onload = () => {
+        const fit = document.createElement("script");
+        fit.src = "/assets/fleet/vendor/addon-fit.js"; fit.onload = resolve; fit.onerror = reject;
+        document.head.append(fit);
+      };
+      document.head.append(core);
+    });
+    return xtermReady;
+  }
+  function closeTerminalView() {
+    if (!termSession) return;
+    termSession.es.close(); termSession.observer.disconnect(); termSession.term.dispose();
+    termSession = null;
+  }
+  function renderTerminal(run) {
+    const section = $("terminal");
+    if (!host?.local) { section.hidden = true; closeTerminalView(); return; }
+    if (section.dataset.workspace === run.workspaceId && !section.hidden) return;
+    section.dataset.workspace = run.workspaceId;
+    closeTerminalView();
+    const box = make("div", ""); box.className = "terminal-box";
+    const note = make("p", "");
+    const open = btn(ft("打开终端"), () => guard(async () => {
+      await loadXterm();
+      closeTerminalView();
+      const term = new window.Terminal({ cursorBlink: true, fontSize: 13, scrollback: 5000 });
+      const fit = new window.FitAddon.FitAddon();
+      term.loadAddon(fit);
+      box.replaceChildren(); term.open(box); fit.fit();
+      const opened = await api("/api/fleet/terminal", { workspaceId: run.workspaceId, cols: term.cols, rows: term.rows });
+      const base = "/api/fleet/terminal/" + opened.id;
+      const es = new EventSource(base + "/stream");
+      es.onmessage = (e) => term.write(JSON.parse(e.data));
+      let queued = "", timer = 0;
+      term.onData((d) => {
+        queued += d;
+        timer ||= setTimeout(() => {
+          const data = queued; queued = ""; timer = 0;
+          api(base + "/input", { data }).catch(() => {});
+        }, 8);
+      });
+      term.onResize(({ cols, rows }) => api(base + "/resize", { cols, rows }).catch(() => {}));
+      const observer = new ResizeObserver(() => fit.fit());
+      observer.observe(box);
+      termSession = { id: opened.id, es, term, observer };
+      note.textContent = opened.persistent
+        ? ft("终端运行在 tmux 中：关闭页面或重启 LISA 后再打开，会回到同一个会话。")
+        : ft("未安装 tmux：关闭后终端随之结束。安装 tmux 可让终端在重启后保留。");
+      term.focus();
+    }));
+    const end = btn(ft("结束终端"), () => guard(async () => {
+      if (!termSession) return;
+      await api("/api/fleet/terminal/" + termSession.id + "/close", { end: true });
+      closeTerminalView(); box.replaceChildren(); note.textContent = "";
+    }));
+    section.replaceChildren(make("h3", ft("终端")), open, end, note, box);
+    section.hidden = false;
   }
   /** This Mac's task worktrees can run their dev server and show it here. */
   async function renderPreview(run) {

@@ -308,3 +308,4 @@ main { max-width: 1116px; padding: 12px 28px 36px; }
 #plan-row input, #concurrency .check input { width: auto; margin: 0; }
 #concurrency .check { display: flex; gap: 8px; align-items: center; flex-basis: 100%; }
 .preview-frame { width: 100%; height: 420px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+.terminal-box { height: 360px; margin-top: 8px; background: #000; border-radius: 8px; padding: 4px; overflow: hidden; }

@@ -2376,6 +2376,11 @@ export class FleetHostService {
       )
       .run(key, value);
   }
+  /** Variables a terminal in this workspace starts with: a task worktree's port and paths. */
+  terminalEnv(id: string): Record<string, string> {
+    const workspace = this.workspaces().find((w) => w.id === id && !w.archived);
+    return workspace?.taskBranch ? this.scriptEnv(workspace) : {};
+  }
   workspaceRoot(id: string) {
     const workspace = this.workspaces().find((w) => w.id === id && !w.archived);
     if (!workspace) throw new FleetError(404, "workspace_not_found");

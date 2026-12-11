@@ -350,6 +350,8 @@ import { createReachOutTransports } from "../reachout/deliver.js";
 import { fleetNotice } from "../reachout/senders.js";
 import { collectNeedsMe } from "./needs-me.js";
 import type { FleetNotice } from "../remote/fleet/host-service.js";
+import { WorkspaceTerminals } from "../remote/fleet/terminal.js";
+import { createRequire } from "node:module";
 import { cloudTasksEnabled } from "./tasks-api.js";
 import { cloudModelGate, sweepUserTasks } from "../tasks/cloud.js";
 import { listTasks } from "../tasks/store.js";
@@ -703,6 +705,7 @@ export async function startWebServer(opts: WebServerOptions): Promise<http.Serve
   const cloudEdition = isCloud();
   let remoteHost: RemoteHost | undefined;
   let fleet: FleetApi | undefined;
+  const fleetTerminals = new WorkspaceTerminals();
   /** Set once the reach-out gate exists: Fleet tasks that need the owner, or ended. */
   let fleetNotify: ((notice: FleetNotice) => void) | undefined = undefined;
   /** Opened on first use, or at startup when an earlier backend left a task ledger. */
@@ -3042,6 +3045,96 @@ export async function startWebServer(opts: WebServerOptions): Promise<http.Serve
             : { error: "account_session_required" },
         ),
       );
+      return;
+    }
+    // xterm.js for the Fleet page's terminal, served from the installed package.
+    const vendor = /^\/assets\/fleet\/vendor\/(xterm\.js|xterm\.css|addon-fit\.js)$/.exec(url);
+    if (vendor && req.method === "GET") {
+      const file = {
+        "xterm.js": "@xterm/xterm/lib/xterm.js",
+        "xterm.css": "@xterm/xterm/css/xterm.css",
+        "addon-fit.js": "@xterm/addon-fit/lib/addon-fit.js",
+      }[vendor[1]!]!;
+      try {
+        const data = await fs.readFile(createRequire(import.meta.url).resolve(file));
+        res.writeHead(200, {
+          "content-type": vendor[1]!.endsWith(".css") ? "text/css" : "text/javascript",
+          "cache-control": "public, max-age=86400",
+        });
+        res.end(data);
+      } catch {
+        res.writeHead(404).end();
+      }
+      return;
+    }
+    // Terminals in this Mac's own workspaces: the owner at its loopback page only.
+    if (url.startsWith("/api/fleet/terminal")) {
+      const reply = (status: number, data: unknown) => {
+        res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" });
+        res.end(JSON.stringify(data));
+      };
+      if (
+        cloud ||
+        accountUid ||
+        !isLoopbackAddress(remoteAddr) ||
+        crossSiteProblem(req, true, null)
+      ) {
+        reply(403, { error: "loopback_owner_only" });
+        return;
+      }
+      const m = /^\/api\/fleet\/terminal(?:\/([0-9a-f-]{36})\/(stream|input|resize|close))?$/.exec(
+        url,
+      );
+      if (!m) {
+        reply(404, { error: "route_not_found" });
+        return;
+      }
+      try {
+        if (!m[1] && req.method === "POST") {
+          const body = await readJsonBody(req, res, 16 * 1024);
+          if (!body) return;
+          const api = await openFleet();
+          const workspaceId = String(body.workspaceId);
+          const opened = await fleetTerminals.open({
+            workspaceId,
+            cwd: api.host.workspaceRoot(workspaceId),
+            cols: Number(body.cols),
+            rows: Number(body.rows),
+            env: api.host.terminalEnv(workspaceId),
+          });
+          reply(200, opened);
+          return;
+        }
+        if (m[2] === "stream" && req.method === "GET") {
+          res.writeHead(200, {
+            "content-type": "text/event-stream",
+            "cache-control": "no-store",
+            connection: "keep-alive",
+          });
+          const stop = fleetTerminals.subscribe(m[1]!, (data) =>
+            res.write("data: " + JSON.stringify(data) + "\n\n"),
+          );
+          const beat = setInterval(() => res.write(": keep-alive\n\n"), 15000);
+          req.on("close", () => {
+            clearInterval(beat);
+            stop();
+          });
+          return;
+        }
+        if (req.method !== "POST") {
+          reply(405, { error: "method_not_allowed" });
+          return;
+        }
+        const body = await readJsonBody(req, res, 80 * 1024);
+        if (!body) return;
+        if (m[2] === "input") fleetTerminals.input(m[1]!, body.data);
+        else if (m[2] === "resize") fleetTerminals.resize(m[1]!, body.cols, body.rows);
+        else fleetTerminals.close(m[1]!, body.end === true);
+        reply(200, { ok: true });
+      } catch (err) {
+        const code = err instanceof FleetError ? err.message : (err as Error).message;
+        reply(err instanceof FleetError ? err.status : 400, { error: String(code).slice(0, 80) });
+      }
       return;
     }
     if (url === "/fleet" || url.startsWith("/api/fleet/") || url.startsWith("/api/agent-host/")) {
@@ -6865,6 +6958,8 @@ self.addEventListener('fetch', (event) => {
   server.on("close", () => {
     remoteHost?.stop();
     // Stops the Claude processes remote controllers started; exitOnSignals waits for it.
+    // Detach terminals; with tmux their shells keep running for the next backend.
+    fleetTerminals.closeAll();
     const fleetStopped = fleet?.host.shutdown();
     if (fleetStopped) trackShutdown(server, fleetStopped);
     void githubConnector?.stop();
