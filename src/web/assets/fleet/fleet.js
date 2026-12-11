@@ -1489,6 +1489,59 @@
     }));
     section.hidden = false;
   }
+  // ── Command palette: everything on this page, by keyboard ────────────────
+  const KEY_STORE = "lisa.fleet.paletteKey";
+  let paletteKey = localStorage.getItem(KEY_STORE) || "k";
+  function commands() {
+    const run = currentRun();
+    const list = [
+      [ft("新建任务"), () => { $("prompt").focus(); }],
+      [ft("刷新设备"), () => guard(discover)],
+      [ft("打开本机设置"), openSetup],
+      [ft("查看需要我的事"), () => { syncNeedsMe(); $("needs-me").scrollIntoView({ block: "start" }); }],
+      ...hosts.map((h) => [ft("切换到 ") + h.name + (h.local ? ft("（本机）") : ""), () => guard(() => choose(h))]),
+      ...(cap ? cap.workspaces.filter((w) => !w.branch && !w.archived).map((w) => [ft("工作区 · ") + w.name, () => { $("workspace").value = w.id; $("workspace").onchange(); }]) : []),
+    ];
+    if (run) {
+      if (run.capabilities?.cancel) list.push([ft("取消当前任务"), () => mutate("/runs/" + run.id + "/cancel", {}, run.workspaceId)]);
+      if (!$("files").hidden) list.push([ft("浏览文件"), () => { const d = $("files").querySelector("details"); if (d) { d.open = true; d.scrollIntoView({ block: "start" }); } }]);
+      if (!$("terminal").hidden) list.push([ft("打开终端"), () => $("terminal").querySelector("button")?.click()]);
+      if (!$("preview").hidden) list.push([ft("预览"), () => $("preview").scrollIntoView({ block: "start" })]);
+      if (!$("pr").hidden) list.push([ft("拉取请求"), () => $("pr").scrollIntoView({ block: "start" })]);
+    }
+    list.push([ft("更改命令面板快捷键…"), () => {
+      const next = prompt(ft("按 ⌘/Ctrl 加哪个字母打开命令面板？"), paletteKey);
+      if (next && /^[a-z]$/i.test(next.trim())) { paletteKey = next.trim().toLowerCase(); localStorage.setItem(KEY_STORE, paletteKey); notice(ft("命令面板：⌘/Ctrl+") + paletteKey.toUpperCase()); }
+    }]);
+    return list;
+  }
+  function openPalette() {
+    const dialog = $("palette"), input = $("palette-input"), list = $("palette-list");
+    let all = commands(), shown = all, index = 0;
+    const draw = () => {
+      shown = all.filter(([label]) => label.toLowerCase().includes(input.value.trim().toLowerCase()));
+      index = Math.min(index, Math.max(shown.length - 1, 0));
+      list.replaceChildren(...shown.map(([label, run], i) => {
+        const li = make("li", label);
+        li.setAttribute("role", "option"); li.setAttribute("aria-selected", String(i === index));
+        li.onclick = () => { dialog.close(); run(); };
+        return li;
+      }));
+    };
+    input.value = ""; input.oninput = () => { index = 0; draw(); };
+    input.onkeydown = (e) => {
+      if (e.key === "ArrowDown") { index = Math.min(index + 1, shown.length - 1); draw(); e.preventDefault(); }
+      else if (e.key === "ArrowUp") { index = Math.max(index - 1, 0); draw(); e.preventDefault(); }
+      else if (e.key === "Enter" && shown[index]) { e.preventDefault(); dialog.close(); shown[index][1](); }
+    };
+    draw(); dialog.showModal(); input.focus();
+  }
+  document.addEventListener("keydown", (e) => {
+    if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === paletteKey && !e.target.closest?.(".xterm")) {
+      e.preventDefault();
+      if ($("palette").open) $("palette").close(); else openPalette();
+    }
+  });
   setInterval(() => { if (visible && !document.hidden) syncNeedsMe(); }, 10000);
   syncNeedsMe();
   window.parent.postMessage({ type: "lisa-fleet-ready" }, location.origin);

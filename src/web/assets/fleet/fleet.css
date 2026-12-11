@@ -309,3 +309,9 @@ main { max-width: 1116px; padding: 12px 28px 36px; }
 #concurrency .check { display: flex; gap: 8px; align-items: center; flex-basis: 100%; }
 .preview-frame { width: 100%; height: 420px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
 .terminal-box { height: 360px; margin-top: 8px; background: #000; border-radius: 8px; padding: 4px; overflow: hidden; }
+#palette { width: min(560px, 92vw); padding: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--bg-card-strong); color: inherit; }
+#palette::backdrop { background: var(--overlay-bg); }
+#palette input { width: 100%; box-sizing: border-box; padding: 12px 14px; border: 0; border-bottom: 1px solid var(--line); background: transparent; color: inherit; font-size: 15px; }
+#palette ul { list-style: none; margin: 0; padding: 6px; max-height: 50vh; overflow: auto; }
+#palette li { padding: 8px 10px; border-radius: 8px; cursor: pointer; }
+#palette li[aria-selected="true"], #palette li:hover { background: var(--accent-soft); }
