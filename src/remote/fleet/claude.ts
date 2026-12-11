@@ -288,7 +288,7 @@ export class LocalClaude implements ClaudeRunner {
             }).concat(binary, args),
           ]
         : ["/usr/bin/sandbox-exec", ["-p", policy, binary, ...args]];
-    const proc = spawn(command, argv as string[], {
+    const proc = spawn(command, argv, {
       env,
       cwd,
       stdio: ["pipe", "pipe", "pipe"],
