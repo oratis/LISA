@@ -23,6 +23,7 @@ import { selectSecretBackend } from "../../warden/secrets-open.js";
 import { KeychainSecretStore } from "../../warden/secrets-keychain.js";
 import { EncryptedFileSecretStore, localKeyFile } from "../../warden/secrets-file.js";
 import { loadControlPolicy } from "../../control/policy.js";
+import { contextBlock, projectContext, projectNames } from "./context.js";
 
 /** Editors a workspace can open in, by their macOS application names and CLIs. */
 const EDITORS: Record<string, { app: string; cli: string }> = {
@@ -47,6 +48,73 @@ function openWorkspace(root: string, app: unknown) {
   });
   child.unref();
   return { opened: true, app };
+}
+
+/** This Mac's owner, at its loopback page: every workspace, full control. */
+export function routeLocal(
+  host: FleetHostService,
+  route: string,
+  method: string,
+  body: Record<string, unknown>,
+) {
+  if (!fleetRoute(method, route)) throw new FleetError(404, "route_not_found");
+  const peer: FleetPeer = {
+    hostId: host.localHostId(),
+    deviceId: LOCAL_DEVICE,
+    workspaces: host.workspaces().map((w) => w.id),
+    control: true,
+  };
+  return routeFleet(host, peer, route, method, body);
+}
+/** One host route for one caller, after its grant has been worked out. */
+export function routeFleet(
+  host: FleetHostService,
+  effective: FleetPeer,
+  route: string,
+  method: string,
+  body: Record<string, unknown>,
+) {
+  if (method === "POST") host.assertGeneration(body);
+  if (method === "GET" && route.startsWith(HOST_API + "/issues?"))
+    return host.issues(
+      effective,
+      uuid(new URLSearchParams(route.slice(route.indexOf("?") + 1)).get("workspace")),
+    );
+  const review = /^\/api\/agent-host\/v1\/runs\/([a-f0-9-]{36})\/([a-z-]+)(?:\?(.*))?$/.exec(route);
+  if (review) {
+    const id = uuid(review[1]),
+      action = review[2],
+      query = new URLSearchParams(review[3] ?? "");
+    if (method === "GET" && action === "comments") return host.comments(effective, id);
+    if (method === "GET" && action === "pr") return host.pullRequestOf(effective, id);
+    if (method === "GET" && (action === "files" || action === "file" || action === "search"))
+      return host.browse(effective, id, action, query);
+    if (method === "POST" && action === "review") return host.review(effective, id, body);
+    if (method === "POST" && action === "comments-resolve")
+      return host.resolveComments(effective, id, body);
+    if (method === "POST" && action === "pr-preview")
+      return host.previewPullRequest(effective, id, body);
+    if (method === "POST" && action === "pr") return host.pullRequest(effective, id, body);
+    if (method === "POST" && action === "file-save") return host.saveFile(effective, id, body);
+    if (method === "POST" && action === "tests") return host.runTests(effective, id, body);
+    if (method === "POST" && action === "verify") return host.verify(effective, id, body);
+    if (method === "POST" && action === "launch") return host.launchDraft(effective, id, body);
+    if (method === "POST" && action === "send") return host.send(effective, id, body);
+    if (method === "GET" && action === "mail") return host.mail(effective, id);
+  }
+  if (method === "POST" && route.endsWith("/continue-preview"))
+    return host.previewContinuation(effective, uuid(route.split("/").at(-2)), body);
+  if (method === "POST" && route.endsWith("/handoff-preview"))
+    return host.previewHandoff(effective, uuid(route.split("/").at(-2)), body);
+  if (method === "POST" && route.endsWith("/merge-preview"))
+    return host.previewMerge(effective, uuid(route.split("/").at(-2)), body);
+  if (method === "POST" && route.endsWith("/merge"))
+    return host.merge(effective, uuid(route.split("/").at(-2)), body);
+  if (method === "POST" && route.endsWith("/restore-preview"))
+    return host.previewRestore(effective, uuid(route.split("/").at(-2)), body);
+  if (method === "POST" && route.endsWith("/restore"))
+    return host.restore(effective, uuid(route.split("/").at(-2)), body);
+  return method === "GET" ? host.read(effective, route) : host.mutate(effective, route, body);
 }
 
 export class FleetApi {
@@ -87,14 +155,7 @@ export class FleetApi {
    * remote-control switch, which governs other devices.
    */
   local(route: string, method: string, body: Record<string, unknown>) {
-    if (!fleetRoute(method, route)) throw new FleetError(404, "route_not_found");
-    const peer: FleetPeer = {
-      hostId: this.host.localHostId(),
-      deviceId: LOCAL_DEVICE,
-      workspaces: this.host.workspaces().map((w) => w.id),
-      control: true,
-    };
-    return this.dispatch(peer, route, method, body);
+    return routeLocal(this.host, route, method, body);
   }
   private dispatch(
     effective: FleetPeer,
@@ -102,44 +163,7 @@ export class FleetApi {
     method: string,
     body: Record<string, unknown>,
   ) {
-    if (method === "POST") this.host.assertGeneration(body);
-    const review = /^\/api\/agent-host\/v1\/runs\/([a-f0-9-]{36})\/([a-z-]+)(?:\?(.*))?$/.exec(
-      route,
-    );
-    if (review) {
-      const id = uuid(review[1]),
-        action = review[2],
-        query = new URLSearchParams(review[3] ?? "");
-      if (method === "GET" && action === "comments") return this.host.comments(effective, id);
-      if (method === "GET" && action === "pr") return this.host.pullRequestOf(effective, id);
-      if (method === "GET" && (action === "files" || action === "file" || action === "search"))
-        return this.host.browse(effective, id, action, query);
-      if (method === "POST" && action === "review") return this.host.review(effective, id, body);
-      if (method === "POST" && action === "comments-resolve")
-        return this.host.resolveComments(effective, id, body);
-      if (method === "POST" && action === "pr-preview")
-        return this.host.previewPullRequest(effective, id, body);
-      if (method === "POST" && action === "pr") return this.host.pullRequest(effective, id, body);
-      if (method === "POST" && action === "file-save")
-        return this.host.saveFile(effective, id, body);
-      if (method === "POST" && action === "tests") return this.host.runTests(effective, id, body);
-      if (method === "POST" && action === "verify") return this.host.verify(effective, id, body);
-    }
-    if (method === "POST" && route.endsWith("/continue-preview"))
-      return this.host.previewContinuation(effective, uuid(route.split("/").at(-2)), body);
-    if (method === "POST" && route.endsWith("/handoff-preview"))
-      return this.host.previewHandoff(effective, uuid(route.split("/").at(-2)), body);
-    if (method === "POST" && route.endsWith("/merge-preview"))
-      return this.host.previewMerge(effective, uuid(route.split("/").at(-2)), body);
-    if (method === "POST" && route.endsWith("/merge"))
-      return this.host.merge(effective, uuid(route.split("/").at(-2)), body);
-    if (method === "POST" && route.endsWith("/restore-preview"))
-      return this.host.previewRestore(effective, uuid(route.split("/").at(-2)), body);
-    if (method === "POST" && route.endsWith("/restore"))
-      return this.host.restore(effective, uuid(route.split("/").at(-2)), body);
-    return method === "GET"
-      ? this.host.read(effective, route)
-      : this.host.mutate(effective, route, body);
+    return routeFleet(this.host, effective, route, method, body);
   }
   viewer(
     link: RemoteHost,
@@ -177,6 +201,13 @@ export class FleetApi {
         ...directory,
         hosts: [here, ...directory.hosts.filter((h) => h.id !== linkedId && h.id !== here.id)],
       };
+    }
+    if (method === "GET" && route.startsWith("/api/fleet/context?")) {
+      const id = uuid(new URLSearchParams(route.slice(route.indexOf("?") + 1)).get("workspaceId"));
+      const w = this.host.workspaces().find((x) => x.id === id);
+      if (!w) throw new FleetError(404, "workspace_not_found");
+      const notes = await projectContext(projectNames(w.root, w.name));
+      return { notes, text: contextBlock(notes) };
     }
     if (method === "GET" && route.startsWith("/api/fleet/dev-server?"))
       return this.host.devServerStatus(

@@ -65,7 +65,10 @@ export function collectNeedsMe(input: {
   const items: NeedsMeItem[] = [];
   for (const r of input.fleet ?? []) {
     const rank: NeedsMeRank | null =
-      r.state === "approval" || r.state === "waiting" || r.state === "unknown"
+      r.state === "approval" ||
+      r.state === "waiting" ||
+      r.state === "unknown" ||
+      r.state === "draft"
         ? "needs-me"
         : r.state === "failed"
           ? "failed"
@@ -86,7 +89,9 @@ export function collectNeedsMe(input: {
             ? "turn finished · waiting for you"
             : r.state === "unknown"
               ? "interrupted · check the outcome"
-              : r.state,
+              : r.state === "draft"
+                ? "draft · start it when ready"
+                : r.state,
       rank,
       at: r.updatedAt,
       link: "/fleet#run=" + r.id,

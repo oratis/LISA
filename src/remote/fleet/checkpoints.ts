@@ -70,7 +70,7 @@ export function repositoryIdentity(root: string) {
   return `${fs.realpathSync.native(dir)}:${st.dev}:${st.ino}`;
 }
 /** A branch name for a task: readable from its request, unique by its id. */
-export function taskBranchName(request: string, id: string) {
+export function taskBranchName(request: string, id: string, issue?: number) {
   const slug = request
     .normalize("NFKD")
     .toLowerCase()
@@ -78,6 +78,7 @@ export function taskBranchName(request: string, id: string) {
     .replace(/^-+|-+$/g, "")
     .slice(0, 32)
     .replace(/-+$/, "");
+  if (issue) return `lisa/issue-${issue}-` + id.replace(/-/g, "").slice(0, 6);
   return "lisa/" + (slug ? slug + "-" : "task-") + id.replace(/-/g, "").slice(0, 6);
 }
 /** Resolve a caller-chosen base to one commit, or the source's current commit. */

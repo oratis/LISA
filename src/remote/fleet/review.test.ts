@@ -287,3 +287,90 @@ test("check rollups count passing, failing and pending checks", () => {
     { passing: 2, failing: 1, pending: 1, failed: ["lint"] },
   );
 });
+
+test("a task can start from a GitHub issue: its branch is named after it and the PR closes it", async () => {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "fleet-issue-")));
+  const root = path.join(dir, "project"),
+    bin = path.join(dir, "bin");
+  fs.mkdirSync(root);
+  fs.mkdirSync(bin);
+  const git = (...a: string[]) =>
+    execFileSync("git", ["-c", "user.name=T", "-c", "user.email=t@l", ...a], {
+      cwd: root,
+      env: { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" },
+    });
+  git("init", "--template=", "--initial-branch=main");
+  fs.writeFileSync(path.join(root, "a.txt"), "a\n");
+  git("add", ".");
+  git("commit", "-m", "init");
+  const issue = {
+    number: 7,
+    title: "Login button is grey",
+    url: "https://github.com/example/project/issues/7",
+    labels: [{ name: "bug" }],
+    body: "Steps to reproduce…",
+  };
+  fs.writeFileSync(
+    path.join(bin, "gh"),
+    `#!/bin/sh\nif [ "$1 $2" = "issue list" ]; then echo '${JSON.stringify([issue])}'; exit 0; fi\nexit 1\n`,
+    { mode: 0o755 },
+  );
+  const saved = process.env.PATH;
+  process.env.PATH = bin + ":" + saved;
+  let events: ClaudeEvents | undefined;
+  const runner: ClaudeRunner = {
+    reason: () => null,
+    start(_c, e) {
+      events = e;
+      return { send() {}, decide() {}, cancel: () => e.exit("") };
+    },
+  };
+  const svc = new FleetHostService(path.join(dir, "home"), runner);
+  try {
+    const ws = svc.register("Project", root);
+    const peer = {
+      hostId: "a".repeat(32),
+      deviceId: "b".repeat(32),
+      workspaces: [ws.id],
+      control: true,
+    };
+    const { issues } = svc.issues(peer, ws.id);
+    assert.deepEqual(
+      issues.map((i) => [i.number, i.title, i.labels]),
+      [[7, "Login button is grey", ["bug"]]],
+    );
+    assert.throws(
+      () =>
+        svc.mutate(peer, HOST_API + "/runs", {
+          operationId: crypto.randomUUID(),
+          hostId: peer.hostId,
+          workspaceId: ws.id,
+          text: "x",
+          isolation: "worktree",
+          issue: { number: 7, url: "https://evil.example/7" },
+        }),
+      /invalid_issue/,
+    );
+    const id = crypto.randomUUID();
+    svc.mutate(peer, HOST_API + "/runs", {
+      operationId: id,
+      hostId: peer.hostId,
+      workspaceId: ws.id,
+      text: "Resolve GitHub issue #7: Login button is grey",
+      isolation: "worktree",
+      issue: { number: 7, url: issue.url },
+    });
+    const run = (svc.read(peer, HOST_API + "/runs/" + id) as { run: { workspaceId: string } }).run;
+    const tree = svc.workspaces().find((w) => w.id === run.workspaceId)!;
+    assert.match(tree.taskBranch!, /^lisa\/issue-7-[0-9a-f]{6}$/);
+    events!.exit("");
+    const text = (
+      svc as unknown as { pullRequestText(r: unknown): { body: string } }
+    ).pullRequestText({ id, agent: "claude-code", result: "Fixed" });
+    assert.match(text.body, /Closes #7$/);
+  } finally {
+    process.env.PATH = saved;
+    await svc.shutdown();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

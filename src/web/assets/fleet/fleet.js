@@ -89,9 +89,13 @@
     no_test_script: ft("仓库没有在 .lisa/workspace.json 中声明 test 脚本。"),
     no_run_script: ft("仓库没有声明 run 脚本。"),
     plan_requires_claude: ft("只有 Claude Code 支持先出计划。"),
+    gh_not_signed_in: ft("执行机上的 gh 尚未登录 GitHub。"),
+    no_github_remote: ft("这个仓库没有 GitHub 远端。"),
+    issues_unavailable: ft("暂时读不到 issue。"),
     scripts_untrusted: ft("请先在本机设置中信任仓库脚本。"),
   };
   const phase = {
+    draft: ft("草稿，等你启动"),
     queued: ft("排队中"),
     preparing: ft("正在准备工作区"),
     running: ft("执行中"),
@@ -179,6 +183,10 @@
         return [ft("已将 ") + e.target + ft(" 回退到第 ") + e.turn + ft(" 轮开始时的内容。")];
       case "checkpoints_cleared":
         return [ft("执行机所有者已清理此任务的改动检查点。")];
+      case "run_drafted":
+        return [ft("已写成草稿 · 来自 ") + (e.by || "")];
+      case "mail_delivered":
+        return [ft("收到 ") + e.count + ft(" 条来自其他任务的消息")];
       case "run_queued":
         return [ft("已排队，等待空闲的执行位。")];
       case "worktree_created":
@@ -678,6 +686,8 @@
     const queues = cap.features?.includes("run-queue");
     const worktrees = cap.features?.includes("task-worktrees") && !cap.workspaces.find((w) => w.id === wid)?.checkpoints;
     $("isolation-row").hidden = !worktrees;
+    $("memory-row").hidden = !!actions.append || !host?.local || !wid;
+    $("issue-row").hidden = !!actions.append || !cap.features?.includes("issue-intake") || !wid || !worktrees;
     $("workbench-row").hidden = !!actions.append || !provider?.tools?.includes("workbench");
     $("plan-row").hidden = !!actions.append || !provider?.plan;
     $("start").disabled = blocked || !$("prompt").value.trim() || !wid || cap.workspaces.find((w) => w.id === wid)?.archived || !cap.control || !!unavailable ||
@@ -746,8 +756,13 @@
         card.append(b);
       }
     }
+    if (actions.launch) {
+      const start = btn(ft("启动这个草稿"), () => mutate("/runs/" + r.id + "/launch", {}, r.workspaceId));
+      start.disabled = blocked;
+      card.append(start);
+    }
     if (actions.cancel) {
-      const b = btn(r.state === "queued" ? ft("撤回排队的任务") : ft("取消此任务"), () => mutate("/runs/" + r.id + "/cancel", {}, r.workspaceId));
+      const b = btn(r.state === "queued" ? ft("撤回排队的任务") : r.state === "draft" ? ft("丢弃草稿") : ft("取消此任务"), () => mutate("/runs/" + r.id + "/cancel", {}, r.workspaceId));
       b.disabled = blocked;
       card.append(b);
     }
@@ -1197,6 +1212,24 @@
     section.replaceChildren(details);
     section.hidden = false;
   }
+  // Memory goes into the instructions box, where the person sees and edits it before sending.
+  $("memory-add").onclick = () => guard(async () => {
+    const d = await api("/api/fleet/context?workspaceId=" + $("workspace").value);
+    if (!d.text) { notice(ft("LISA 还没有关于这个项目的记忆。")); return; }
+    $("prompt").value = ($("prompt").value.trim() + "\n\n" + d.text).trim();
+    render(false);
+  });
+  let pickedIssue = null;
+  $("issue-pick").onclick = () => guard(async () => {
+    const wid = $("workspace").value;
+    const d = await remote(host.id, scope, "/issues?workspace=" + wid);
+    $("issue-list").replaceChildren(...(d.issues.length ? d.issues.map((i) => btn("#" + i.number + " · " + i.title + (i.labels.length ? " · " + i.labels.join(", ") : ""), () => {
+      pickedIssue = { number: i.number, url: i.url };
+      $("prompt").value = ("Resolve GitHub issue #" + i.number + ": " + i.title + "\n" + i.url + "\n\n" + i.body).trim();
+      $("issue-list").replaceChildren(make("p", ft("分支会以 issue 编号命名，拉取请求会关闭这个 issue。")));
+      render(false);
+    })) : [make("p", ft("这个仓库没有打开的 issue。"))]));
+  });
   $("task-form").onsubmit = (e) => {
     e.preventDefault();
     if (!$("follow").hidden) { $("follow").click(); return; }
@@ -1207,6 +1240,8 @@
       ...(cap.features?.includes("run-queue") ? { queue: true } : {}),
       ...(!$("workbench-row").hidden && $("workbench").checked ? { tools: "workbench" } : {}),
       ...(!$("plan-row").hidden && $("plan").checked ? { plan: true } : {}),
+      // An issue counts only while the instructions still name it.
+      ...(pickedIssue && $("prompt").value.startsWith("Resolve GitHub issue #" + pickedIssue.number + ":") ? { issue: pickedIssue } : {}),
     }));
   };
   $("follow").onclick = () => {

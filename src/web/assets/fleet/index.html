@@ -70,6 +70,8 @@
                   <label for="base" data-i18n="基线（可选，默认当前提交）">Base (optional, defaults to the current commit)</label>
                   <input id="base" maxlength="200" autocomplete="off" spellcheck="false" placeholder="origin/main" />
                 </div>
+                <div id="memory-row" hidden><button id="memory-add" type="button" class="quiet" data-i18n="附上 LISA 对这个项目的记忆">Add what LISA remembers about this project</button></div>
+                <div id="issue-row" hidden><button id="issue-pick" type="button" class="quiet" data-i18n="从 GitHub issue 开始">Start from a GitHub issue</button><div id="issue-list"></div></div>
                 <p id="start-hint" class="helper"></p>
                 <div class="actions"><button id="start" class="primary" data-i18n="启动任务">Start task</button><button id="follow" class="primary" type="button" hidden data-i18n="追加指令">Send follow-up</button></div>
                 <details class="agent-details"><summary data-i18n="能力与权限">Capabilities & permissions</summary><p id="capability" class="helper"></p></details>

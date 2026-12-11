@@ -351,6 +351,7 @@ import { fleetNotice } from "../reachout/senders.js";
 import { collectNeedsMe } from "./needs-me.js";
 import type { FleetNotice } from "../remote/fleet/host-service.js";
 import { WorkspaceTerminals } from "../remote/fleet/terminal.js";
+import { setCurrentFleet } from "../remote/fleet/current.js";
 import { createRequire } from "node:module";
 import { cloudTasksEnabled } from "./tasks-api.js";
 import { cloudModelGate, sweepUserTasks } from "../tasks/cloud.js";
@@ -719,6 +720,8 @@ export async function startWebServer(opts: WebServerOptions): Promise<http.Serve
     }
     return fleet;
   };
+  // Lisa's own fleet tools reach this backend's Fleet, opening it on first use.
+  setCurrentFleet(undefined, openFleet);
   let relayBroker: RelayBroker | undefined;
   const remoteAddress = (req: http.IncomingMessage) => {
     const addr = remoteHost?.remoteAddress(req) ?? req.socket.remoteAddress ?? "";

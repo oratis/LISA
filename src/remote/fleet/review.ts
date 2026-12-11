@@ -234,6 +234,57 @@ export function pullRequestStatus(root: string, url: string): PullRequestStatus 
   };
 }
 
+export interface IssueSummary {
+  number: number;
+  title: string;
+  url: string;
+  labels: string[];
+  body: string;
+}
+/** Open GitHub issues of the workspace's repository, through the person's gh sign-in. */
+export function listIssues(root: string): IssueSummary[] {
+  let raw: string;
+  try {
+    raw = gh(
+      root,
+      [
+        "issue",
+        "list",
+        "--state",
+        "open",
+        "--limit",
+        "30",
+        "--json",
+        "number,title,url,labels,body",
+      ],
+      30_000,
+    );
+  } catch (err) {
+    const message = String((err as { stderr?: unknown }).stderr ?? "");
+    throw new FleetError(
+      502,
+      /auth|login/i.test(message)
+        ? "gh_not_signed_in"
+        : /not a git|no git remotes|could not determine/i.test(message)
+          ? "no_github_remote"
+          : "issues_unavailable",
+    );
+  }
+  return (JSON.parse(raw) as Record<string, unknown>[]).map((i) => ({
+    number: Number(i.number),
+    title: String(i.title ?? "").slice(0, 200),
+    url: String(i.url ?? ""),
+    labels: Array.isArray(i.labels)
+      ? i.labels.map((l) => String((l as { name?: unknown }).name ?? "")).slice(0, 8)
+      : [],
+    body: String(i.body ?? "").slice(0, 4000),
+  }));
+}
+/** The task an issue becomes: its title, link and text, for the agent to work from. */
+export function issuePrompt(issue: IssueSummary) {
+  return `Resolve GitHub issue #${issue.number}: ${issue.title}\n${issue.url}\n\n${issue.body}`.trim();
+}
+
 /** One directory of the workspace: names and kinds, hidden entries left out. */
 export function listFiles(root: string, dir: unknown) {
   const rel = relative(root, dir ?? "");

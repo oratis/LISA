@@ -66,6 +66,7 @@ const hostTools = new Set([
   "compare_agents",
   "signal_agent",
   "dispatch_agent",
+  "fleet",
   "run_on_plan",
 ]);
 

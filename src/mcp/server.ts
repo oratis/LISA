@@ -37,7 +37,13 @@ export const MCP_PROTOCOL_VERSION = "2025-03-26";
 export const MCP_HTTP_BODY_LIMIT = 256 * 1024;
 
 export type PortableMcpScope =
-  "persona:read" | "memory:read" | "kb:read" | "tasks:read" | "tasks:write";
+  | "persona:read"
+  | "memory:read"
+  | "kb:read"
+  | "tasks:read"
+  | "tasks:write"
+  | "fleet:read"
+  | "fleet:write";
 
 export const DEFAULT_PORTABLE_SCOPES: readonly PortableMcpScope[] = [
   "persona:read",
@@ -52,6 +58,8 @@ export const ALL_PORTABLE_SCOPES: ReadonlySet<PortableMcpScope> = new Set([
   "kb:read",
   "tasks:read",
   "tasks:write",
+  "fleet:read",
+  "fleet:write",
 ]);
 
 export interface JsonRpcRequest {
@@ -84,7 +92,72 @@ export interface PortableMcpServerOptions {
   cwd?: string;
 }
 
+const FLEET_RUN = { type: "string", description: "Task id, or its first 8 characters." };
 const TOOL_CATALOG: readonly PortableMcpToolDescriptor[] = [
+  {
+    name: "lisa_fleet_list",
+    description:
+      "List coding tasks on this Mac's Fleet (agent, workspace, state, approval waiting) and its workspaces.",
+    scope: "fleet:read",
+    annotations: { readOnlyHint: true },
+    inputSchema: { type: "object", properties: {} },
+  },
+  {
+    name: "lisa_fleet_read",
+    description: "A Fleet task's timeline: turns, approvals, results, worktree and pull request.",
+    scope: "fleet:read",
+    annotations: { readOnlyHint: true },
+    inputSchema: { type: "object", properties: { run: FLEET_RUN }, required: ["run"] },
+  },
+  {
+    name: "lisa_fleet_wait",
+    description:
+      "Wait up to 120 seconds for a Fleet task to stop running. Returns its state; 'approval' or 'waiting' mean it needs a person or its next instruction.",
+    scope: "fleet:read",
+    annotations: { readOnlyHint: true },
+    inputSchema: {
+      type: "object",
+      properties: { run: FLEET_RUN, seconds: { type: "number" } },
+      required: ["run"],
+    },
+  },
+  {
+    name: "lisa_fleet_start",
+    description:
+      "Write a coding task for this Mac's Fleet, in its own git worktree and branch. By default it is a DRAFT the person starts; with start:true it runs now (queued if slots are busy). Every file edit or command the agent makes is still approved by the person.",
+    scope: "fleet:write",
+    annotations: { readOnlyHint: false, destructiveHint: false },
+    inputSchema: {
+      type: "object",
+      properties: {
+        workspace: { type: "string", description: "Workspace name or id." },
+        text: { type: "string" },
+        agent: { type: "string", enum: ["claude-code", "codex-workspace"] },
+        start: { type: "boolean", description: "Run now instead of writing a draft." },
+        plan: { type: "boolean" },
+      },
+      required: ["text"],
+    },
+  },
+  {
+    name: "lisa_fleet_message",
+    description:
+      "Send a task its next instruction (it must have finished its turn), or, with from, a message from another task that arrives when it next waits.",
+    scope: "fleet:write",
+    annotations: { readOnlyHint: false, destructiveHint: false },
+    inputSchema: {
+      type: "object",
+      properties: { run: FLEET_RUN, text: { type: "string" }, from: FLEET_RUN },
+      required: ["run", "text"],
+    },
+  },
+  {
+    name: "lisa_fleet_cancel",
+    description: "Stop a Fleet task, or discard a draft.",
+    scope: "fleet:write",
+    annotations: { readOnlyHint: false, destructiveHint: true },
+    inputSchema: { type: "object", properties: { run: FLEET_RUN }, required: ["run"] },
+  },
   {
     name: "lisa_persona",
     description:
@@ -162,6 +235,112 @@ const TOOL_CATALOG: readonly PortableMcpToolDescriptor[] = [
     },
   },
 ];
+
+/**
+ * Fleet lives in LISA's running backend on this Mac; this server reaches it on
+ * loopback as the Mac's owner, through the routes the Fleet page uses.
+ */
+export async function fleetCall(
+  name: string,
+  args: Record<string, unknown>,
+  base = `http://127.0.0.1:${Number(process.env.LISA_WEB_PORT) || 5757}`,
+): Promise<unknown> {
+  const call = async (url: string, body?: unknown) => {
+    const res = await fetch(base + url, {
+      method: body ? "POST" : "GET",
+      headers: body ? { "content-type": "application/json" } : {},
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!res.ok) throw new Error(String(data.error ?? "fleet_unavailable"));
+    return data;
+  };
+  const hosts = (await call("/api/fleet/hosts")) as { hosts: { id: string; local?: boolean }[] };
+  const hostId = hosts.hosts.find((h) => h.local)?.id;
+  if (!hostId) throw new Error("fleet_unavailable");
+  const request = (path: string, method = "GET", payload?: unknown) =>
+    call("/api/fleet/request", { hostId, path, method, ...(payload ? { payload } : {}) });
+  const caps = (await request("/capabilities")) as {
+    workspaces: { id: string; name: string; branch?: string }[];
+    features: string[];
+  };
+  type Run = { id: string; workspaceId: string; state: string; agent: string; result?: string };
+  const runs = async () => ((await request("/runs")) as { runs: Run[] }).runs;
+  const find = async (value: unknown) => {
+    const r = (await runs()).find(
+      (x) => typeof value === "string" && value && x.id.startsWith(value),
+    );
+    if (!r) throw new Error("run_not_found");
+    return r;
+  };
+  if (name === "lisa_fleet_list")
+    return {
+      workspaces: caps.workspaces.filter((w) => !w.branch).map((w) => w.name),
+      runs: (await runs()).map(({ id, agent, state, workspaceId }) => ({
+        id,
+        agent,
+        state,
+        workspace: caps.workspaces.find((w) => w.id === workspaceId)?.name,
+      })),
+    };
+  if (name === "lisa_fleet_read")
+    return request(`/runs/${(await find(args.run)).id}/events?after=0&limit=100`);
+  if (name === "lisa_fleet_wait") {
+    const until = Date.now() + Math.min(Math.max(Number(args.seconds) || 60, 1), 120) * 1000;
+    let r = await find(args.run);
+    while (["queued", "preparing", "running"].includes(r.state) && Date.now() < until) {
+      await new Promise((resolve) => setTimeout(resolve, 2000));
+      r = await find(r.id);
+    }
+    return { id: r.id, state: r.state, result: r.result };
+  }
+  if (name === "lisa_fleet_start") {
+    const all = caps.workspaces.filter((w) => !w.branch);
+    const label = typeof args.workspace === "string" ? args.workspace.toLowerCase() : "";
+    const w = label
+      ? all.find((x) => x.id === args.workspace || x.name.toLowerCase() === label)
+      : all.length === 1
+        ? all[0]
+        : undefined;
+    if (!w) throw new Error("workspace_required");
+    if (typeof args.text !== "string" || !args.text.trim()) throw new Error("text_required");
+    const now = args.start === true;
+    // An older backend would ignore "draft" and run the task: refuse instead.
+    if (!now && !caps.features.includes("drafts")) throw new Error("drafts_unsupported");
+    return request("/runs", "POST", {
+      operationId: crypto.randomUUID(),
+      hostId,
+      workspaceId: w.id,
+      text: args.text,
+      isolation: "worktree",
+      queue: true,
+      ...(args.agent === "codex-workspace" ? { agent: "codex-workspace" } : {}),
+      ...(args.plan === true ? { plan: true } : {}),
+      ...(now ? {} : { draft: true, source: "mcp" }),
+    });
+  }
+  const r = await find(args.run);
+  if (name === "lisa_fleet_cancel")
+    return request(`/runs/${r.id}/cancel`, "POST", {
+      operationId: crypto.randomUUID(),
+      hostId,
+      workspaceId: r.workspaceId,
+    });
+  if (typeof args.text !== "string" || !args.text.trim()) throw new Error("text_required");
+  if (args.from !== undefined)
+    return request(`/runs/${r.id}/send`, "POST", {
+      hostId,
+      workspaceId: r.workspaceId,
+      text: args.text,
+      from: (await find(args.from)).id,
+    });
+  return request(`/runs/${r.id}/messages`, "POST", {
+    operationId: crypto.randomUUID(),
+    hostId,
+    workspaceId: r.workspaceId,
+    text: args.text,
+  });
+}
 
 export function parseScopes(raw: string | undefined): PortableMcpScope[] {
   if (!raw || !raw.trim()) return [...DEFAULT_PORTABLE_SCOPES];
@@ -426,6 +605,14 @@ export class PortableLisaMcpServer {
           );
           break;
         }
+        case "lisa_fleet_list":
+        case "lisa_fleet_read":
+        case "lisa_fleet_wait":
+        case "lisa_fleet_start":
+        case "lisa_fleet_message":
+        case "lisa_fleet_cancel":
+          text = JSON.stringify(await fleetCall(name, args), null, 2);
+          break;
         default:
           return {
             jsonrpc: "2.0",

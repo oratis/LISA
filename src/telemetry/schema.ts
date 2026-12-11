@@ -380,6 +380,7 @@ export const CLI_COMMANDS = keysOfExhaustive<CliCommand>({
   reachout: true,
   sense: true,
   agents: true,
+  fleet: true,
   pair: true,
   mail: true,
   kb: true,

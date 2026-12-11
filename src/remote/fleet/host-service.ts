@@ -31,6 +31,7 @@ import { fileSummary, restoreFile, restoreState } from "./restore.js";
 import { verifyCompletionEvidence } from "../../orchestrator/evidence.js";
 import { fleetActivity, publishFleet, type FleetSessionView } from "./activity.js";
 import {
+  listIssues,
   composeReviewMessage,
   listFiles,
   MAX_COMMENTS,
@@ -166,7 +167,9 @@ type EventType =
   | "worktree_archived"
   | "plan_updated"
   | "subagent_started"
-  | "rate_limited";
+  | "rate_limited"
+  | "run_drafted"
+  | "mail_delivered";
 const ACTIVE = "('preparing','running','waiting','approval','cancelling')";
 const MAX_AUTO_RESUMES = 3;
 /**
@@ -202,6 +205,21 @@ const MAX_EVENTS = 500,
   MAX_BLOCKED_PER_TURN = 20,
   PROMPT_EXCERPT = 500,
   RESULT_EXCERPT = 4000;
+/** A GitHub issue a task starts from: its number and its github.com link. */
+function validIssue(value: unknown): { number: number; url: string } | undefined {
+  if (value === undefined) return undefined;
+  if (!value || typeof value !== "object") throw new FleetError(400, "invalid_issue");
+  const { number, url } = value as Record<string, unknown>;
+  if (
+    typeof number !== "number" ||
+    !Number.isInteger(number) ||
+    number <= 0 ||
+    typeof url !== "string" ||
+    !/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/issues\/\d+$/.test(url)
+  )
+    throw new FleetError(400, "invalid_issue");
+  return { number, url };
+}
 /** Allow-list per event, including for future fields and event types. */
 function viewerEvent(e: Record<string, unknown>) {
   const fields: Record<string, string[]> = {
@@ -234,6 +252,8 @@ function viewerEvent(e: Record<string, unknown>) {
     plan_updated: ["turn", "items"],
     subagent_started: ["turn"],
     rate_limited: ["turn", "resumeAt"],
+    run_drafted: ["by"],
+    mail_delivered: ["turn", "count"],
   };
   return Object.fromEntries(
     ["seq", "at", "type", ...(fields[String(e.type)] ?? [])]
@@ -366,6 +386,7 @@ export class FleetHostService {
       CREATE TABLE IF NOT EXISTS workspace_ports(workspace TEXT PRIMARY KEY,port INTEGER NOT NULL UNIQUE);
       CREATE TABLE IF NOT EXISTS review_comments(id TEXT PRIMARY KEY,run TEXT NOT NULL,path TEXT NOT NULL,line INTEGER NOT NULL,body TEXT NOT NULL,state TEXT NOT NULL,turn INTEGER,created INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS pull_requests(run TEXT PRIMARY KEY,url TEXT NOT NULL,branch TEXT NOT NULL,commit_id TEXT,at INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS mailbox(id TEXT PRIMARY KEY,from_run TEXT,to_run TEXT NOT NULL,text TEXT NOT NULL,at INTEGER NOT NULL,thread TEXT NOT NULL,hops INTEGER NOT NULL,delivered_turn INTEGER);
       CREATE TABLE IF NOT EXISTS run_evidence(run TEXT PRIMARY KEY,test_passed INTEGER,test_at INTEGER,verified_at INTEGER);`);
     const workspaceColumns = new Set(
       this.db
@@ -616,7 +637,7 @@ export class FleetHostService {
   needsMeRuns() {
     const rows = this.db
       .prepare(
-        `SELECT * FROM runs WHERE device=? AND (state IN ${ACTIVE} OR state IN ('queued','waiting','failed','completed','unknown')) ORDER BY created DESC LIMIT 50`,
+        `SELECT * FROM runs WHERE device=? AND (state IN ${ACTIVE} OR state IN ('queued','draft','waiting','failed','completed','unknown')) ORDER BY created DESC LIMIT 50`,
       )
       .all(LOCAL_DEVICE) as unknown as RunRow[];
     return rows.map((r) => {
@@ -917,6 +938,9 @@ export class FleetHostService {
           "pull-requests",
           "workspace-files",
           "completion-evidence",
+          "drafts",
+          "mailbox",
+          "issue-intake",
         ],
         concurrency: this.concurrency(),
         agents: this.agents(peer),
@@ -1026,6 +1050,12 @@ export class FleetHostService {
       fields.push(body.isolation, body.queue, body.base);
     if (body.tools !== undefined) fields.push("tools", body.tools);
     if (body.plan !== undefined) fields.push("plan", body.plan);
+    if (body.draft !== undefined) fields.push("draft", body.draft);
+    if (body.issue !== undefined) fields.push("issue", body.issue);
+    const issue = start && !handoff && !continuation ? validIssue(body.issue) : undefined;
+    if (body.draft !== undefined && typeof body.draft !== "boolean")
+      throw new FleetError(400, "invalid_draft");
+    const draft = start && !handoff && !continuation && body.draft === true;
     if (body.plan !== undefined && typeof body.plan !== "boolean")
       throw new FleetError(400, "invalid_plan");
     if (body.plan === true && agent !== "claude-code")
@@ -1090,17 +1120,18 @@ export class FleetHostService {
           this.db.prepare("SELECT 1 FROM checkpoint_workspaces WHERE workspace=?").get(workspaceId)
         )
           throw new FleetError(409, "worktree_in_worktree");
-        queued = this.slotBusy(isolate ? undefined : workspaceId);
+        // A draft launches nothing, so it never waits for a slot.
+        queued = !draft && this.slotBusy(isolate ? undefined : workspaceId);
         if (queued && body.queue !== true) throw new FleetError(409, "host_busy");
         let made: ReturnType<FleetHostService["createTaskWorktree"]> | undefined;
         if (isolate) {
-          made = this.createTaskWorktree(workspace, text!, runId, body.base);
+          made = this.createTaskWorktree(workspace, text!, runId, body.base, issue?.number);
           madeWorktree = { source: workspace.root, root: made.workspace.root, branch: made.branch };
           runWorkspace = made.workspace;
         }
         // A queued task sets up when it starts; scripts run only as the owner trusted them.
         const scripts = isolate ? this.trustedScripts(runWorkspace) : undefined;
-        if (!queued && scripts?.trusted) setup = scripts.scripts.setup;
+        if (!queued && !draft && scripts?.trusted) setup = scripts.scripts.setup;
         this.db
           .prepare(
             "INSERT INTO runs(id,host,device,workspace,epoch,state,result,pending,created,backend,agent,tools,plan_first) VALUES(?,?,?,?,?,?,'',NULL,?,?,?,?,?)",
@@ -1111,7 +1142,7 @@ export class FleetHostService {
             peer.deviceId,
             runWorkspace.id,
             this.epoch,
-            queued ? "queued" : setup ? "preparing" : "running",
+            draft ? "draft" : queued ? "queued" : setup ? "preparing" : "running",
             Date.now(),
             process.pid,
             agent,
@@ -1126,10 +1157,15 @@ export class FleetHostService {
             sourceWorkspaceId: workspaceId,
             port: made.port,
             included: made.included.copied,
+            ...(issue ? { issue: issue.number, issueUrl: issue.url } : {}),
           });
         if (scripts?.scripts.setup && !scripts.trusted)
           this.record(runId, "setup_skipped", { reason: "untrusted", file: scripts.scripts.file });
-        if (queued) this.record(runId, "run_queued");
+        if (draft)
+          this.record(runId, "run_drafted", {
+            by: typeof body.source === "string" ? body.source.slice(0, 40) : "person",
+          });
+        else if (queued) this.record(runId, "run_queued");
         else if (setup) this.record(runId, "setup_started");
         else
           this.record(runId, "turn_started", { turn: 1, prompt: text!.slice(0, PROMPT_EXCERPT) });
@@ -1149,7 +1185,10 @@ export class FleetHostService {
         if (
           r.workspace !== workspaceId ||
           (!this.sessions.has(runId) &&
-            !(action === "cancel" && (r.state === "queued" || this.setups.has(runId))))
+            !(
+              action === "cancel" &&
+              (r.state === "queued" || r.state === "draft" || this.setups.has(runId))
+            ))
         )
           throw new FleetError(409, "run_not_active");
         if (r.state === "cancelling") throw new FleetError(409, "run_stopping");
@@ -1193,8 +1232,8 @@ export class FleetHostService {
     // unknown receipt, durably paired with the original run and payload hash.
     try {
       if (start) {
-        if (!queued && setup) this.prepare(runId, runWorkspace, agent, text!, setup);
-        else if (!queued) this.launch(runId, runWorkspace, agent, text!);
+        if (!queued && !draft && setup) this.prepare(runId, runWorkspace, agent, text!, setup);
+        else if (!queued && !draft) this.launch(runId, runWorkspace, agent, text!);
       } else if (action === "messages") {
         const next = (this.turns.get(runId) ?? 0) + 1;
         this.turns.set(runId, next);
@@ -1218,7 +1257,7 @@ export class FleetHostService {
         .run(peer.hostId, peer.deviceId, op);
     } catch (err) {
       if (start) {
-        if (!queued && !setup) this.launchFailed(runId, runWorkspace);
+        if (!queued && !draft && !setup) this.launchFailed(runId, runWorkspace);
       } else if (action === "messages") {
         this.endCheckpoint(runId, this.turns.get(runId) ?? 1, workspace, "interrupted");
         this.tx(() => {
@@ -1244,30 +1283,165 @@ export class FleetHostService {
     const timer = setTimeout(
       () => {
         this.resumeTimers.delete(runId);
-        const row = this.db.prepare("SELECT state FROM runs WHERE id=?").get(runId);
-        const session = this.sessions.get(runId);
         // Someone already sent a turn, or the run stopped: nothing to resume.
-        if (!session || row?.state !== "waiting" || this.closing) return;
-        const next = (this.turns.get(runId) ?? 0) + 1;
-        const text = "The usage limit has reset. Continue the task from where you stopped.";
-        this.turns.set(runId, next);
-        this.beginCheckpoint(runId, next, workspace);
-        this.tx(() => {
-          this.db.prepare("UPDATE runs SET state='running' WHERE id=?").run(runId);
-          if (next <= 100)
-            this.db.prepare("INSERT INTO turn_context VALUES(?,?,?,NULL)").run(runId, next, text);
-          this.record(runId, "turn_started", { turn: next, prompt: text, auto: true });
-        });
-        try {
-          session.send(text);
-        } catch {
-          session.cancel();
-        }
+        if (
+          this.closing ||
+          this.db.prepare("SELECT state FROM runs WHERE id=?").get(runId)?.state !== "waiting"
+        )
+          return;
+        this.followUp(
+          runId,
+          workspace,
+          "The usage limit has reset. Continue the task from where you stopped.",
+        );
       },
       Math.max(0, at - Date.now()),
     );
     timer.unref();
     this.resumeTimers.set(runId, timer);
+  }
+  /** Start a draft: it joins the queue and starts as soon as a slot is free. */
+  launchDraft(peer: FleetPeer, id: string, body: Body) {
+    const run = this.getRun(peer, id);
+    if (!peer.control || body.hostId !== peer.hostId || body.workspaceId !== run.workspace)
+      throw new FleetError(403, "control_denied");
+    if (run.state === "draft")
+      this.tx(() => {
+        if (
+          this.db.prepare("UPDATE runs SET state='queued' WHERE id=? AND state='draft'").run(id)
+            .changes
+        )
+          this.record(id, "run_queued");
+      });
+    this.drainQueue();
+    return { run: this.view(this.getRun(peer, id), peer) };
+  }
+  /**
+   * A message from one task (or a person, or Lisa) to another. Delivered as
+   * one turn when the receiving task next waits. Circuit breakers keep two
+   * agents from talking each other into a loop: size, duplicates, hops per
+   * thread, ping-pong between one pair, and bursts.
+   */
+  send(peer: FleetPeer, to: string, body: Body) {
+    const target = this.getRun(peer, to);
+    if (!peer.control) throw new FleetError(403, "control_denied");
+    if (["completed", "cancelled", "failed", "unknown"].includes(target.state))
+      throw new FleetError(409, "run_not_active");
+    const text = requiredText(body.text, 8 * 1024);
+    const from = body.from === undefined ? null : uuid(body.from);
+    if (from) this.getRun(peer, from);
+    if (from === to) throw new FleetError(400, "send_to_self");
+    const now = Date.now();
+    const duplicate = this.db
+      .prepare(
+        "SELECT id FROM mailbox WHERE to_run=? AND COALESCE(from_run,'')=? AND text=? AND at>?",
+      )
+      .get(to, from ?? "", text, now - 30_000);
+    if (duplicate) return { id: String(duplicate.id), duplicate: true };
+    const thread = body.thread === undefined ? crypto.randomUUID() : uuid(body.thread);
+    const hops =
+      Number(
+        this.db.prepare("SELECT MAX(hops) AS n FROM mailbox WHERE thread=?").get(thread)?.n ?? 0,
+      ) + 1;
+    if (hops > 24) throw new FleetError(429, "hop_limit");
+    if (
+      Number(
+        this.db
+          .prepare("SELECT COUNT(*) AS n FROM mailbox WHERE to_run=? AND at>?")
+          .get(to, now - 60_000)?.n ?? 0,
+      ) >= 20
+    )
+      throw new FleetError(429, "mail_burst");
+    if (from) {
+      const pair = Number(
+        this.db
+          .prepare(
+            "SELECT COUNT(*) AS n FROM mailbox WHERE at>? AND ((from_run=? AND to_run=?) OR (from_run=? AND to_run=?))",
+          )
+          .get(now - 120_000, from, to, to, from)?.n ?? 0,
+      );
+      if (pair >= 8) throw new FleetError(429, "ping_pong");
+    }
+    const id = crypto.randomUUID();
+    this.tx(() =>
+      this.db
+        .prepare(
+          "INSERT INTO mailbox(id,from_run,to_run,text,at,thread,hops) VALUES(?,?,?,?,?,?,?)",
+        )
+        .run(id, from, to, text, now, thread, hops),
+    );
+    setImmediate(() => this.deliverMail(to));
+    return { id, thread, hops };
+  }
+  mail(peer: FleetPeer, id: string) {
+    this.getRun(peer, id);
+    return {
+      mail: this.db
+        .prepare(
+          "SELECT id,from_run AS fromRun,to_run AS toRun,text,at,thread,hops,delivered_turn AS deliveredTurn FROM mailbox WHERE to_run=? OR from_run=? ORDER BY at DESC LIMIT 100",
+        )
+        .all(id, id),
+    };
+  }
+  /** Hand undelivered mail to a waiting task as one turn. */
+  private deliverMail(runId: string) {
+    if (this.closing || this.closed) return;
+    const session = this.sessions.get(runId);
+    const row = this.db.prepare("SELECT state,workspace FROM runs WHERE id=?").get(runId);
+    if (!session || row?.state !== "waiting") return;
+    const pending = this.db
+      .prepare(
+        "SELECT m.id,m.text,m.from_run,r.agent FROM mailbox m LEFT JOIN runs r ON r.id=m.from_run WHERE m.to_run=? AND m.delivered_turn IS NULL ORDER BY m.at",
+      )
+      .all(runId);
+    if (!pending.length) return;
+    const workspace = this.workspaces().find((w) => w.id === row.workspace);
+    if (!workspace) return;
+    const text =
+      "Messages for you from other tasks. Answer by finishing your work; the person sees your reply.\n\n" +
+      pending
+        .map(
+          (m) =>
+            `- from ${m.from_run ? `${String(m.agent)} task ${String(m.from_run).slice(0, 8)}` : "the person"}: ${String(m.text)}`,
+        )
+        .join("\n");
+    const turn = this.followUp(runId, workspace, text, { mail: pending.length });
+    if (turn === undefined) return;
+    this.tx(() => {
+      for (const m of pending)
+        this.db.prepare("UPDATE mailbox SET delivered_turn=? WHERE id=?").run(turn, String(m.id));
+      this.record(runId, "mail_delivered", { turn, count: pending.length });
+    });
+  }
+  /** A turn the host sends on its own (mail, a resume after a usage limit). */
+  private followUp(
+    runId: string,
+    workspace: Workspace,
+    text: string,
+    extra: Record<string, unknown> = {},
+  ) {
+    const session = this.sessions.get(runId);
+    if (!session) return undefined;
+    const next = (this.turns.get(runId) ?? 0) + 1;
+    this.turns.set(runId, next);
+    this.beginCheckpoint(runId, next, workspace);
+    this.tx(() => {
+      this.db.prepare("UPDATE runs SET state='running' WHERE id=?").run(runId);
+      if (next <= 100)
+        this.db.prepare("INSERT INTO turn_context VALUES(?,?,?,NULL)").run(runId, next, text);
+      this.record(runId, "turn_started", {
+        turn: next,
+        prompt: text.slice(0, PROMPT_EXCERPT),
+        auto: true,
+        ...extra,
+      });
+    });
+    try {
+      session.send(text);
+    } catch {
+      session.cancel();
+    }
+    return next;
   }
   /** Start the agent for a run whose row and receipt are already durable. */
   private launch(runId: string, workspace: Workspace, agent: FleetAgent, text: string) {
@@ -1372,6 +1546,7 @@ export class FleetHostService {
               this.record(runId, "rate_limited", { turn: turn(), resumeAt, attempt: resumes + 1 });
           });
           blocked = 0;
+          if (!error && !pause) setImmediate(() => this.deliverMail(runId));
           if (pause) this.scheduleResume(runId, workspace, resumeAt, resumes);
           else if (error) this.sessions.get(runId)?.cancel();
         },
@@ -1646,8 +1821,14 @@ export class FleetHostService {
         this.stopRun(id, "policy");
   }
   /** A worktree and branch of its own for one task, covered by the source's grant. */
-  private createTaskWorktree(source: Workspace, request: string, runId: string, base: unknown) {
-    const branch = taskBranchName(request, runId);
+  private createTaskWorktree(
+    source: Workspace,
+    request: string,
+    runId: string,
+    base: unknown,
+    issue?: number,
+  ) {
+    const branch = taskBranchName(request, runId, issue);
     let created: ReturnType<typeof createCheckpointWorkspace>;
     try {
       created = createCheckpointWorkspace(source.root, {
@@ -2030,7 +2211,7 @@ export class FleetHostService {
   ) {
     const withdrawn = this.tx(() => {
       const changes = this.db
-        .prepare("UPDATE runs SET state='cancelled' WHERE id=? AND state='queued'")
+        .prepare("UPDATE runs SET state='cancelled' WHERE id=? AND state IN ('queued','draft')")
         .run(id).changes;
       if (changes) {
         this.record(id, "cancel_requested", { by });
@@ -2894,11 +3075,16 @@ export class FleetHostService {
         .find(Boolean)
         ?.slice(0, 72) || "Changes from a LISA task";
     const result = String(run.result ?? "").slice(-2000);
+    const linked = this.db
+      .prepare("SELECT data FROM events WHERE run=? AND type='worktree_created'")
+      .get(run.id)?.data;
+    const issue = linked ? (JSON.parse(String(linked)) as { issue?: number }).issue : undefined;
     return {
       title,
       body:
         `Made by ${run.agent} in a LISA Fleet task.\n\n## Request\n\n${request.slice(0, 1500)}` +
-        (result ? `\n\n## Agent's summary\n\n${result}` : ""),
+        (result ? `\n\n## Agent's summary\n\n${result}` : "") +
+        (issue ? `\n\nCloses #${issue}` : ""),
     };
   }
   private prPlan(peer: FleetPeer, id: string, body: Body) {
@@ -3059,6 +3245,13 @@ export class FleetHostService {
       this.db.prepare("DELETE FROM workspace_ports WHERE workspace=?").run(workspace.id);
       this.record(id, "worktree_archived", { reason: "pr_merged" });
     });
+  }
+  /** Open GitHub issues a task can start from, for a workspace this caller may use. */
+  issues(peer: FleetPeer, workspaceId: string) {
+    if (!this.granted(peer, workspaceId)) throw new FleetError(404, "workspace_not_found");
+    const workspace = this.workspaces().find((w) => w.id === workspaceId && !w.archived);
+    if (!workspace) throw new FleetError(404, "workspace_not_found");
+    return { issues: listIssues(workspace.root) };
   }
   /** Files of a run's workspace: a directory listing, one file, or a text search. */
   browse(peer: FleetPeer, id: string, kind: "files" | "file" | "search", query: URLSearchParams) {
