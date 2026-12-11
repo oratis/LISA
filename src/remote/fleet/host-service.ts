@@ -29,6 +29,7 @@ import {
 } from "./lifecycle.js";
 import { fileSummary, restoreFile, restoreState } from "./restore.js";
 import { verifyCompletionEvidence } from "../../orchestrator/evidence.js";
+import { fleetActivity, publishFleet, type FleetSessionView } from "./activity.js";
 import {
   composeReviewMessage,
   listFiles,
@@ -112,6 +113,8 @@ export interface FleetHostOptions {
   stopGraceMs?: number;
   /** LISA's own port, which workspace scripts may not reach. */
   serverPort?: number;
+  /** Publish this Mac's own runs to the agent roster (the backend's host only). */
+  publish?: boolean;
   /**
    * Tell the person that a task needs them or ended. Metadata only: the tool
    * and the workspace's name, never a prompt, a path or a result.
@@ -460,6 +463,7 @@ export class FleetHostService {
       }
     });
     this.recovered = Promise.all(live.map((o) => this.stopOrphan(o))).then(() => undefined);
+    if (options.publish) publishFleet(() => (this.closed ? [] : this.fleetSessions()));
     // Queued tasks never started, so starting them after a restart is what was asked.
     void this.recovered.then(() => this.scheduleDrain());
     this.retentionTimer = setInterval(() => {
@@ -544,6 +548,12 @@ export class FleetHostService {
       const notice = this.noticeFor(run, type, data);
       if (notice) setImmediate(() => this.options.notify?.(notice));
     }
+    if (this.options.publish)
+      setImmediate(() => {
+        if (this.closed) return;
+        const view = this.fleetSessions(run)[0];
+        if (view) fleetActivity.emit("update", view);
+      });
   }
   private noticeFor(
     run: string,
@@ -574,6 +584,33 @@ export class FleetHostService {
       local: row.device === LOCAL_DEVICE,
       at: Date.now(),
     };
+  }
+  /** This Mac's own runs as roster entries: active ones, and those that ended in the last hour. */
+  fleetSessions(only?: string): FleetSessionView[] {
+    const rows = (only
+      ? this.db.prepare("SELECT * FROM runs WHERE id=? AND device=?").all(only, LOCAL_DEVICE)
+      : this.db
+          .prepare(
+            `SELECT * FROM runs WHERE device=? AND (state IN ${ACTIVE} OR state='queued' OR created>?) ORDER BY created DESC LIMIT 30`,
+          )
+          .all(LOCAL_DEVICE, Date.now() - 3600_000)) as unknown as RunRow[];
+    return rows.map((r) => {
+      const v = this.view(r);
+      const w = this.workspaces().find((x) => x.id === r.workspace);
+      return {
+        id: r.id,
+        agent: r.agent,
+        workspace: w?.name ?? "",
+        root: w?.root ?? "",
+        state: v.state,
+        updatedAt: v.updatedAt,
+        turns: Number(
+          this.db.prepare("SELECT COUNT(*) AS n FROM turn_context WHERE run=?").get(r.id)?.n ?? 0,
+        ),
+        tokens: r.tokens ?? 0,
+        ...(v.approval ? { pendingTool: v.approval.tool } : {}),
+      };
+    });
   }
   /** This Mac's own runs, for the queue of what waits on its owner. */
   needsMeRuns() {

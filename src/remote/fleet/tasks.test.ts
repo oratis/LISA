@@ -647,3 +647,61 @@ test(
     }
   },
 );
+
+test("the backend's host publishes this Mac's runs to the roster as metadata", async () => {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "fleet-roster-")));
+  const { fleetActivity, listFleetSessions } = await import("./activity.js");
+  const { fleetSession } = await import("../../integrations/fleet/observer.js");
+  const seen: { state: string; pendingTool?: string }[] = [];
+  const onUpdate = (v: { state: string; pendingTool?: string }) => seen.push(v);
+  fleetActivity.on("update", onUpdate);
+  let events: ClaudeEvents | undefined;
+  const runner: ClaudeRunner = {
+    reason: () => null,
+    start(_c, e) {
+      events = e;
+      return { send() {}, decide() {}, cancel: () => e.exit("") };
+    },
+  };
+  const svc = new FleetHostService(path.join(dir, "home"), runner, { publish: true });
+  try {
+    const a = repo(dir, "alpha");
+    const ws = svc.register("Alpha", a.root);
+    const peer = {
+      hostId: svc.localHostId(),
+      deviceId: LOCAL_DEVICE,
+      workspaces: [ws.id],
+      control: true,
+    };
+    svc.mutate(peer, HOST_API + "/runs", {
+      operationId: crypto.randomUUID(),
+      hostId: peer.hostId,
+      workspaceId: ws.id,
+      text: "Private",
+    });
+    events!.approval({
+      id: crypto.randomUUID(),
+      tool: "Edit",
+      input: { file_path: "a.txt" },
+      expiresAt: Date.now() + 9000,
+    });
+    await tick(10);
+    const roster = listFleetSessions().map(fleetSession);
+    assert.equal(roster.length, 1);
+    assert.deepEqual(
+      [
+        roster[0]!.agent,
+        roster[0]!.state,
+        roster[0]!.activity?.pendingPermission,
+        roster[0]!.project,
+      ],
+      ["fleet", "waiting", "Edit", "claude-code · Alpha"],
+    );
+    assert.ok(seen.some((v) => v.state === "approval" && v.pendingTool === "Edit"));
+    assert.doesNotMatch(JSON.stringify(roster), /Private|a\.txt/);
+  } finally {
+    fleetActivity.off("update", onUpdate);
+    await svc.shutdown();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

@@ -158,6 +158,7 @@ describe("built-in observer roster (the number the READMEs claim)", () => {
     "claude-code",
     "codex",
     "cursor",
+    "fleet",
     "gemini-cli",
     "git",
     "github-pr",
@@ -168,9 +169,9 @@ describe("built-in observer roster (the number the READMEs claim)", () => {
     "takoapi",
   ];
 
-  test("twelve integrations ship, and they are exactly these", () => {
+  test("thirteen integrations ship, and they are exactly these", () => {
     const keys = Object.keys(DEFAULT_ORCHESTRATOR_CONFIG.integrations).sort();
-    assert.equal(keys.length, 12, "docs list twelve observers — update both if this changes");
+    assert.equal(keys.length, 13, "docs list thirteen observers — update both if this changes");
     assert.deepEqual(keys, EXPECTED);
   });
 
@@ -181,12 +182,12 @@ describe("built-in observer roster (the number the READMEs claim)", () => {
     assert.deepEqual(listAvailableIntegrations().sort(), EXPECTED);
   });
 
-  test("exactly three are enabled by default — the rest are opt-in", () => {
+  test("exactly four are enabled by default — the rest are opt-in", () => {
     const on = Object.entries(DEFAULT_ORCHESTRATOR_CONFIG.integrations)
       .filter(([, cfg]) => cfg.enabled)
       .map(([name]) => name)
       .sort();
-    assert.deepEqual(on, ["claude-code", "managed", "pty"]);
+    assert.deepEqual(on, ["claude-code", "fleet", "managed", "pty"]);
   });
 });
 

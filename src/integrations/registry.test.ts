@@ -69,7 +69,7 @@ describe("_resetIntegrationsForTest is undoable", () => {
     assert.ok(first.includes("claude-code"), "built-ins register on the first call");
     assert.ok(first.includes("cursor"), "cursor built-in registers");
     assert.ok(first.includes("gemini-cli"), "gemini-cli built-in registers");
-    assert.equal(first.length, 12);
+    assert.equal(first.length, 13);
 
     _resetIntegrationsForTest();
     assert.deepEqual(listAvailableIntegrations(), [], "reset empties the registry");

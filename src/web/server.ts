@@ -1531,7 +1531,8 @@ export async function startWebServer(opts: WebServerOptions): Promise<http.Serve
     // cross-agent recap can answer "what happened while I was away?" even for
     // sessions that have since ended. (Dedups consecutive same-state events.)
     recordEvent(session);
-    pushBridge.onAgentUpdate(session);
+    // Fleet reaches the phone through the reach-out gate already; no second push.
+    if (session.agent !== "fleet") pushBridge.onAgentUpdate(session);
     // New generalized event for the multi-agent UI. The row is serialized
     // exactly like the REST roster (no jsonlPath, `resumable` set, ISO
     // lastMtime) — Pocket replaces its row with this copy (#490).

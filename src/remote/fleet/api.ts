@@ -59,6 +59,7 @@ export class FleetApi {
       codexWorkspace: new LocalCodexWorkspace(home, port),
       observed: () => getCurrentHub()?.list() ?? [],
       serverPort: port,
+      publish: true,
     });
     // The controller private key must never resolve through a model-facing secret:// handle.
     const dir = path.join(home, "fleet");
