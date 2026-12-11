@@ -90,6 +90,7 @@
     no_run_script: ft("仓库没有声明 run 脚本。"),
     plan_requires_claude: ft("只有 Claude Code 支持先出计划。"),
     gh_not_signed_in: ft("执行机上的 gh 尚未登录 GitHub。"),
+    linux_bubblewrap_required: ft("这台 Linux 执行机需要安装 bubblewrap（bwrap）才能运行任务。"),
     no_github_remote: ft("这个仓库没有 GitHub 远端。"),
     issues_unavailable: ft("暂时读不到 issue。"),
     scripts_untrusted: ft("请先在本机设置中信任仓库脚本。"),
@@ -1241,10 +1242,17 @@
     const finished = ["completed", "cancelled", "failed"].includes(run.state);
     if (cap.control && finished && !status.pr?.state?.match(/MERGED|CLOSED/)) {
       const title = document.createElement("input"); title.maxLength = 200; title.setAttribute("aria-label", ft("标题"));
+      // Stacked pull requests: target another task's branch instead of the default one.
+      const baseBranch = document.createElement("input"); baseBranch.maxLength = 200; baseBranch.setAttribute("aria-label", ft("目标分支"));
+      baseBranch.placeholder = ft("目标分支（可选；填另一任务的分支即可堆叠）");
+      baseBranch.setAttribute("list", "pr-bases");
+      const bases = document.createElement("datalist"); bases.id = "pr-bases";
+      for (const w of cap.workspaces.filter((x) => x.branch && x.id !== run.workspaceId && !x.archived)) { const o = document.createElement("option"); o.value = w.branch; bases.append(o); }
       const draft = document.createElement("label"); const box = document.createElement("input"); box.type = "checkbox"; draft.append(box, " " + ft("作为草稿"));
       const preview = make("div", "");
       parts.push(btn(status.pr ? ft("推送新的改动") : ft("提交、推送并创建拉取请求"), async () => {
         const body = { hostId: host.id, workspaceId: run.workspaceId, draft: box.checked, ...(title.value.trim() ? { title: title.value.trim() } : {}),
+          ...(baseBranch.value.trim() ? { base: baseBranch.value.trim() } : {}),
           ...(cap.operationGeneration !== undefined ? { operationGeneration: cap.operationGeneration } : {}) };
         const packet = await remote(host.id, scope, "/runs/" + run.id + "/pr-preview", "POST", body);
         if (!valid()) return;
@@ -1256,7 +1264,7 @@
             await mutate("/runs/" + run.id + "/pr", { ...body, previewToken: packet.previewToken, expiresAt: packet.expiresAt }, run.workspaceId);
             await syncReview(version, true);
           }));
-      }), make("label", ft("标题（可选，默认取自任务）")), title, draft, preview);
+      }), make("label", ft("标题（可选，默认取自任务）")), title, baseBranch, bases, draft, preview);
     } else if (!finished && !status.pr) parts.push(make("p", ft("任务结束后可以提交并创建拉取请求。")));
     if (features("completion-evidence") && cap.control && finished) {
       const gen = cap.operationGeneration !== undefined ? { operationGeneration: cap.operationGeneration } : {};

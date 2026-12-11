@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
@@ -108,14 +108,62 @@ function projectFile(cwd: string, value: unknown): boolean {
   return true;
 }
 
+function linuxSandbox(): boolean {
+  try {
+    return spawnSync("bwrap", ["--version"], { stdio: "ignore" }).status === 0;
+  } catch {
+    return false;
+  }
+}
+/**
+ * The Linux equivalent of the Seatbelt profile: the system read-only, the
+ * home folder hidden, the workspace and a scratch folder writable, LISA's own
+ * data and Warden's state replaced by empty folders, the workspace's .git
+ * read-only. Network stays on so the agent can reach its model.
+ */
+export function bubblewrapArgs(opts: {
+  cwd: string;
+  scratch: string;
+  binary: string;
+  deny: string[];
+}) {
+  const args = [
+    "--ro-bind",
+    "/",
+    "/",
+    "--dev",
+    "/dev",
+    "--proc",
+    "/proc",
+    "--die-with-parent",
+    "--new-session",
+  ];
+  const home = os.homedir();
+  if (home && home !== "/") args.push("--tmpfs", home);
+  for (const dir of opts.deny) if (fs.existsSync(dir)) args.push("--tmpfs", dir);
+  // The binary may live under the hidden home folder; bring back just its directory, read-only.
+  const binDir = path.dirname(opts.binary);
+  args.push("--ro-bind", binDir, binDir);
+  args.push("--bind", opts.scratch, opts.scratch, "--bind", opts.cwd, opts.cwd);
+  const git = path.join(opts.cwd, ".git");
+  if (fs.existsSync(git)) args.push("--ro-bind", git, git);
+  args.push("--chdir", opts.cwd);
+  return args;
+}
+
 export class LocalClaude implements ClaudeRunner {
   constructor(
     private readonly home: string,
     private readonly port: number,
   ) {}
   reason(): string | null {
-    if (process.platform !== "darwin" || !fs.existsSync("/usr/bin/sandbox-exec"))
-      return "mac_sandbox_required";
+    // macOS confines the agent with Seatbelt, Linux with bubblewrap. Without
+    // either, the agent does not run at all: never unconfined.
+    if (
+      !(process.platform === "darwin" && fs.existsSync("/usr/bin/sandbox-exec")) &&
+      !(process.platform === "linux" && linuxSandbox())
+    )
+      return process.platform === "linux" ? "linux_bubblewrap_required" : "mac_sandbox_required";
     const binary = detectClaudeBinary();
     if (!binary) return "claude_not_installed";
     // An interpreter opens its script again under Seatbelt. This adapter
@@ -126,6 +174,8 @@ export class LocalClaude implements ClaudeRunner {
         const magic = Buffer.alloc(4);
         fs.readSync(fd, magic, 0, magic.length, 0);
         const nativeHeaders = [
+          // ELF, the standalone Linux executable.
+          "7f454c46",
           "feedfacf",
           "cffaedfe",
           "cafebabe",
@@ -226,7 +276,19 @@ export class LocalClaude implements ClaudeRunner {
       "--settings",
       JSON.stringify({ disableAllHooks: true, permissions: { ask: TOOLS, allow: PASSIVE } }),
     ];
-    const proc = spawn("/usr/bin/sandbox-exec", ["-p", policy, binary, ...args], {
+    const [command, argv] =
+      process.platform === "linux"
+        ? [
+            "bwrap",
+            bubblewrapArgs({
+              cwd,
+              scratch,
+              binary,
+              deny: [this.home, ...sandboxProtections().paths],
+            }).concat(binary, args),
+          ]
+        : ["/usr/bin/sandbox-exec", ["-p", policy, binary, ...args]];
+    const proc = spawn(command, argv as string[], {
       env,
       cwd,
       stdio: ["pipe", "pipe", "pipe"],
