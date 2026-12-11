@@ -285,6 +285,15 @@ export function issuePrompt(issue: IssueSummary) {
   return `Resolve GitHub issue #${issue.number}: ${issue.title}\n${issue.url}\n\n${issue.body}`.trim();
 }
 
+/** Ask GitHub to merge the pull request once its required checks pass, or stop asking. */
+export function setAutoMerge(root: string, url: string, enabled: boolean) {
+  gh(
+    root,
+    ["pr", "merge", url, ...(enabled ? ["--auto", "--squash"] : ["--disable-auto"])],
+    60_000,
+  );
+}
+
 /** One directory of the workspace: names and kinds, hidden entries left out. */
 export function listFiles(root: string, dir: unknown) {
   const rel = relative(root, dir ?? "");

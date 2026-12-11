@@ -315,3 +315,6 @@ main { max-width: 1116px; padding: 12px 28px 36px; }
 #palette ul { list-style: none; margin: 0; padding: 6px; max-height: 50vh; overflow: auto; }
 #palette li { padding: 8px 10px; border-radius: 8px; cursor: pointer; }
 #palette li[aria-selected="true"], #palette li:hover { background: var(--accent-soft); }
+.variant { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.variant.current strong { color: var(--accent); }
+#variants-row { display: flex; gap: 8px; align-items: center; margin: 8px 0 0; }

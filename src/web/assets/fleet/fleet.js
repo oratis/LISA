@@ -510,6 +510,16 @@
         const route = "/runs/" + run.id + "/changes/" + t.turn;
         const files = await remote(id, account, route);
         if (!current()) return;
+        if (files.files.length && cap.control && cap.features.includes("file-restore") && !cap.workspaces.find((w) => w.id === run.workspaceId)?.archived && ["completed", "cancelled", "failed"].includes(run.state))
+          $("restore").replaceChildren(btn(ft("撤销这一轮的全部改动"), async () => {
+            if (!confirm(ft("把这一轮改动的 ") + files.files.length + ft(" 个文件都恢复到本轮开始时的内容？"))) return;
+            for (const f of files.files) {
+              const body = { hostId: id, workspaceId: run.workspaceId, turn: t.turn, file: f.id, ...(cap.operationGeneration !== undefined ? { operationGeneration: cap.operationGeneration } : {}) };
+              const packet = await remote(id, account, "/runs/" + run.id + "/restore-preview", "POST", body);
+              await mutate("/runs/" + run.id + "/restore", { turn: t.turn, file: f.id, previewToken: packet.previewToken, expiresAt: packet.expiresAt }, run.workspaceId);
+            }
+            notice(ft("这一轮的改动已撤销。"));
+          })), $("restore").hidden = false;
         $("change-note").textContent = ft("第 ") + t.turn + ft(" 轮 · ") +
           (files.concurrent ? ft("工作区同时变化（HEAD 或索引改变）。") : ft("工作区差异，无法单独归因于智能体。")) +
           (files.files.length ? "" : ft("本轮没有记录到文件差异。"));
@@ -687,6 +697,7 @@
     const worktrees = cap.features?.includes("task-worktrees") && !cap.workspaces.find((w) => w.id === wid)?.checkpoints;
     $("isolation-row").hidden = !worktrees;
     $("memory-row").hidden = !!actions.append || !host?.local || !wid;
+    $("variants-row").hidden = !!actions.append || !worktrees || !cap.features?.includes("best-of-n") || $("isolation").checked === false;
     $("issue-row").hidden = !!actions.append || !cap.features?.includes("issue-intake") || !wid || !worktrees;
     $("workbench-row").hidden = !!actions.append || !provider?.tools?.includes("workbench");
     $("plan-row").hidden = !!actions.append || !provider?.plan;
@@ -921,7 +932,7 @@
   function features(name) { return !!cap?.features?.includes(name); }
   function clearReview() {
     reviewVersion++; reviewKey = ""; reviewDraft = [];
-    for (const id of ["review", "pr", "files", "preview", "terminal"]) { $(id).replaceChildren(); $(id).hidden = true; delete $(id).dataset.workspace; delete $(id).dataset.run; }
+    for (const id of ["compare", "review", "pr", "files", "preview", "terminal"]) { $(id).replaceChildren(); $(id).hidden = true; delete $(id).dataset.workspace; delete $(id).dataset.run; }
     closeTerminalView();
   }
   /** A diff whose lines can take a comment, anchored to the new file's line numbers. */
@@ -1013,6 +1024,7 @@
       await renderReview(d.comments);
     }
     if (!valid()) return;
+    renderCompare(run);
     await renderPullRequest(run, valid);
     if (valid()) renderFiles(run);
     if (valid()) await renderPreview(run);
@@ -1107,6 +1119,30 @@
     try { status = await api("/api/fleet/dev-server?runId=" + run.id); } catch { /* shown as stopped */ }
     if (currentRun()?.id === run.id) draw({ port: tree.port, ...status });
   }
+  /** The variants of one request side by side: state, tests, cost; keep one, discard the rest. */
+  function renderCompare(run) {
+    const section = $("compare");
+    const siblings = run.group ? runs.filter((r) => r.group === run.group) : [];
+    if (siblings.length < 2) { section.hidden = true; section.replaceChildren(); return; }
+    const finished = (r) => ["completed", "cancelled", "failed", "unknown"].includes(r.state);
+    section.replaceChildren(make("h3", ft("同一请求的 ") + siblings.length + ft(" 份结果")), ...siblings.map((r, i) => {
+      const tree = cap.workspaces.find((w) => w.id === r.workspaceId);
+      const row = make("div", ""); row.className = "variant" + (r.id === run.id ? " current" : "");
+      row.append(make("strong", ft("方案 ") + (i + 1) + " · " + (phase[r.state] || r.state)),
+        make("small", " · " + (r.checks === "passed" ? ft("测试通过") : r.checks === "failed" ? ft("测试未通过") : ft("未运行测试")) +
+          (r.usage?.costUsd ? " · $" + r.usage.costUsd.toFixed(2) : "") + (tree?.archived ? ft(" · 已丢弃") : "")));
+      if (r.id !== run.id) row.append(btn(ft("查看"), () => { runId = r.id; render(); guard(async () => { await syncTimeline(); await syncChanges(); await syncReview(version, true); }); }));
+      if (cap.control && !tree?.archived && finished(r) && r.id !== run.id)
+        row.append(btn(ft("丢弃这一份"), async () => {
+          if (!confirm(ft("删除这份方案的 worktree 和分支？它的任务经过会保留。"))) return;
+          await remote(host.id, scope, "/runs/" + r.id + "/discard", "POST", { hostId: host.id, workspaceId: r.workspaceId, confirmed: true,
+            ...(cap.operationGeneration !== undefined ? { operationGeneration: cap.operationGeneration } : {}) });
+          await refreshRuns();
+        }));
+      return row;
+    }), make("p", ft("选定一份后，在它的拉取请求面板中提交；其余可以丢弃。")));
+    section.hidden = false;
+  }
   async function renderPullRequest(run, valid) {
     const section = $("pr");
     const tree = cap.workspaces.find((w) => w.id === run.workspaceId);
@@ -1124,6 +1160,26 @@
         pr.review ? ft("评审：") + pr.review : ""].filter(Boolean).join(" · ")),
         ...(pr.checks.failed.length ? [make("p", ft("失败的检查：") + pr.checks.failed.join(", "))] : []));
       parts.push(btn(ft("刷新状态"), () => syncReview(version, true)));
+      if (cap.control && cap.features?.includes("pr-automation") && !pr.unavailable && pr.state === "OPEN") {
+        const fix = document.createElement("select");
+        for (const [value, label] of [["off", ft("CI 失败时：不处理")], ["draft", ft("CI 失败时：写一个修复草稿")], ["run", ft("CI 失败时：直接开始修复任务")]]) {
+          const o = make("option", label); o.value = value; fix.append(o);
+        }
+        fix.value = status.settings?.autoFix || "off";
+        const merge = document.createElement("input"); merge.type = "checkbox"; merge.checked = !!status.settings?.autoMerge;
+        const save = (patch) => guard(async () => {
+          await remote(host.id, scope, "/runs/" + run.id + "/pr-settings", "POST", { hostId: host.id, workspaceId: run.workspaceId, ...patch,
+            ...(cap.operationGeneration !== undefined ? { operationGeneration: cap.operationGeneration } : {}) });
+          notice(ft("已保存。"));
+        });
+        fix.onchange = () => save({ autoFix: fix.value });
+        merge.onchange = () => {
+          if (merge.checked && !confirm(ft("让 GitHub 在必需检查通过后自动合并这个拉取请求？"))) { merge.checked = false; return; }
+          save({ autoMerge: merge.checked });
+        };
+        const label = make("label", ""); label.className = "check"; label.append(merge, " " + ft("检查通过后自动合并"));
+        parts.push(fix, label);
+      }
     }
     const finished = ["completed", "cancelled", "failed"].includes(run.state);
     if (cap.control && finished && !status.pr?.state?.match(/MERGED|CLOSED/)) {
@@ -1233,6 +1289,25 @@
   $("task-form").onsubmit = (e) => {
     e.preventDefault();
     if (!$("follow").hidden) { $("follow").click(); return; }
+    const variants = $("variants-row").hidden ? 1 : Number($("variants").value) || 1;
+    if (!$("start").disabled && variants > 1) {
+      const group = crypto.randomUUID(), text = $("prompt").value;
+      guard(async () => {
+        for (let i = 0; i < variants; i++)
+          await mutate("/runs", {
+            text,
+            ...(cap.agents ? { agent: $("agent").value } : {}),
+            isolation: "worktree",
+            ...($("base").value.trim() ? { base: $("base").value.trim() } : {}),
+            queue: true,
+            group,
+            ...(!$("workbench-row").hidden && $("workbench").checked ? { tools: "workbench" } : {}),
+            ...(!$("plan-row").hidden && $("plan").checked ? { plan: true } : {}),
+          });
+        $("variants").value = "1";
+      });
+      return;
+    }
     if (!$("start").disabled) guard(() => mutate("/runs", {
       text: $("prompt").value,
       ...(cap.agents ? { agent: $("agent").value } : {}),

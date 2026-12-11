@@ -374,3 +374,118 @@ test("a task can start from a GitHub issue: its branch is named after it and the
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("a failed check on a pull request becomes a fix draft, once per commit and at most three times", async () => {
+  const f = setup();
+  const savedPath = process.env.PATH,
+    savedGlobal = process.env.GIT_CONFIG_GLOBAL;
+  // This gh has a pull request whose "test" check failed.
+  fs.writeFileSync(
+    path.join(f.bin, "gh"),
+    [
+      "#!/bin/sh",
+      'case "$1 $2 $3" in',
+      '  "pr view https"*) echo \'{"url":"https://github.com/example/project/pull/7","number":7,"state":"OPEN","isDraft":false,"reviewDecision":null,"mergeStateStatus":"BLOCKED","statusCheckRollup":[{"name":"test","conclusion":"FAILURE"}]}\'; exit 0;;',
+      "esac",
+      'if [ "$1 $2" = "pr view" ]; then exit 1; fi',
+      'if [ "$1 $2" = "pr create" ]; then echo https://github.com/example/project/pull/7; exit 0; fi',
+      'if [ "$1 $2" = "pr merge" ]; then echo "$@" >> "' +
+        path.join(f.dir, "merge.log") +
+        '"; exit 0; fi',
+      "exit 2",
+    ].join("\n"),
+    { mode: 0o755 },
+  );
+  process.env.PATH = f.bin + ":" + savedPath;
+  process.env.GIT_CONFIG_GLOBAL = f.env.GIT_CONFIG_GLOBAL;
+  try {
+    fs.writeFileSync(path.join(f.tree.root, "file.txt"), "changed\n");
+    f.events[0]!.result("Done", false);
+    const base = { hostId: f.peer.hostId, workspaceId: f.tree.id };
+    f.svc.mutate(f.peer, HOST_API + "/runs/" + f.id + "/cancel", { ...base, operationId: f.op() });
+    const preview = f.svc.previewPullRequest(f.peer, f.id, base);
+    f.svc.pullRequest(f.peer, f.id, {
+      ...base,
+      operationId: f.op(),
+      previewToken: preview.previewToken,
+      expiresAt: preview.expiresAt,
+    });
+    assert.deepEqual(f.svc.prSettingsOf(f.id), { autoFix: "off", autoMerge: false, fixes: 0 });
+    f.svc.prSettings(f.peer, f.id, { ...base, autoFix: "draft", autoMerge: true });
+    assert.match(
+      fs.readFileSync(path.join(f.dir, "merge.log"), "utf8"),
+      /pr merge https:\/\/github.com\/example\/project\/pull\/7 --auto --squash/,
+    );
+    const before = (f.svc.read(f.peer, HOST_API + "/runs") as { runs: unknown[] }).runs.length;
+    f.svc.patrolPullRequests(Date.now() + 200_000);
+    const runs = (
+      f.svc.read(f.peer, HOST_API + "/runs") as {
+        runs: { id: string; state: string; workspaceId: string }[];
+      }
+    ).runs;
+    assert.equal(runs.length, before + 1, "one fix task");
+    const fix = runs[0]!;
+    assert.equal(fix.state, "draft");
+    assert.equal(fix.workspaceId, f.tree.id, "the fix works in the same worktree");
+    const text = f.svc.read(f.peer, HOST_API + "/runs/" + fix.id + "/events") as {
+      events: { prompt?: string; type: string }[];
+    };
+    assert.equal(
+      text.events.some((e) => e.type === "run_drafted"),
+      true,
+    );
+    // The same commit is not fixed twice.
+    f.svc.mutate(f.peer, HOST_API + "/runs/" + fix.id + "/cancel", {
+      ...base,
+      operationId: f.op(),
+    });
+    f.svc.patrolPullRequests(Date.now() + 400_000);
+    assert.equal(
+      (f.svc.read(f.peer, HOST_API + "/runs") as { runs: unknown[] }).runs.length,
+      before + 1,
+    );
+    assert.equal(f.svc.prSettingsOf(f.id).fixes, 1);
+  } finally {
+    process.env.PATH = savedPath;
+    if (savedGlobal === undefined) delete process.env.GIT_CONFIG_GLOBAL;
+    else process.env.GIT_CONFIG_GLOBAL = savedGlobal;
+    await f.svc.shutdown();
+    fs.rmSync(f.dir, { recursive: true, force: true });
+  }
+});
+
+test("discarding a losing variant removes its worktree and branch, and needs confirmation", async () => {
+  const f = setup();
+  try {
+    f.events[0]!.exit("");
+    const base = { hostId: f.peer.hostId, workspaceId: f.tree.id };
+    assert.throws(() => f.svc.discard(f.peer, f.id, base), /discard_needs_confirmation/);
+    f.svc.discard(f.peer, f.id, { ...base, confirmed: true });
+    assert.ok(!fs.existsSync(f.tree.root));
+    assert.equal(f.git(f.root, "branch", "--list", f.tree.taskBranch!), "");
+  } finally {
+    await f.svc.shutdown();
+    fs.rmSync(f.dir, { recursive: true, force: true });
+  }
+});
+
+test("comments from earlier reviews in a repository become lessons for its next task", async () => {
+  const f = setup();
+  try {
+    f.events[0]!.result("Done", false);
+    f.svc.review(f.peer, f.id, {
+      operationId: f.op(),
+      hostId: f.peer.hostId,
+      workspaceId: f.tree.id,
+      comments: [{ path: "file.txt", line: 1, body: "Use the logger, not console.log" }],
+      commentIds: [crypto.randomUUID()],
+    });
+    const source = f.svc.workspaces().find((w) => w.id === f.tree.taskSource)!;
+    assert.deepEqual(f.svc.reviewLessons(source.id), [
+      "Earlier review on file.txt: Use the logger, not console.log",
+    ]);
+  } finally {
+    await f.svc.shutdown();
+    fs.rmSync(f.dir, { recursive: true, force: true });
+  }
+});

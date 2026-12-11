@@ -51,6 +51,7 @@
                 <div id="change-turns"></div><p id="change-note" role="status"></p><div id="change-files"></div><pre id="change-patch" hidden></pre>
                 <section id="restore" hidden></section><section id="merge" hidden></section>
               </details>
+              <section id="compare" class="panel" hidden></section>
               <section id="review" class="panel" hidden></section>
               <section id="pr" class="panel" hidden></section>
               <section id="files" class="panel" hidden></section>
@@ -70,6 +71,7 @@
                   <label for="base" data-i18n="基线（可选，默认当前提交）">Base (optional, defaults to the current commit)</label>
                   <input id="base" maxlength="200" autocomplete="off" spellcheck="false" placeholder="origin/main" />
                 </div>
+                <label id="variants-row" hidden><span data-i18n="同时尝试几份">Variants to try</span> <select id="variants"><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option></select></label>
                 <div id="memory-row" hidden><button id="memory-add" type="button" class="quiet" data-i18n="附上 LISA 对这个项目的记忆">Add what LISA remembers about this project</button></div>
                 <div id="issue-row" hidden><button id="issue-pick" type="button" class="quiet" data-i18n="从 GitHub issue 开始">Start from a GitHub issue</button><div id="issue-list"></div></div>
                 <p id="start-hint" class="helper"></p>

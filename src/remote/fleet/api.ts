@@ -101,6 +101,8 @@ export function routeFleet(
     if (method === "POST" && action === "launch") return host.launchDraft(effective, id, body);
     if (method === "POST" && action === "send") return host.send(effective, id, body);
     if (method === "GET" && action === "mail") return host.mail(effective, id);
+    if (method === "POST" && action === "discard") return host.discard(effective, id, body);
+    if (method === "POST" && action === "pr-settings") return host.prSettings(effective, id, body);
   }
   if (method === "POST" && route.endsWith("/continue-preview"))
     return host.previewContinuation(effective, uuid(route.split("/").at(-2)), body);
@@ -206,7 +208,10 @@ export class FleetApi {
       const id = uuid(new URLSearchParams(route.slice(route.indexOf("?") + 1)).get("workspaceId"));
       const w = this.host.workspaces().find((x) => x.id === id);
       if (!w) throw new FleetError(404, "workspace_not_found");
-      const notes = await projectContext(projectNames(w.root, w.name));
+      const notes = [
+        ...(await projectContext(projectNames(w.root, w.name))),
+        ...this.host.reviewLessons(w.id),
+      ];
       return { notes, text: contextBlock(notes) };
     }
     if (method === "GET" && route.startsWith("/api/fleet/dev-server?"))

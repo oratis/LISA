@@ -31,6 +31,7 @@ import { fileSummary, restoreFile, restoreState } from "./restore.js";
 import { verifyCompletionEvidence } from "../../orchestrator/evidence.js";
 import { fleetActivity, publishFleet, type FleetSessionView } from "./activity.js";
 import {
+  setAutoMerge,
   listIssues,
   composeReviewMessage,
   listFiles,
@@ -96,6 +97,7 @@ interface RunRow {
   tools: "files" | "workbench";
   cost_usd: number;
   tokens: number;
+  grp: string | null;
 }
 interface Orphan {
   id: string;
@@ -169,7 +171,10 @@ type EventType =
   | "subagent_started"
   | "rate_limited"
   | "run_drafted"
-  | "mail_delivered";
+  | "mail_delivered"
+  | "worktree_discarded"
+  | "pr_settings"
+  | "ci_fix_started";
 const ACTIVE = "('preparing','running','waiting','approval','cancelling')";
 const MAX_AUTO_RESUMES = 3;
 /**
@@ -254,6 +259,9 @@ function viewerEvent(e: Record<string, unknown>) {
     rate_limited: ["turn", "resumeAt"],
     run_drafted: ["by"],
     mail_delivered: ["turn", "count"],
+    worktree_discarded: [],
+    pr_settings: ["autoFix", "autoMerge"],
+    ci_fix_started: ["fixRunId"],
   };
   return Object.fromEntries(
     ["seq", "at", "type", ...(fields[String(e.type)] ?? [])]
@@ -387,6 +395,7 @@ export class FleetHostService {
       CREATE TABLE IF NOT EXISTS review_comments(id TEXT PRIMARY KEY,run TEXT NOT NULL,path TEXT NOT NULL,line INTEGER NOT NULL,body TEXT NOT NULL,state TEXT NOT NULL,turn INTEGER,created INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS pull_requests(run TEXT PRIMARY KEY,url TEXT NOT NULL,branch TEXT NOT NULL,commit_id TEXT,at INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS mailbox(id TEXT PRIMARY KEY,from_run TEXT,to_run TEXT NOT NULL,text TEXT NOT NULL,at INTEGER NOT NULL,thread TEXT NOT NULL,hops INTEGER NOT NULL,delivered_turn INTEGER);
+      CREATE TABLE IF NOT EXISTS pr_settings(run TEXT PRIMARY KEY,auto_fix TEXT NOT NULL DEFAULT 'off',fixes INTEGER NOT NULL DEFAULT 0,fixed_commit TEXT,auto_merge INTEGER NOT NULL DEFAULT 0,checked INTEGER NOT NULL DEFAULT 0);
       CREATE TABLE IF NOT EXISTS run_evidence(run TEXT PRIMARY KEY,test_passed INTEGER,test_at INTEGER,verified_at INTEGER);`);
     const workspaceColumns = new Set(
       this.db
@@ -425,6 +434,8 @@ export class FleetHostService {
     if (!columns.has("tools"))
       this.db.exec("ALTER TABLE runs ADD COLUMN tools TEXT NOT NULL DEFAULT 'files'");
     // What the agent's turns cost, as its CLI reported them.
+    // Runs started together on one request (best of N) share a group.
+    if (!columns.has("grp")) this.db.exec("ALTER TABLE runs ADD COLUMN grp TEXT");
     if (!columns.has("plan_first"))
       this.db.exec("ALTER TABLE runs ADD COLUMN plan_first INTEGER NOT NULL DEFAULT 0");
     if (!columns.has("cost_usd"))
@@ -492,6 +503,7 @@ export class FleetHostService {
         try {
           this.applyRetention();
           this.drainQueue();
+          this.patrolPullRequests();
         } catch {
           /* Retry maintenance; never interrupt an agent. */
         }
@@ -882,6 +894,13 @@ export class FleetHostService {
       ...(r.tokens
         ? { usage: { costUsd: Math.round(r.cost_usd * 10000) / 10000, tokens: r.tokens } }
         : {}),
+      ...(r.grp ? { group: r.grp } : {}),
+      ...(() => {
+        const ev = this.db.prepare("SELECT test_passed FROM run_evidence WHERE run=?").get(r.id);
+        return ev && ev.test_passed !== null
+          ? { checks: ev.test_passed === 1 ? "passed" : "failed" }
+          : {};
+      })(),
       updatedAt: Number(tip?.at ?? r.created),
       lastSeq: Number(tip?.seq ?? 0),
     };
@@ -941,6 +960,8 @@ export class FleetHostService {
           "drafts",
           "mailbox",
           "issue-intake",
+          "best-of-n",
+          "pr-automation",
         ],
         concurrency: this.concurrency(),
         agents: this.agents(peer),
@@ -1052,6 +1073,9 @@ export class FleetHostService {
     if (body.plan !== undefined) fields.push("plan", body.plan);
     if (body.draft !== undefined) fields.push("draft", body.draft);
     if (body.issue !== undefined) fields.push("issue", body.issue);
+    if (body.group !== undefined) fields.push("group", body.group);
+    const group =
+      start && !handoff && !continuation && body.group !== undefined ? uuid(body.group) : null;
     const issue = start && !handoff && !continuation ? validIssue(body.issue) : undefined;
     if (body.draft !== undefined && typeof body.draft !== "boolean")
       throw new FleetError(400, "invalid_draft");
@@ -1134,7 +1158,7 @@ export class FleetHostService {
         if (!queued && !draft && scripts?.trusted) setup = scripts.scripts.setup;
         this.db
           .prepare(
-            "INSERT INTO runs(id,host,device,workspace,epoch,state,result,pending,created,backend,agent,tools,plan_first) VALUES(?,?,?,?,?,?,'',NULL,?,?,?,?,?)",
+            "INSERT INTO runs(id,host,device,workspace,epoch,state,result,pending,created,backend,agent,tools,plan_first,grp) VALUES(?,?,?,?,?,?,'',NULL,?,?,?,?,?,?)",
           )
           .run(
             runId,
@@ -1149,6 +1173,7 @@ export class FleetHostService {
             // A continuation keeps the tier its task was given.
             continuation ? this.getRun(peer, uuid(route.split("/").at(-2))).tools : tools,
             start && !handoff && !continuation && body.plan === true ? 1 : 0,
+            group,
           );
         if (made)
           this.record(runId, "worktree_created", {
@@ -3203,16 +3228,17 @@ export class FleetHostService {
       .get(id);
     if (!row) return { pr: null };
     const cached = this.prStatusCache.get(id);
-    if (cached && Date.now() - cached.at < 30_000) return { pr: cached.value };
+    if (cached && Date.now() - cached.at < 30_000)
+      return { pr: cached.value, settings: this.prSettingsOf(id) };
     const workspace = this.workspaces().find((w) => w.id === run.workspace);
     try {
       const value = pullRequestStatus(workspace?.root ?? process.cwd(), String(row.url));
       this.prStatusCache.set(id, { at: Date.now(), value });
       if (value.state === "MERGED" && workspace?.taskBranch && !workspace.archived)
         this.archiveMerged(id, workspace);
-      return { pr: value };
+      return { pr: value, settings: this.prSettingsOf(id) };
     } catch {
-      return { pr: { url: String(row.url), unavailable: true } };
+      return { pr: { url: String(row.url), unavailable: true }, settings: this.prSettingsOf(id) };
     }
   }
   /** Once its pull request merged, a task's clean worktree is removed. Its branch and history stay. */
@@ -3245,6 +3271,163 @@ export class FleetHostService {
       this.db.prepare("DELETE FROM workspace_ports WHERE workspace=?").run(workspace.id);
       this.record(id, "worktree_archived", { reason: "pr_merged" });
     });
+  }
+  /**
+   * Throw away a finished task's worktree and branch: the losing variants of a
+   * best-of-N run, or work the person does not want. Its history stays.
+   */
+  discard(peer: FleetPeer, id: string, body: Body) {
+    const run = this.getRun(peer, id);
+    if (!peer.control || body.hostId !== peer.hostId || body.workspaceId !== run.workspace)
+      throw new FleetError(403, "control_denied");
+    if (body.confirmed !== true) throw new FleetError(409, "discard_needs_confirmation");
+    if (
+      this.workspacesBusy(run.workspace) ||
+      !["completed", "cancelled", "failed", "unknown"].includes(run.state)
+    )
+      throw new FleetError(409, "run_not_finished");
+    const workspace = this.workspaces().find((w) => w.id === run.workspace);
+    if (!workspace?.taskBranch || workspace.archived)
+      throw new FleetError(409, "pr_requires_task_worktree");
+    const source = this.workspaces().find((w) => w.id === workspace.taskSource);
+    if (!source) throw new FleetError(409, "merge_origin_unavailable");
+    removeTaskWorktree(source.root, workspace.root, workspace.taskBranch);
+    this.tx(() => {
+      this.db
+        .prepare("UPDATE checkpoint_workspaces SET removed=1 WHERE workspace=?")
+        .run(workspace.id);
+      this.db.prepare("DELETE FROM workspace_ports WHERE workspace=?").run(workspace.id);
+      this.record(id, "worktree_discarded", { branch: workspace.taskBranch });
+    });
+    return { run: this.view(this.getRun(peer, id), peer) };
+  }
+  /**
+   * A pull request's automation, both off by default: auto-fix turns a failed
+   * check into a fix task (a draft, or a run when the person chose that), and
+   * auto-merge asks GitHub to merge once required checks pass.
+   */
+  prSettings(peer: FleetPeer, id: string, body: Body) {
+    const run = this.getRun(peer, id);
+    if (!peer.control || body.hostId !== peer.hostId || body.workspaceId !== run.workspace)
+      throw new FleetError(403, "control_denied");
+    const pr = this.db.prepare("SELECT url FROM pull_requests WHERE run=?").get(id);
+    if (!pr) throw new FleetError(404, "pr_not_found");
+    if (body.autoFix !== undefined && !["off", "draft", "run"].includes(String(body.autoFix)))
+      throw new FleetError(400, "invalid_setting");
+    if (body.autoMerge !== undefined && typeof body.autoMerge !== "boolean")
+      throw new FleetError(400, "invalid_setting");
+    if (body.autoMerge !== undefined) {
+      const workspace = this.workspaces().find((w) => w.id === run.workspace);
+      try {
+        setAutoMerge(workspace?.root ?? process.cwd(), String(pr.url), body.autoMerge === true);
+      } catch {
+        throw new FleetError(502, "auto_merge_unavailable");
+      }
+    }
+    this.tx(() => {
+      this.db.prepare("INSERT OR IGNORE INTO pr_settings(run) VALUES(?)").run(id);
+      if (body.autoFix !== undefined)
+        this.db
+          .prepare("UPDATE pr_settings SET auto_fix=? WHERE run=?")
+          .run(String(body.autoFix), id);
+      if (body.autoMerge !== undefined)
+        this.db
+          .prepare("UPDATE pr_settings SET auto_merge=? WHERE run=?")
+          .run(body.autoMerge ? 1 : 0, id);
+      const row = this.db
+        .prepare("SELECT auto_fix,auto_merge FROM pr_settings WHERE run=?")
+        .get(id);
+      this.record(id, "pr_settings", { autoFix: row?.auto_fix, autoMerge: row?.auto_merge === 1 });
+    });
+    return this.prSettingsOf(id);
+  }
+  prSettingsOf(id: string) {
+    const row = this.db
+      .prepare("SELECT auto_fix,auto_merge,fixes FROM pr_settings WHERE run=?")
+      .get(id);
+    return {
+      autoFix: String(row?.auto_fix ?? "off"),
+      autoMerge: row?.auto_merge === 1,
+      fixes: Number(row?.fixes ?? 0),
+    };
+  }
+  /**
+   * Patrol pull requests with auto-fix on, at most every two minutes each: a
+   * failed check on a new commit becomes a fix task in the same worktree, up
+   * to three times; after that the person decides.
+   */
+  patrolPullRequests(now = Date.now()) {
+    const rows = this.db
+      .prepare(
+        "SELECT s.run,s.auto_fix,s.fixes,s.fixed_commit,s.checked,p.url FROM pr_settings s JOIN pull_requests p ON p.run=s.run WHERE s.auto_fix!='off'",
+      )
+      .all();
+    for (const row of rows) {
+      const id = String(row.run);
+      if (now - Number(row.checked) < 120_000) continue;
+      this.db.prepare("UPDATE pr_settings SET checked=? WHERE run=?").run(now, id);
+      const run = this.db.prepare("SELECT * FROM runs WHERE id=?").get(id) as unknown as
+        RunRow | undefined;
+      const workspace = run && this.workspaces().find((w) => w.id === run.workspace);
+      if (!run || !workspace?.taskBranch || workspace.archived || this.workspacesBusy(workspace.id))
+        continue;
+      let status: PullRequestStatus;
+      try {
+        status = pullRequestStatus(workspace.root, String(row.url));
+      } catch {
+        continue;
+      }
+      this.prStatusCache.set(id, { at: now, value: status });
+      if (status.state !== "OPEN" || !status.checks.failing) continue;
+      let head: string;
+      try {
+        head = fleetGit(workspace.root, ["rev-parse", "HEAD"]).toString().trim();
+      } catch {
+        continue;
+      }
+      if (head === row.fixed_commit || Number(row.fixes) >= 3) continue;
+      const peer: FleetPeer = {
+        hostId: run.host,
+        deviceId: run.device,
+        workspaces: [workspace.id],
+        control: true,
+      };
+      const fix = crypto.randomUUID();
+      try {
+        this.mutate(peer, HOST_API + "/runs", {
+          operationId: fix,
+          hostId: run.host,
+          workspaceId: workspace.id,
+          agent: run.agent === "codex" ? "codex-workspace" : run.agent,
+          text:
+            `Continuous integration failed on ${String(row.url)}: ${status.checks.failed.join(", ") || "a check"}. ` +
+            "Reproduce the failure locally, fix the cause with the smallest change, and say what you changed. " +
+            "The person reviews and pushes the fix.",
+          tools: run.agent === "claude-code" ? "workbench" : undefined,
+          queue: true,
+          ...(row.auto_fix === "draft" ? { draft: true, source: "pr-patrol" } : {}),
+        });
+      } catch {
+        continue;
+      }
+      this.tx(() => {
+        this.db
+          .prepare("UPDATE pr_settings SET fixes=fixes+1,fixed_commit=? WHERE run=?")
+          .run(head, id);
+        this.record(id, "ci_fix_started", { fixRunId: fix, checks: status.checks.failed });
+      });
+    }
+  }
+  /** Comments people resolved on earlier tasks in this repository: what worked here before. */
+  reviewLessons(workspaceId: string, limit = 6): string[] {
+    return this.db
+      .prepare(
+        `SELECT c.path,c.body FROM review_comments c JOIN runs r ON r.id=c.run
+         WHERE r.workspace=? OR r.workspace IN (SELECT workspace FROM checkpoint_workspaces WHERE source=?)
+         ORDER BY c.created DESC LIMIT ?`,
+      )
+      .all(workspaceId, workspaceId, limit)
+      .map((c) => `Earlier review on ${String(c.path)}: ${String(c.body).slice(0, 200)}`);
   }
   /** Open GitHub issues a task can start from, for a workspace this caller may use. */
   issues(peer: FleetPeer, workspaceId: string) {
