@@ -237,6 +237,7 @@ test("a task can get its own worktree and branch, covered by the source's grant"
         archived: false,
         branch: made!.branch,
         sourceId: f.ws.a.id,
+        port: 41000,
       },
     );
     // Another task in the same repository runs beside it in a worktree of its own.

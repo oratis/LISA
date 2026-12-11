@@ -31,6 +31,7 @@ export class FleetApi {
       codex: new LocalCodex(home, port),
       codexWorkspace: new LocalCodexWorkspace(home, port),
       observed: () => getCurrentHub()?.list() ?? [],
+      serverPort: port,
     });
     // The controller private key must never resolve through a model-facing secret:// handle.
     const dir = path.join(home, "fleet");
@@ -132,6 +133,7 @@ export class FleetApi {
         link: link.status(),
         workspaces: this.host.workspaces(),
         concurrency: this.host.concurrency(),
+        scripts: this.host.scriptStatus(),
         runs: this.host.ownerRuns(),
         checkpointRuns: this.host.checkpointRuns(),
         storage: this.host.storage(),
@@ -160,6 +162,9 @@ export class FleetApi {
         return this.host.configureStorage(body);
       case "/api/fleet/concurrency":
         return this.host.configureConcurrency(body.limit);
+      case "/api/fleet/scripts/trust":
+        if (typeof body.trusted !== "boolean") throw new FleetError(400, "invalid_trust");
+        return this.host.trustScripts(uuid(body.workspaceId), body.hash, body.trusted);
       case "/api/fleet/ledger/preview":
         return this.host.previewCleanup();
       case "/api/fleet/ledger/clear":

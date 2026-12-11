@@ -329,7 +329,14 @@
   "为此任务新建 worktree 与分支": "Give this task its own worktree and branch",
   "基线（可选，默认当前提交）": "Base (optional, defaults to the current commit)",
   "并行任务": "Parallel tasks",
-  "连接另一台 Mac": "Connect another Mac"
+  "连接另一台 Mac": "Connect another Mac",
+  " · 端口 ": " · port ",
+  "本机无法为脚本提供沙箱，未运行": "This Mac cannot sandbox the script, so it did not run",
+  "脚本已信任": "Scripts trusted",
+  "脚本未信任：任务 worktree 不会运行它们": "Scripts not trusted: task worktrees will not run them",
+  "撤销信任": "Revoke trust",
+  "信任以上脚本": "Trust these scripts",
+  "这些脚本会在每个任务 worktree 中运行：只能写入该 worktree，不能读取 LISA 数据，可以访问网络。内容变化后需要重新信任。确认信任？": "These scripts will run in each task worktree. They can write only to that worktree, cannot read LISA's data, and can use the network. Any change to them needs trust again. Trust them?"
 };
   const text = (source) => language === "zh-CN" ? source : english[source] ?? source;
   document.documentElement.lang = language;

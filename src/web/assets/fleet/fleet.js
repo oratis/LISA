@@ -116,6 +116,7 @@
     workspace_replaced: ft("工作区目录已变化"),
     agent_unavailable: ft("执行智能体不可用"),
     setup_failed: ft("工作区准备脚本失败"),
+    sandbox_unavailable: ft("本机无法为脚本提供沙箱，未运行"),
   };
   // An entry type this page does not know yet is shown by name.
   function describe(e) {
@@ -168,7 +169,7 @@
       case "run_queued":
         return [ft("已排队，等待空闲的执行位。")];
       case "worktree_created":
-        return [ft("已为此任务新建 worktree 与分支 · ") + e.branch];
+        return [ft("已为此任务新建 worktree 与分支 · ") + e.branch + (e.port ? ft(" · 端口 ") + e.port : "")];
       case "setup_started":
         return [ft("正在运行工作区准备脚本")];
       case "setup_finished":
@@ -980,6 +981,17 @@
         return row;
       }),
     );
+    $("local-scripts").replaceChildren(...(d.scripts || []).map((sc) => {
+      const w = d.workspaces.find((x) => x.id === sc.workspaceId);
+      const box = make("div", ""); box.className = "script-trust";
+      box.append(make("p", (w?.name || "") + " · " + sc.file + " · " + (sc.trusted ? ft("脚本已信任") : ft("脚本未信任：任务 worktree 不会运行它们"))));
+      for (const k of ["setup", "run", "archive"]) if (sc[k]) box.append(make("pre", k + ": " + sc[k]));
+      box.append(btn(sc.trusted ? ft("撤销信任") : ft("信任以上脚本"), async () => {
+        if (!sc.trusted && !confirm(ft("这些脚本会在每个任务 worktree 中运行：只能写入该 worktree，不能读取 LISA 数据，可以访问网络。内容变化后需要重新信任。确认信任？"))) return;
+        await api("/api/fleet/scripts/trust", { workspaceId: sc.workspaceId, hash: sc.hash, trusted: !sc.trusted }); await local();
+      }));
+      return box;
+    }));
     $("local-runs").replaceChildren(
       ...d.runs.map((r) => {
         const row = make("p", r.id + " · " + (phase[r.state] || r.state) + " ");

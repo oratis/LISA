@@ -289,3 +289,5 @@ main { max-width: 1116px; padding: 12px 28px 36px; }
 #concurrency { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 #concurrency input { width: 5em; }
 #concurrency p { flex-basis: 100%; }
+.script-trust { border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; margin: 8px 0; }
+.script-trust pre { margin: 4px 0; white-space: pre-wrap; }

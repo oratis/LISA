@@ -16,6 +16,17 @@ import {
   type Snapshot,
 } from "./checkpoints.js";
 import { prepareMerge, cleanupOwnedWorktree } from "./merge.js";
+import {
+  copyIncludedFiles,
+  PORT_BASE,
+  PORT_BLOCK,
+  PORT_BLOCKS,
+  readWorkspaceScripts,
+  runArchiveScriptSync,
+  runWorkspaceScript,
+  workspaceEnv,
+  type ScriptRun,
+} from "./lifecycle.js";
 import { fileSummary, restoreFile, restoreState } from "./restore.js";
 import { setTimeout as wait } from "node:timers/promises";
 import {
@@ -81,6 +92,8 @@ export interface FleetHostOptions {
   startedAt?: (pid: number) => number | undefined;
   /** How long a leftover agent gets between SIGTERM and SIGKILL. */
   stopGraceMs?: number;
+  /** LISA's own port, which workspace scripts may not reach. */
+  serverPort?: number;
 }
 type Body = Record<string, unknown>;
 type ControllerGrant = (device: string) => FleetPeer | undefined;
@@ -140,7 +153,7 @@ function viewerEvent(e: Record<string, unknown>) {
     continuation_started: ["agent"],
     worktree_merged: ["turn", "commit", "cleaned"],
     run_queued: [],
-    worktree_created: ["branch"],
+    worktree_created: ["branch", "port"],
     setup_started: [],
     setup_finished: ["code"],
     setup_skipped: ["reason"],
@@ -223,6 +236,8 @@ export class FleetHostService {
   private readonly epoch = crypto.randomUUID();
   private readonly handoffKey = crypto.randomBytes(32);
   private readonly sessions = new Map<string, ClaudeSession>();
+  /** Setup scripts running before a task's agent starts. */
+  private readonly setups = new Map<string, ScriptRun>();
   private readonly timers = new Map<string, NodeJS.Timeout>();
   private readonly turns = new Map<string, number>();
   private retentionTimer?: NodeJS.Timeout;
@@ -261,7 +276,8 @@ export class FleetHostService {
       CREATE TABLE IF NOT EXISTS checkpoints(run TEXT NOT NULL,turn INTEGER NOT NULL,before TEXT NOT NULL,after TEXT,state TEXT NOT NULL,PRIMARY KEY(run,turn));
       CREATE TABLE IF NOT EXISTS viewers(run TEXT NOT NULL,host TEXT NOT NULL,device TEXT NOT NULL,pairing TEXT NOT NULL,PRIMARY KEY(run,host,device));
       CREATE TABLE IF NOT EXISTS viewer_ops(host TEXT,device TEXT,pairing TEXT,id TEXT,run TEXT,hash TEXT,status TEXT,at INTEGER,approval TEXT,PRIMARY KEY(host,device,pairing,id));
-      CREATE TABLE IF NOT EXISTS events(run TEXT NOT NULL,seq INTEGER NOT NULL,at INTEGER NOT NULL,type TEXT NOT NULL,data TEXT NOT NULL,PRIMARY KEY(run,seq)) WITHOUT ROWID;`);
+      CREATE TABLE IF NOT EXISTS events(run TEXT NOT NULL,seq INTEGER NOT NULL,at INTEGER NOT NULL,type TEXT NOT NULL,data TEXT NOT NULL,PRIMARY KEY(run,seq)) WITHOUT ROWID;
+      CREATE TABLE IF NOT EXISTS workspace_ports(workspace TEXT PRIMARY KEY,port INTEGER NOT NULL UNIQUE);`);
     const workspaceColumns = new Set(
       this.db
         .prepare("PRAGMA table_info(checkpoint_workspaces)")
@@ -627,7 +643,7 @@ export class FleetHostService {
         ...runActions(
           r.agent,
           unknown ? "unknown" : r.state,
-          this.sessions.has(r.id),
+          this.sessions.has(r.id) || this.setups.has(r.id),
           peer?.control === true,
           !!r.pending &&
             Number(JSON.parse(r.pending).expiresAt) > Date.now() &&
@@ -717,7 +733,17 @@ export class FleetHostService {
             name,
             checkpoints: !!checkpoints,
             archived: !!archived,
-            ...(taskBranch ? { branch: taskBranch, sourceId: taskSource } : {}),
+            ...(taskBranch
+              ? {
+                  branch: taskBranch,
+                  sourceId: taskSource,
+                  port:
+                    Number(
+                      this.db.prepare("SELECT port FROM workspace_ports WHERE workspace=?").get(id)
+                        ?.port ?? 0,
+                    ) || undefined,
+                }
+              : {}),
           })),
       };
     if (route === HOST_API + "/runs") {
@@ -811,6 +837,7 @@ export class FleetHostService {
     // The workspace the agent works in: the chosen one, or a new worktree inside it.
     let runWorkspace = workspace,
       queued = false,
+      setup: string | undefined,
       madeWorktree: { source: string; root: string; branch: string } | undefined;
     this.db.exec("BEGIN IMMEDIATE");
     try {
@@ -855,11 +882,15 @@ export class FleetHostService {
           throw new FleetError(409, "worktree_in_worktree");
         queued = this.slotBusy(isolate ? undefined : workspaceId);
         if (queued && body.queue !== true) throw new FleetError(409, "host_busy");
+        let made: ReturnType<FleetHostService["createTaskWorktree"]> | undefined;
         if (isolate) {
-          const made = this.createTaskWorktree(workspace, text!, runId, body.base);
+          made = this.createTaskWorktree(workspace, text!, runId, body.base);
           madeWorktree = { source: workspace.root, root: made.workspace.root, branch: made.branch };
           runWorkspace = made.workspace;
         }
+        // A queued task sets up when it starts; scripts run only as the owner trusted them.
+        const scripts = isolate ? this.trustedScripts(runWorkspace) : undefined;
+        if (!queued && scripts?.trusted) setup = scripts.scripts.setup;
         this.db
           .prepare(
             "INSERT INTO runs(id,host,device,workspace,epoch,state,result,pending,created,backend,agent) VALUES(?,?,?,?,?,?,'',NULL,?,?,?)",
@@ -870,18 +901,23 @@ export class FleetHostService {
             peer.deviceId,
             runWorkspace.id,
             this.epoch,
-            queued ? "queued" : "running",
+            queued ? "queued" : setup ? "preparing" : "running",
             Date.now(),
             process.pid,
             agent,
           );
-        if (madeWorktree)
+        if (made)
           this.record(runId, "worktree_created", {
-            branch: madeWorktree.branch,
+            branch: made.branch,
             workspaceId: runWorkspace.id,
             sourceWorkspaceId: workspaceId,
+            port: made.port,
+            included: made.included.copied,
           });
+        if (scripts?.scripts.setup && !scripts.trusted)
+          this.record(runId, "setup_skipped", { reason: "untrusted", file: scripts.scripts.file });
         if (queued) this.record(runId, "run_queued");
+        else if (setup) this.record(runId, "setup_started");
         else
           this.record(runId, "turn_started", { turn: 1, prompt: text!.slice(0, PROMPT_EXCERPT) });
         this.db.prepare("INSERT INTO turn_context VALUES(?,1,?,NULL)").run(runId, text!);
@@ -899,7 +935,8 @@ export class FleetHostService {
         const r = this.getRun(peer, runId);
         if (
           r.workspace !== workspaceId ||
-          (!this.sessions.has(runId) && !(action === "cancel" && r.state === "queued"))
+          (!this.sessions.has(runId) &&
+            !(action === "cancel" && (r.state === "queued" || this.setups.has(runId))))
         )
           throw new FleetError(409, "run_not_active");
         if (r.state === "cancelling") throw new FleetError(409, "run_stopping");
@@ -943,7 +980,8 @@ export class FleetHostService {
     // unknown receipt, durably paired with the original run and payload hash.
     try {
       if (start) {
-        if (!queued) this.launch(runId, runWorkspace, agent, text!);
+        if (!queued && setup) this.prepare(runId, runWorkspace, agent, text!, setup);
+        else if (!queued) this.launch(runId, runWorkspace, agent, text!);
       } else if (action === "messages") {
         const next = (this.turns.get(runId) ?? 0) + 1;
         this.turns.set(runId, next);
@@ -967,7 +1005,7 @@ export class FleetHostService {
         .run(peer.hostId, peer.deviceId, op);
     } catch (err) {
       if (start) {
-        if (!queued) this.launchFailed(runId, runWorkspace);
+        if (!queued && !setup) this.launchFailed(runId, runWorkspace);
       } else if (action === "messages") {
         this.endCheckpoint(runId, this.turns.get(runId) ?? 1, workspace, "interrupted");
         this.tx(() => {
@@ -1337,11 +1375,174 @@ export class FleetHostService {
           created.branch,
           branch,
         );
-      return { workspace: this.workspaces().find((w) => w.id === registered.id)!, branch };
+      let included = { copied: 0, skipped: 0 };
+      try {
+        included = copyIncludedFiles(source.root, created.root);
+      } catch {
+        /* An unreadable include list never blocks the task. */
+      }
+      const port = this.portFor(registered.id);
+      return {
+        workspace: this.workspaces().find((w) => w.id === registered.id)!,
+        branch,
+        included,
+        port,
+      };
     } catch (err) {
       removeTaskWorktree(source.root, created.root, branch);
       throw err;
     }
+  }
+  /** A block of ports of its own, so two worktrees' dev servers never collide. */
+  private portFor(workspace: string) {
+    const held = this.db
+      .prepare("SELECT port FROM workspace_ports WHERE workspace=?")
+      .get(workspace);
+    if (held) return Number(held.port);
+    // A block is free again once its worktree has been removed.
+    this.db.exec(
+      "DELETE FROM workspace_ports WHERE workspace IN (SELECT workspace FROM checkpoint_workspaces WHERE removed=1) OR workspace NOT IN (SELECT id FROM workspaces)",
+    );
+    const used = new Set(
+      this.db
+        .prepare("SELECT port FROM workspace_ports")
+        .all()
+        .map((r) => Number(r.port)),
+    );
+    for (let i = 0; i < PORT_BLOCKS; i++) {
+      const port = PORT_BASE + i * PORT_BLOCK;
+      if (used.has(port)) continue;
+      this.db.prepare("INSERT INTO workspace_ports VALUES(?,?)").run(workspace, port);
+      return port;
+    }
+    throw new FleetError(507, "ports_exhausted");
+  }
+  /** Scripts the owner trusted for the source of this task worktree, by exact content. */
+  private trustedScripts(workspace: Workspace) {
+    if (!workspace.taskBranch || !workspace.taskSource) return undefined;
+    const scripts = readWorkspaceScripts(workspace.root);
+    if (!scripts) return undefined;
+    const trusted = this.setting("script_trust:" + workspace.taskSource, "") === scripts.hash;
+    return { scripts, trusted };
+  }
+  private scriptEnv(workspace: Workspace) {
+    const source = this.workspaces().find((w) => w.id === workspace.taskSource);
+    return {
+      ...workspaceEnv({
+        root: workspace.root,
+        source: source?.root ?? workspace.root,
+        name: workspace.taskBranch ?? workspace.name,
+        port: this.portFor(workspace.id),
+      }),
+      // Git hooks installers would write outside the worktree, which the sandbox refuses.
+      HUSKY: "0",
+    };
+  }
+  /** The repository scripts each workspace declares, for the owner to read and trust. */
+  scriptStatus() {
+    return this.workspaces()
+      .filter((w) => !w.taskBranch && !w.archived)
+      .flatMap((w) => {
+        let scripts;
+        try {
+          scripts = readWorkspaceScripts(w.root);
+        } catch {
+          return [];
+        }
+        if (!scripts) return [];
+        return [
+          {
+            workspaceId: w.id,
+            ...scripts,
+            trusted: this.setting("script_trust:" + w.id, "") === scripts.hash,
+          },
+        ];
+      });
+  }
+  trustScripts(workspaceId: string, hash: unknown, trusted: boolean) {
+    const current = this.scriptStatus().find((s) => s.workspaceId === workspaceId);
+    if (!current) throw new FleetError(404, "scripts_not_found");
+    if (trusted && hash !== current.hash) throw new FleetError(409, "scripts_changed");
+    this.setSetting("script_trust:" + workspaceId, trusted ? current.hash : "");
+    return { trusted, hash: current.hash };
+  }
+  /**
+   * Run the setup script before the agent starts. The run holds its slot while
+   * it prepares; a failed setup ends the run rather than handing an agent a
+   * half-built workspace.
+   */
+  private prepare(
+    runId: string,
+    workspace: Workspace,
+    agent: FleetAgent,
+    text: string,
+    script: string,
+  ) {
+    const fail = (reason: string) => {
+      this.tx(() => {
+        if (
+          this.db
+            .prepare(
+              "UPDATE runs SET state='failed',result=? WHERE id=? AND state IN ('preparing','cancelling')",
+            )
+            .run(reason, runId).changes
+        )
+          this.record(runId, "run_ended", { state: "failed", reason });
+      });
+      this.scheduleDrain();
+    };
+    const run = runWorkspaceScript(
+      {
+        cwd: workspace.root,
+        script,
+        home: this.home,
+        env: this.scriptEnv(workspace),
+        serverPort: this.options.serverPort,
+      },
+      (code, output) => {
+        this.setups.delete(runId);
+        if (this.closed) return;
+        const state = this.db.prepare("SELECT state FROM runs WHERE id=?").get(runId)?.state;
+        this.tx(() => {
+          this.record(runId, "setup_finished", { code, output: output.slice(-2000) });
+          if (state === "cancelling") {
+            this.db.prepare("UPDATE runs SET state='cancelled' WHERE id=?").run(runId);
+            this.record(runId, "run_ended", { state: "cancelled" });
+          }
+        });
+        if (state === "cancelling" || this.closing) {
+          this.finishShutdown();
+          this.scheduleDrain();
+          return;
+        }
+        if (code !== 0) return fail("setup_failed");
+        const started = this.tx(() => {
+          const changes = this.db
+            .prepare("UPDATE runs SET state='running' WHERE id=? AND state='preparing'")
+            .run(runId).changes;
+          if (changes)
+            this.record(runId, "turn_started", { turn: 1, prompt: text.slice(0, PROMPT_EXCERPT) });
+          return changes === 1;
+        });
+        if (!started) return;
+        try {
+          this.launch(runId, workspace, agent, text);
+        } catch {
+          this.launchFailed(runId, workspace);
+        }
+      },
+    );
+    if (!run) return fail("sandbox_unavailable");
+    this.setups.set(runId, run);
+    // A later backend stops the script the way it stops a leftover agent.
+    const pgid = processId(run.pid);
+    if (pgid)
+      this.db.prepare("UPDATE runs SET pgid=?,started=? WHERE id=?").run(pgid, Date.now(), runId);
+  }
+  /** Whether a run starts by setting up its worktree, and the script to run if so. */
+  private setupScript(workspace: Workspace) {
+    const found = this.trustedScripts(workspace);
+    return found?.trusted ? found.scripts.setup : undefined;
   }
   private scheduleDrain() {
     if (this.closing || this.drainTimer) return;
@@ -1387,6 +1588,7 @@ export class FleetHostService {
           } catch {
             reason = "workspace_replaced";
           }
+        const setup = !reason && workspace ? this.setupScript(workspace) : undefined;
         // Claimed with a conditional update, so two backends on one ledger never both start it.
         const claimed = this.tx(() => {
           if (reason) {
@@ -1399,15 +1601,18 @@ export class FleetHostService {
             return false;
           }
           const changes = this.db
-            .prepare(
-              "UPDATE runs SET state='running',epoch=?,backend=? WHERE id=? AND state='queued'",
-            )
-            .run(this.epoch, process.pid, row.id).changes;
-          if (changes)
+            .prepare("UPDATE runs SET state=?,epoch=?,backend=? WHERE id=? AND state='queued'")
+            .run(setup ? "preparing" : "running", this.epoch, process.pid, row.id).changes;
+          if (changes && setup) this.record(row.id, "setup_started");
+          else if (changes)
             this.record(row.id, "turn_started", { turn: 1, prompt: text.slice(0, PROMPT_EXCERPT) });
           return changes === 1;
         });
         if (!claimed) continue;
+        if (setup) {
+          this.prepare(row.id, workspace!, row.agent, text, setup);
+          continue;
+        }
         try {
           this.launch(row.id, workspace!, row.agent, text);
         } catch {
@@ -1443,6 +1648,7 @@ export class FleetHostService {
       if (applied) this.record(id, "cancel_requested", { by });
     });
     this.sessions.get(id)?.cancel();
+    this.setups.get(id)?.cancel();
   }
   createWorktree(workspaceId: string) {
     const source = this.workspaces().find((w) => w.id === workspaceId);
@@ -1719,6 +1925,15 @@ export class FleetHostService {
         let cleaned = false;
         if (body.cleanup) {
           ready.checkChild();
+          const archive = this.trustedScripts(ready.workspace);
+          if (archive?.trusted && archive.scripts.archive)
+            runArchiveScriptSync({
+              cwd: ready.workspace.root,
+              script: archive.scripts.archive,
+              home: this.home,
+              env: this.scriptEnv(ready.workspace),
+              serverPort: this.options.serverPort,
+            });
           cleanupOwnedWorktree(ready.source.root, ready.workspace.root);
           this.db
             .prepare("UPDATE checkpoint_workspaces SET removed=1 WHERE workspace=?")
@@ -2410,7 +2625,7 @@ export class FleetHostService {
     return { ok: true };
   }
   private finishShutdown() {
-    if (this.closing && !this.closed && !this.sessions.size) {
+    if (this.closing && !this.closed && !this.sessions.size && !this.setups.size) {
       this.closed = true;
       this.db.close();
       this.drained();
@@ -2421,7 +2636,7 @@ export class FleetHostService {
     this.closing = true;
     clearInterval(this.retentionTimer);
     clearTimeout(this.drainTimer);
-    for (const id of this.sessions.keys()) this.stopRun(id, "shutdown");
+    for (const id of [...this.sessions.keys(), ...this.setups.keys()]) this.stopRun(id, "shutdown");
     this.finishShutdown();
     return this.stopped;
   }
