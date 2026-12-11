@@ -300,3 +300,7 @@ main { max-width: 1116px; padding: 12px 28px 36px; }
 .panel textarea, .panel input:not([type="checkbox"]) { width: 100%; box-sizing: border-box; margin: 6px 0; }
 .panel pre { white-space: pre-wrap; max-height: 360px; overflow: auto; }
 .panel button { margin: 4px 6px 4px 0; }
+.needs-me button { display: block; width: 100%; text-align: left; }
+.needs-me button[data-rank="needs-me"] { border-left: 3px solid var(--warm); }
+.needs-me button[data-rank="failed"] { border-left: 3px solid var(--err-color); }
+.needs-me button[data-rank="done"] { border-left: 3px solid var(--proactive); }

@@ -110,6 +110,21 @@ export interface FleetHostOptions {
   stopGraceMs?: number;
   /** LISA's own port, which workspace scripts may not reach. */
   serverPort?: number;
+  /**
+   * Tell the person that a task needs them or ended. Metadata only: the tool
+   * and the workspace's name, never a prompt, a path or a result.
+   */
+  notify?: (notice: FleetNotice) => void;
+}
+export interface FleetNotice {
+  runId: string;
+  kind: "approval" | "waiting" | "finished" | "failed";
+  agent: string;
+  workspace: string;
+  tool?: string;
+  /** The device that controls the run; only this Mac's own runs reach its owner. */
+  local: boolean;
+  at: number;
 }
 type Body = Record<string, unknown>;
 type ControllerGrant = (device: string) => FleetPeer | undefined;
@@ -480,6 +495,64 @@ export class FleetHostService {
       .run(run, seq, Date.now(), type, JSON.stringify(data));
     if (seq > MAX_EVENTS)
       this.db.prepare("DELETE FROM events WHERE run=? AND seq<=?").run(run, seq - MAX_EVENTS);
+    if (this.options.notify) {
+      const notice = this.noticeFor(run, type, data);
+      if (notice) setImmediate(() => this.options.notify?.(notice));
+    }
+  }
+  private noticeFor(
+    run: string,
+    type: EventType,
+    data: Record<string, unknown>,
+  ): FleetNotice | undefined {
+    const kind =
+      type === "approval_requested"
+        ? "approval"
+        : type === "turn_completed"
+          ? "waiting"
+          : type === "run_ended"
+            ? data.state === "failed"
+              ? "failed"
+              : data.state === "completed"
+                ? "finished"
+                : undefined
+            : undefined;
+    if (!kind) return undefined;
+    const row = this.db.prepare("SELECT agent,device,workspace FROM runs WHERE id=?").get(run);
+    if (!row) return undefined;
+    return {
+      runId: run,
+      kind,
+      agent: String(row.agent),
+      workspace: this.workspaces().find((w) => w.id === row.workspace)?.name ?? "",
+      ...(kind === "approval" ? { tool: String(data.tool ?? "") } : {}),
+      local: row.device === LOCAL_DEVICE,
+      at: Date.now(),
+    };
+  }
+  /** This Mac's own runs, for the queue of what waits on its owner. */
+  needsMeRuns() {
+    const rows = this.db
+      .prepare(
+        `SELECT * FROM runs WHERE device=? AND (state IN ${ACTIVE} OR state IN ('queued','waiting','failed','completed','unknown')) ORDER BY created DESC LIMIT 50`,
+      )
+      .all(LOCAL_DEVICE) as unknown as RunRow[];
+    return rows.map((r) => {
+      const v = this.view(r);
+      const request = String(
+        this.db.prepare("SELECT request FROM turn_context WHERE run=? AND turn=1").get(r.id)
+          ?.request ?? "",
+      );
+      return {
+        id: r.id,
+        workspaceId: r.workspace,
+        state: v.state,
+        agent: r.agent,
+        updatedAt: v.updatedAt,
+        approval: v.approval ? { tool: v.approval.tool } : null,
+        title: request.split("\n")[0]!.slice(0, 80),
+      };
+    });
   }
   /** A request that is still open when its run stops was never answered. */
   private closePending(run: string, outcome: ApprovalOutcome | "cancelled") {

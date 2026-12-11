@@ -347,8 +347,12 @@ import { createTaskHost } from "./tasks-host.js";
 import { createTaskApprovalFactory } from "../warden/task-approval.js";
 import { resolveChatWorkspaceRoot } from "../warden/paths.js";
 import { createReachOutTransports } from "../reachout/deliver.js";
+import { fleetNotice } from "../reachout/senders.js";
+import { collectNeedsMe } from "./needs-me.js";
+import type { FleetNotice } from "../remote/fleet/host-service.js";
 import { cloudTasksEnabled } from "./tasks-api.js";
 import { cloudModelGate, sweepUserTasks } from "../tasks/cloud.js";
+import { listTasks } from "../tasks/store.js";
 import {
   loadScreenAdvisorConfig,
   saveScreenAdvisorConfig,
@@ -699,6 +703,8 @@ export async function startWebServer(opts: WebServerOptions): Promise<http.Serve
   const cloudEdition = isCloud();
   let remoteHost: RemoteHost | undefined;
   let fleet: FleetApi | undefined;
+  /** Set once the reach-out gate exists: Fleet tasks that need the owner, or ended. */
+  let fleetNotify: ((notice: FleetNotice) => void) | undefined;
   /** Opened on first use, or at startup when an earlier backend left a task ledger. */
   const openFleet = async (): Promise<FleetApi> => {
     if (!fleet) {
@@ -706,7 +712,7 @@ export async function startWebServer(opts: WebServerOptions): Promise<http.Serve
       const addr = server.address();
       if (!server.listening || !addr || typeof addr === "string")
         throw new FleetError(503, "backend_unavailable");
-      fleet ??= new Api(lisaGlobalHome(), addr.port);
+      fleet ??= new Api(lisaGlobalHome(), addr.port, { notify: (n) => fleetNotify?.(n) });
     }
     return fleet;
   };
@@ -1427,6 +1433,18 @@ export async function startWebServer(opts: WebServerOptions): Promise<http.Serve
   const reachOutVia = makeServerReachOut({ pushBridge, log: (m) => logInfo(m) });
   // Pushes held by quiet hours do not survive a restart; announce them once.
   scheduleServerCatchUp({ pushBridge, log: (m) => logInfo(m) });
+  // Fleet: this Mac's own tasks reach its owner through the gate like any other
+  // proactive message; an approval is always delivered (POLICY_REACH_OUT).
+  fleetNotify = (n) => {
+    if (!n.local) return;
+    void reachOutVia(
+      fleetNotice(n),
+      createReachOutTransports({
+        inapp: { emit: (event, uid) => broadcast(event, uid) },
+        push: pushBridge,
+      }),
+    );
+  };
   // ── Task Engine (W1): durable routines / watchers / one-offs ────────
   // Everything lives in tasks-host.ts; this is only the wiring to the pieces
   // that are closures of this server (conversation, SSE fan-out, the gate).
@@ -3648,6 +3666,36 @@ export async function startWebServer(opts: WebServerOptions): Promise<http.Serve
       return;
     }
 
+    // One queue of what waits on the owner, across Fleet, Warden, tasks and sessions.
+    if (req.method === "GET" && url === "/api/needs-me") {
+      const reply = (status: number, data: unknown) => {
+        res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" });
+        res.end(JSON.stringify(data));
+      };
+      if (
+        cloud ||
+        accountUid ||
+        !isLoopbackAddress(remoteAddr) ||
+        crossSiteProblem(req, true, null)
+      ) {
+        reply(403, { error: "loopback_owner_only" });
+        return;
+      }
+      const tasks = await listTasks().catch(() => []);
+      const items = collectNeedsMe({
+        fleet: fleet?.host.needsMeRuns() ?? [],
+        sessions: hub.list(),
+        warden: await warden.inbox.list(null, lisaHome()).catch(() => []),
+        tasks: tasks.map((t) => ({
+          id: t.id,
+          title: t.title,
+          state: t.state,
+          updatedAt: t.updatedAt,
+        })),
+      });
+      reply(200, { items, needsMe: items.filter((i) => i.rank === "needs-me").length });
+      return;
+    }
     if (
       await handleWardenApi(req, res, url, {
         inbox: warden.inbox,

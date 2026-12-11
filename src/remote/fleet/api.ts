@@ -2,7 +2,7 @@ import type { RemoteHost } from "../host.js";
 import { spawn } from "node:child_process";
 import os from "node:os";
 import path from "node:path";
-import { FleetHostService, LOCAL_DEVICE } from "./host-service.js";
+import { FleetHostService, LOCAL_DEVICE, type FleetHostOptions } from "./host-service.js";
 import { FleetController } from "./controller.js";
 import { LocalClaude } from "./claude.js";
 import { LocalCodexWorkspace } from "./codex-workspace.js";
@@ -52,8 +52,9 @@ function openWorkspace(root: string, app: unknown) {
 export class FleetApi {
   readonly host: FleetHostService;
   readonly controller: FleetController;
-  constructor(home: string, port: number) {
+  constructor(home: string, port: number, hooks: { notify?: FleetHostOptions["notify"] } = {}) {
     this.host = new FleetHostService(home, new LocalClaude(home, port), {
+      ...hooks,
       codex: new LocalCodex(home, port),
       codexWorkspace: new LocalCodexWorkspace(home, port),
       observed: () => getCurrentHub()?.list() ?? [],

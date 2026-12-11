@@ -1355,6 +1355,34 @@
     document.querySelector(".device-section").scrollIntoView({ block: "start", behavior: "instant" });
     $("hosts").querySelector('[aria-pressed="true"]')?.focus({ preventScroll: true });
   };
+  // ── Needs me: one queue across Fleet, Warden, tasks and sessions ─────────
+  async function syncNeedsMe() {
+    let d;
+    try { d = await api("/api/needs-me"); } catch { $("needs-me").hidden = true; return; }
+    const section = $("needs-me");
+    const urgent = d.items.filter((i) => i.rank !== "running").slice(0, 12);
+    if (!urgent.length) { section.hidden = true; section.replaceChildren(); return; }
+    const label = { "needs-me": ft("需要我"), failed: ft("失败"), done: ft("已完成"), running: ft("进行中") };
+    section.replaceChildren(make("h3", ft("需要我 · ") + d.needsMe), ...urgent.map((i) => {
+      const b = btn(label[i.rank] + " · " + i.title + " · " + i.detail, async () => {
+        if (i.source !== "fleet") { window.open(i.link, "_top"); return; }
+        const here = hosts.find((h) => h.local);
+        if (!here) return;
+        if (host?.id !== here.id) await choose(here);
+        const run = runs.find((r) => r.id === i.id);
+        if (run) {
+          $("workspace").value = cap.workspaces.find((w) => w.id === run.workspaceId)?.sourceId || run.workspaceId;
+          runId = run.id; render(); await syncTimeline(); await syncChanges(); await syncReview(version, true);
+          $("runs").scrollIntoView({ block: "start" });
+        }
+      });
+      b.dataset.rank = i.rank;
+      return b;
+    }));
+    section.hidden = false;
+  }
+  setInterval(() => { if (visible && !document.hidden) syncNeedsMe(); }, 10000);
+  syncNeedsMe();
   window.parent.postMessage({ type: "lisa-fleet-ready" }, location.origin);
   guard(discover);
 })();

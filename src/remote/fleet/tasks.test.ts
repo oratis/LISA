@@ -7,7 +7,7 @@ import path from "node:path";
 import { setTimeout as tick } from "node:timers/promises";
 import { test } from "node:test";
 import type { ClaudeEvents, ClaudeRunner } from "./claude.js";
-import { FleetHostService, LOCAL_DEVICE } from "./host-service.js";
+import { FleetHostService, LOCAL_DEVICE, type FleetNotice } from "./host-service.js";
 import { HOST_API } from "./types.js";
 import type { FleetActions } from "./capabilities.js";
 
@@ -397,5 +397,57 @@ test("old task worktrees are pruned only when finished and clean; the branch sta
     assert.equal(branches.length, 3, "branches are kept");
   } finally {
     await f.close();
+  }
+});
+
+test("this Mac's own runs notify its owner with metadata only", async () => {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "fleet-notify-")));
+  const notices: FleetNotice[] = [];
+  let events: ClaudeEvents | undefined;
+  const runner: ClaudeRunner = {
+    reason: () => null,
+    start(_c, e) {
+      events = e;
+      return { send() {}, decide() {}, cancel: () => e.exit("") };
+    },
+  };
+  const svc = new FleetHostService(path.join(dir, "home"), runner, {
+    notify: (n) => notices.push(n),
+  });
+  try {
+    const a = repo(dir, "alpha");
+    const ws = svc.register("Alpha", a.root);
+    const peer = {
+      hostId: svc.localHostId(),
+      deviceId: LOCAL_DEVICE,
+      workspaces: [ws.id],
+      control: true,
+    };
+    svc.mutate(peer, HOST_API + "/runs", {
+      operationId: crypto.randomUUID(),
+      hostId: peer.hostId,
+      workspaceId: ws.id,
+      text: "Secret plan",
+    });
+    events!.approval({
+      id: crypto.randomUUID(),
+      tool: "Write",
+      input: { file_path: "x.txt" },
+      expiresAt: Date.now() + 9000,
+    });
+    events!.result("Private result", false);
+    await tick(10);
+    assert.deepEqual(
+      notices.map((n) => [n.kind, n.tool, n.workspace, n.local]),
+      [
+        ["approval", "Write", "Alpha", true],
+        ["waiting", undefined, "Alpha", true],
+      ],
+    );
+    assert.doesNotMatch(JSON.stringify(notices), /Secret plan|Private result|x\.txt/);
+    assert.equal(svc.needsMeRuns()[0]!.state, "waiting");
+  } finally {
+    await svc.shutdown();
+    fs.rmSync(dir, { recursive: true, force: true });
   }
 });
