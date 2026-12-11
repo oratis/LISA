@@ -76,6 +76,7 @@ interface RunRow {
   backend: number | null;
   agent: FleetAgent;
   verified_stopped: number;
+  tools: "files" | "workbench";
 }
 interface Orphan {
   id: string;
@@ -311,6 +312,9 @@ export class FleetHostService {
     }
     if (!columns.has("agent"))
       this.db.exec("ALTER TABLE runs ADD COLUMN agent TEXT NOT NULL DEFAULT 'claude-code'");
+    // "workbench": the agent may also run commands, each approved, inside its sandbox.
+    if (!columns.has("tools"))
+      this.db.exec("ALTER TABLE runs ADD COLUMN tools TEXT NOT NULL DEFAULT 'files'");
     if (
       !this.db
         .prepare("PRAGMA table_info(viewers)")
@@ -593,6 +597,7 @@ export class FleetHostService {
       return {
         id,
         mode: id === "codex" ? "packet-review" : "workspace-edit",
+        ...(id === "claude-code" ? { tools: ["files", "workbench"] } : {}),
         unavailable,
         start: peer.control && !unavailable && !this.slotBusy(),
         // Busy slots do not refuse work: a new task can wait its turn.
@@ -825,6 +830,12 @@ export class FleetHostService {
     // Options added later join the receipt only when sent, so older receipts still match.
     if (body.isolation !== undefined || body.queue !== undefined || body.base !== undefined)
       fields.push(body.isolation, body.queue, body.base);
+    if (body.tools !== undefined) fields.push("tools", body.tools);
+    if (body.tools !== undefined && body.tools !== "files" && body.tools !== "workbench")
+      throw new FleetError(400, "invalid_tools");
+    const tools = start && !handoff && body.tools === "workbench" ? "workbench" : "files";
+    if (tools === "workbench" && agent !== "claude-code")
+      throw new FleetError(400, "workbench_requires_claude");
     if (body.isolation !== undefined && body.isolation !== "worktree" && body.isolation !== "none")
       throw new FleetError(400, "invalid_isolation");
     if (body.queue !== undefined && typeof body.queue !== "boolean")
@@ -893,7 +904,7 @@ export class FleetHostService {
         if (!queued && scripts?.trusted) setup = scripts.scripts.setup;
         this.db
           .prepare(
-            "INSERT INTO runs(id,host,device,workspace,epoch,state,result,pending,created,backend,agent) VALUES(?,?,?,?,?,?,'',NULL,?,?,?)",
+            "INSERT INTO runs(id,host,device,workspace,epoch,state,result,pending,created,backend,agent,tools) VALUES(?,?,?,?,?,?,'',NULL,?,?,?,?)",
           )
           .run(
             runId,
@@ -905,6 +916,8 @@ export class FleetHostService {
             Date.now(),
             process.pid,
             agent,
+            // A continuation keeps the tier its task was given.
+            continuation ? this.getRun(peer, uuid(route.split("/").at(-2))).tools : tools,
           );
         if (made)
           this.record(runId, "worktree_created", {
@@ -1023,94 +1036,105 @@ export class FleetHostService {
   }
   /** Start the agent for a run whose row and receipt are already durable. */
   private launch(runId: string, workspace: Workspace, agent: FleetAgent, text: string) {
+    const commands =
+      this.db.prepare("SELECT tools FROM runs WHERE id=?").get(runId)?.tools === "workbench";
     let blocked = 0;
     this.turns.set(runId, 1);
     this.beginCheckpoint(runId, 1, workspace);
     const turn = () => this.turns.get(runId) ?? 0;
     const launched = Date.now();
-    const session = this.adapter(agent)!.start(workspace.root, {
-      approval: (a, closed) =>
-        this.tx(() => {
-          const applied = this.db
-            .prepare("UPDATE runs SET pending=?,state=? WHERE id=? AND state!='cancelling'")
-            .run(a ? JSON.stringify(a) : null, a ? "approval" : "running", runId).changes;
-          if (!applied) return;
-          // The card shows the tool and its target. Full input stays on the run view.
-          if (a)
-            this.record(runId, "approval_requested", {
-              turn: turn(),
-              approvalId: a.id,
-              tool: a.tool,
-              target: target(workspace.root, a.input.file_path),
-              expiresAt: a.expiresAt,
-            });
-          else if (closed)
-            this.record(runId, "approval_resolved", {
-              turn: turn(),
-              approvalId: closed.id,
-              outcome: closed.outcome,
-            });
-        }),
-      blocked: (tool, file) => {
-        if (++blocked <= MAX_BLOCKED_PER_TURN)
-          this.tx(() =>
-            this.record(runId, "tool_blocked", {
-              turn: turn(),
-              tool,
-              target: target(workspace.root, file),
-            }),
-          );
-      },
-      result: (value, error) => {
-        const cancelling =
-          this.db.prepare("SELECT state FROM runs WHERE id=?").get(runId)?.state === "cancelling";
-        if (!cancelling) this.endCheckpoint(runId, turn(), workspace, "complete");
-        this.tx(() => {
-          this.db
-            .prepare("UPDATE turn_context SET result=? WHERE run=? AND turn=?")
-            .run(value.slice(-16000), runId, turn());
-          this.closePending(runId, "withdrawn");
-          const applied = this.db
-            .prepare(
-              "UPDATE runs SET result=?,state=?,pending=NULL WHERE id=? AND state!='cancelling'",
-            )
-            .run(value, error ? "failed" : "waiting", runId).changes;
-          if (applied)
-            this.record(runId, error ? "turn_failed" : "turn_completed", {
-              turn: turn(),
-              result: value.slice(-RESULT_EXCERPT),
-              ...(value.length > RESULT_EXCERPT ? { truncated: true } : {}),
-              ...(blocked ? { blocked } : {}),
-            });
-        });
-        blocked = 0;
-        if (error) this.sessions.get(runId)?.cancel();
-      },
-      exit: (err) => {
-        this.endCheckpoint(runId, turn(), workspace, "interrupted");
-        this.sessions.delete(runId);
-        clearTimeout(this.timers.get(runId));
-        this.timers.delete(runId);
-        this.tx(() => {
-          this.closePending(runId, "cancelled");
-          this.db
-            .prepare(
-              `UPDATE runs SET pending=NULL,state=CASE WHEN state='cancelling' THEN 'cancelled' WHEN state='waiting' AND ?='' THEN 'completed' ELSE 'failed' END,
-          result=CASE WHEN result='' THEN ? ELSE result END WHERE id=?`,
-            )
-            .run(err, err || "claude_closed", runId);
-          const state = this.db.prepare("SELECT state FROM runs WHERE id=?").get(runId)?.state;
-          // A stopped process exits non-zero. Only a failure needs its cause.
-          this.record(runId, "run_ended", {
-            state,
-            ...(state === "failed" ? { reason: err || "claude_closed" } : {}),
+    const session = this.adapter(agent)!.start(
+      workspace.root,
+      {
+        approval: (a, closed) =>
+          this.tx(() => {
+            const applied = this.db
+              .prepare("UPDATE runs SET pending=?,state=? WHERE id=? AND state!='cancelling'")
+              .run(a ? JSON.stringify(a) : null, a ? "approval" : "running", runId).changes;
+            if (!applied) return;
+            // The card shows the tool and its target. Full input stays on the run view.
+            if (a)
+              this.record(runId, "approval_requested", {
+                turn: turn(),
+                approvalId: a.id,
+                tool: a.tool,
+                target:
+                  a.tool === "Bash"
+                    ? String(a.input.command ?? "").slice(0, 200)
+                    : target(workspace.root, a.input.file_path),
+                expiresAt: a.expiresAt,
+              });
+            else if (closed)
+              this.record(runId, "approval_resolved", {
+                turn: turn(),
+                approvalId: closed.id,
+                outcome: closed.outcome,
+              });
+          }),
+        blocked: (tool, file) => {
+          if (++blocked <= MAX_BLOCKED_PER_TURN)
+            this.tx(() =>
+              this.record(runId, "tool_blocked", {
+                turn: turn(),
+                tool,
+                target: target(workspace.root, file),
+              }),
+            );
+        },
+        result: (value, error) => {
+          const cancelling =
+            this.db.prepare("SELECT state FROM runs WHERE id=?").get(runId)?.state === "cancelling";
+          if (!cancelling) this.endCheckpoint(runId, turn(), workspace, "complete");
+          this.tx(() => {
+            this.db
+              .prepare("UPDATE turn_context SET result=? WHERE run=? AND turn=?")
+              .run(value.slice(-16000), runId, turn());
+            this.closePending(runId, "withdrawn");
+            const applied = this.db
+              .prepare(
+                "UPDATE runs SET result=?,state=?,pending=NULL WHERE id=? AND state!='cancelling'",
+              )
+              .run(value, error ? "failed" : "waiting", runId).changes;
+            if (applied)
+              this.record(runId, error ? "turn_failed" : "turn_completed", {
+                turn: turn(),
+                result: value.slice(-RESULT_EXCERPT),
+                ...(value.length > RESULT_EXCERPT ? { truncated: true } : {}),
+                ...(blocked ? { blocked } : {}),
+              });
           });
-        });
-        this.turns.delete(runId);
-        this.finishShutdown();
-        this.scheduleDrain();
+          blocked = 0;
+          if (error) this.sessions.get(runId)?.cancel();
+        },
+        exit: (err) => {
+          this.endCheckpoint(runId, turn(), workspace, "interrupted");
+          this.sessions.delete(runId);
+          clearTimeout(this.timers.get(runId));
+          this.timers.delete(runId);
+          this.tx(() => {
+            this.closePending(runId, "cancelled");
+            this.db
+              .prepare(
+                `UPDATE runs SET pending=NULL,state=CASE WHEN state='cancelling' THEN 'cancelled' WHEN state='waiting' AND ?='' THEN 'completed' ELSE 'failed' END,
+          result=CASE WHEN result='' THEN ? ELSE result END WHERE id=?`,
+              )
+              .run(err, err || "claude_closed", runId);
+            const state = this.db.prepare("SELECT state FROM runs WHERE id=?").get(runId)?.state;
+            // A stopped process exits non-zero. Only a failure needs its cause.
+            this.record(runId, "run_ended", {
+              state,
+              ...(state === "failed" ? { reason: err || "claude_closed" } : {}),
+            });
+          });
+          this.turns.delete(runId);
+          this.finishShutdown();
+          this.scheduleDrain();
+        },
       },
-    });
+      commands
+        ? { commands, env: workspace.taskBranch ? this.scriptEnv(workspace) : {} }
+        : undefined,
+    );
     this.sessions.set(runId, session);
     // A later backend uses this to stop or release the agent if this one dies first.
     const pgid = processId(session.pid);

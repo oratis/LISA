@@ -77,6 +77,7 @@
     git_worktree_unavailable: ft("无法创建 worktree：请确认工作区是已有提交、位于分支上的 Git 仓库根目录。"),
     base_requires_worktree: ft("只有新建 worktree 时才能指定基线。"),
     invalid_concurrency: ft("并发数须在 1 到 8 之间。"),
+    workbench_requires_claude: ft("只有 Claude Code 支持运行命令。"),
   };
   const phase = {
     queued: ft("排队中"),
@@ -644,6 +645,7 @@
     const queues = cap.features?.includes("run-queue");
     const worktrees = cap.features?.includes("task-worktrees") && !cap.workspaces.find((w) => w.id === wid)?.checkpoints;
     $("isolation-row").hidden = !worktrees;
+    $("workbench-row").hidden = !!actions.append || !provider?.tools?.includes("workbench");
     $("start").disabled = blocked || !$("prompt").value.trim() || !wid || cap.workspaces.find((w) => w.id === wid)?.archived || !cap.control || !!unavailable ||
       (cap.agents && !(provider?.start || (queues && provider?.queue))) || (!queues && runs.some((x) => ["queued", "preparing", "running", "waiting", "approval", "cancelling"].includes(x.state)));
     $("follow").disabled = blocked || !actions.append || !$("prompt").value.trim();
@@ -868,6 +870,7 @@
       ...(cap.agents ? { agent: $("agent").value } : {}),
       ...(!$("isolation-row").hidden && $("isolation").checked ? { isolation: "worktree", ...($("base").value.trim() ? { base: $("base").value.trim() } : {}) } : {}),
       ...(cap.features?.includes("run-queue") ? { queue: true } : {}),
+      ...(!$("workbench-row").hidden && $("workbench").checked ? { tools: "workbench" } : {}),
     }));
   };
   $("follow").onclick = () => {

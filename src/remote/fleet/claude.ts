@@ -8,7 +8,10 @@ import { buildMacosSeatbeltPolicy } from "../../sandbox/macos.js";
 import { sandboxProtections } from "../../sandbox/protect.js";
 import { FleetError } from "./types.js";
 
-const TOOLS = ["Read", "Edit", "Write"];
+const FILE_TOOLS = ["Read", "Edit", "Write"];
+/** The workbench tier adds commands: each one is approved, and still runs inside the sandbox. */
+const COMMAND_TOOLS = ["Bash"];
+const MAX_COMMAND = 4000;
 const MAX_LINE = 512 * 1024;
 export interface Approval {
   id: string;
@@ -33,9 +36,25 @@ export interface ClaudeSession {
   decide(id: string, allow: boolean): void;
   cancel(): void;
 }
+export interface ClaudeStartOptions {
+  /** Let the agent run commands, each approved, confined to its workspace. */
+  commands?: boolean;
+  /** Extra variables for the agent and its commands (a task worktree's port, say). */
+  env?: Record<string, string>;
+}
 export interface ClaudeRunner {
   reason(): string | null;
-  start(cwd: string, events: ClaudeEvents): ClaudeSession;
+  start(cwd: string, events: ClaudeEvents, options?: ClaudeStartOptions): ClaudeSession;
+}
+/** A command request: plain text of bounded size. Where it may write is the sandbox's job. */
+function commandInput(input: unknown): boolean {
+  const command = (input as { command?: unknown } | undefined)?.command;
+  return (
+    typeof command === "string" &&
+    !!command.trim() &&
+    command.length <= MAX_COMMAND &&
+    !command.includes("\0")
+  );
 }
 
 // Resolve existing ancestors even for a Write creating a new file. Never approve a
@@ -101,7 +120,8 @@ export class LocalClaude implements ClaudeRunner {
     if (!process.env.ANTHROPIC_API_KEY) return "claude_api_key_required";
     return null;
   }
-  start(cwd: string, events: ClaudeEvents): ClaudeSession {
+  start(cwd: string, events: ClaudeEvents, options: ClaudeStartOptions = {}): ClaudeSession {
+    const TOOLS = options.commands ? [...FILE_TOOLS, ...COMMAND_TOOLS] : FILE_TOOLS;
     const reason = this.reason();
     if (reason) throw new FleetError(503, reason);
     const binary = fs.realpathSync(detectClaudeBinary()!);
@@ -144,7 +164,9 @@ export class LocalClaude implements ClaudeRunner {
     ])
       policy += "\n(deny file-read-data file-write* (subpath " + q(dir) + "))";
     const env: NodeJS.ProcessEnv = {
-      PATH: "/usr/bin:/bin",
+      // Commands find toolchains installed outside the home folder, which stays unreadable.
+      PATH: options.commands ? "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin" : "/usr/bin:/bin",
+      ...(options.commands ? (options.env ?? {}) : {}),
       TMPDIR: scratch,
       CLAUDE_CONFIG_DIR: scratch,
       // Current Claude Code keeps internal files under /tmp unless told otherwise.
@@ -223,7 +245,11 @@ export class LocalClaude implements ClaudeRunner {
     const settle = (id: string, allow: boolean, expired = false) => {
       if (!pending || pending.request.id !== id) throw new FleetError(409, "stale_approval");
       const { request, cliId } = pending;
-      const valid = Date.now() < request.expiresAt && projectFile(cwd, request.input.file_path);
+      const valid =
+        Date.now() < request.expiresAt &&
+        (COMMAND_TOOLS.includes(request.tool)
+          ? commandInput(request.input)
+          : projectFile(cwd, request.input.file_path));
       response(cliId, allow && valid, request.input);
       pending = undefined;
       clearTimeout(approvalTimer);
@@ -260,14 +286,20 @@ export class LocalClaude implements ClaudeRunner {
               r.subtype !== "can_use_tool" ||
               !TOOLS.includes(r.tool_name) ||
               pending ||
-              !projectFile(cwd, r.input?.file_path) ||
+              !(COMMAND_TOOLS.includes(r.tool_name)
+                ? commandInput(r.input)
+                : projectFile(cwd, r.input?.file_path)) ||
               JSON.stringify(r.input).length > 16384
             ) {
               response(msg.request_id, false, {});
               if (r.subtype === "can_use_tool")
                 events.blocked?.(
                   String(r.tool_name).slice(0, 64),
-                  typeof r.input?.file_path === "string" ? r.input.file_path.slice(0, 512) : "",
+                  typeof r.input?.file_path === "string"
+                    ? r.input.file_path.slice(0, 512)
+                    : typeof r.input?.command === "string"
+                      ? r.input.command.slice(0, 200)
+                      : "",
                 );
               continue;
             }

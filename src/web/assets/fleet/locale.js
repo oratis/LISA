@@ -336,6 +336,8 @@
   "脚本未信任：任务 worktree 不会运行它们": "Scripts not trusted: task worktrees will not run them",
   "撤销信任": "Revoke trust",
   "信任以上脚本": "Trust these scripts",
+  "允许运行命令（每条单独审批，在沙箱内）": "Allow commands (each approved, inside the sandbox)",
+  "只有 Claude Code 支持运行命令。": "Only Claude Code can run commands.",
   "这些脚本会在每个任务 worktree 中运行：只能写入该 worktree，不能读取 LISA 数据，可以访问网络。内容变化后需要重新信任。确认信任？": "These scripts will run in each task worktree. They can write only to that worktree, cannot read LISA's data, and can use the network. Any change to them needs trust again. Trust them?"
 };
   const text = (source) => language === "zh-CN" ? source : english[source] ?? source;

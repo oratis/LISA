@@ -302,3 +302,75 @@ test("this Mac's own tasks have a stable host id and survive the remote-control 
     await f.close();
   }
 });
+
+test("the workbench tier lets Claude run approved commands, with the worktree's port", async () => {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "fleet-bench-")));
+  const seen: { commands?: boolean; env?: Record<string, string> }[] = [];
+  let events: ClaudeEvents | undefined;
+  const runner: ClaudeRunner = {
+    reason: () => null,
+    start(_cwd, e, options) {
+      seen.push(options ?? {});
+      events = e;
+      return { send() {}, decide() {}, cancel: () => e.exit("") };
+    },
+  };
+  const svc = new FleetHostService(path.join(dir, "home"), runner, {
+    codexWorkspace: runner,
+  });
+  try {
+    const a = repo(dir, "alpha");
+    const ws = svc.register("Alpha", a.root);
+    const peer = {
+      hostId: "a".repeat(32),
+      deviceId: "b".repeat(32),
+      workspaces: [ws.id],
+      control: true,
+    };
+    const body = (extra: object) => ({
+      operationId: crypto.randomUUID(),
+      hostId: peer.hostId,
+      workspaceId: ws.id,
+      text: "Run the tests",
+      ...extra,
+    });
+    assert.throws(
+      () => svc.mutate(peer, HOST_API + "/runs", body({ tools: "everything" })),
+      /invalid_tools/,
+    );
+    assert.throws(
+      () =>
+        svc.mutate(
+          peer,
+          HOST_API + "/runs",
+          body({ tools: "workbench", agent: "codex-workspace" }),
+        ),
+      /workbench_requires_claude/,
+    );
+    const start = body({ tools: "workbench", isolation: "worktree" });
+    svc.mutate(peer, HOST_API + "/runs", start);
+    assert.equal(seen[0]!.commands, true);
+    assert.match(seen[0]!.env!.LISA_PORT!, /^\d+$/);
+    assert.equal(seen[0]!.env!.CONDUCTOR_PORT, seen[0]!.env!.LISA_PORT);
+    events!.approval({
+      id: crypto.randomUUID(),
+      tool: "Bash",
+      input: { command: "npm test -- --watch=false" },
+      expiresAt: Date.now() + 10_000,
+    });
+    const page = svc.read(peer, HOST_API + "/runs/" + start.operationId + "/events") as Page & {
+      events: { type: string; tool?: string; target?: string }[];
+    };
+    const asked = page.events.find((e) => e.type === "approval_requested")!;
+    assert.deepEqual([asked.tool, asked.target], ["Bash", "npm test -- --watch=false"]);
+    // A run without the tier gets files only.
+    const plain = body({});
+    svc.configureConcurrency(2);
+    svc.mutate(peer, HOST_API + "/runs", { ...plain, isolation: "worktree" });
+    assert.equal(seen.length, 2);
+    assert.notEqual(seen[1]?.commands, true);
+  } finally {
+    await svc.shutdown();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

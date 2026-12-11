@@ -57,6 +57,7 @@
                 <label for="agent" data-i18n="执行智能体">Agent</label><select id="agent"><option value="claude-code">Claude Code</option></select>
                 <label for="prompt" data-i18n="任务指令">Instructions</label>
                 <textarea id="prompt" required maxlength="16000" rows="5" data-i18n-placeholder="描述你希望完成的事情…" placeholder="What would you like to get done?"></textarea>
+                <label id="workbench-row" class="check" hidden><input id="workbench" type="checkbox" /> <span data-i18n="允许运行命令（每条单独审批，在沙箱内）">Allow commands (each approved, inside the sandbox)</span></label>
                 <div id="isolation-row" class="isolation" hidden>
                   <label class="check"><input id="isolation" type="checkbox" checked /> <span data-i18n="为此任务新建 worktree 与分支">Give this task its own worktree and branch</span></label>
                   <label for="base" data-i18n="基线（可选，默认当前提交）">Base (optional, defaults to the current commit)</label>
