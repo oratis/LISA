@@ -47,6 +47,7 @@ export interface ParsedArgs {
     | "reachout"
     | "sense"
     | "agents"
+    | "fleet"
     | "pair"
     | "mail"
     | "kb"
@@ -96,6 +97,7 @@ const PASSTHROUGH_SUBCOMMANDS = new Set([
   "warden",
   "reve",
   "telemetry",
+  "fleet",
   "mcp",
   "recipes",
   // `pair --host <tailnet> --port N --name <label>`: --host/--port are global
@@ -339,6 +341,7 @@ function parseArgvOnce(argv: string[], dataSubcommands: boolean): ParsedArgs {
       first === "reachout" ||
       first === "sense" ||
       first === "agents" ||
+      first === "fleet" ||
       first === "pair" ||
       first === "mail" ||
       first === "kb" ||

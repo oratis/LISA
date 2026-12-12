@@ -1,6 +1,6 @@
 {
   "name": "@oratis/lisa",
-  "version": "0.34.0",
+  "version": "0.35.0",
   "description": "An open-source AI Personal Assistant for planning, writing and personal knowledge, with Cloud and local Mac modes.",
   "keywords": [
     "ai",
@@ -84,6 +84,8 @@
     "@anthropic-ai/sdk": "^1.10.0",
     "@google/genai": "^3.6.1",
     "@modelcontextprotocol/sdk": "^1.32.2",
+    "@xterm/addon-fit": "^0.11.0",
+    "@xterm/xterm": "^6.0.0",
     "imapflow": "^2.12.1",
     "music-metadata": "^12.7.0",
     "openai": "^7.60.0",

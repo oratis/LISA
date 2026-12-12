@@ -13,7 +13,7 @@
 
 **开源 AI Personal Assistant（个人 AI 助手），帮助你规划、写作和整理个人知识。** 用 Lisa 规划一天、起草消息、整理个人知识库，或在 Mac 上协调编程 agent。可以使用托管的 LISA Cloud 聊天，也可以自行运行、选择模型。
 
-[官网](https://meetlisa.ai) · [使用指南](docs/GUIDE.zh-CN.md) · [0.34.0 更新内容](docs/RELEASE_v0.34.0.md) · [最新版本](https://github.com/oratis/LISA/releases/latest) · [路线图](docs/PLAN_ALWAYS_ON_UPGRADE_2026-09-30.md)
+[官网](https://meetlisa.ai) · [使用指南](docs/GUIDE.zh-CN.md) · [0.35.0 更新内容](docs/RELEASE_v0.35.0.md) · [最新版本](https://github.com/oratis/LISA/releases/latest) · [路线图](docs/PLAN_ALWAYS_ON_UPGRADE_2026-09-30.md)
 
 <p align="center">
   <a href="https://www.youtube.com/watch?v=QggT1pvKpBU"><img src="assets/demo-thumbnail.png" alt="在 YouTube 观看 LISA 0.32 影片" width="860"></a><br>
@@ -62,7 +62,7 @@ Web 工作区首次打开时会请你填入一把模型密钥，并保存到本�
 - **从日常任务开始。** 规划、写作和想法入口先生成可编辑草稿；聊天支持流式回复、工具活动、历史、取消与重试。
 - **积累长期上下文。** 同一实例中的身份、记忆、观点和日记以文件保存，跨会话延续；回顾与反思可以更新愿望和技能。Rêve 列出每次变更、对应的对话来源，以及可恢复的上一版本。
 - **维护个人知识库。** 保存链接，导入受支持的文章与视频字幕，检索带链接的 wiki，并从已配置的信息源生成简报。
-- **跨 Mac 协调编程 agent。** Control 可观察本机上受支持的 Claude Code、Codex、OpenCode 和 Aider 会话。Fleet 在你逐个授权的工作区启动 Claude Code（本机或已配对的另一台 Mac），记录可断线补读的任务时间线，并在隔离 worktree 中保存每轮文件改动。可以复核已结束的轮次、交给 Claude 或 Codex、恢复单个文件，或确认合并到源分支，每一步都先给出预览。Pocket 默认只读查看被分享的任务，单独授权后才能做审批决定。参见 [Fleet 设置与限制](docs/FLEET.md)。
+- **在本机或已配对的 Mac 上并行运行编程 agent。** Control 可观察 Claude Code、Codex、Cursor CLI、Gemini CLI、OpenCode 和 Aider 会话。Fleet 可同时运行多个 Claude Code 或 Codex 任务，每个任务有自己的 worktree 和分支，由仓库脚本准备环境，在系统沙箱内运行，每次改文件和执行命令都需要批准。可以对 diff 行评论、创建拉取请求并跟踪检查、预览应用、打开终端、比较多个方案，并只凭证据标为完成；Lisa、`lisa fleet`、MCP 和手机都能驱动它，需要你处理的事集中在一个队列里。参见 [Fleet 设置与限制](docs/FLEET.md)。
 - **连接本地工作流。** 二十二种只读来源连接器覆盖文档、任务、日历、邮件和设计工具，包括 Box 文件、Obsidian 保险库、指定飞书文档及 T3 项目的线程列表；Dashboard 展示各项已保存的授权状态。在聊天中通过 `/connectors` 浏览、授权账号并选择允许读取的资源；可用性取决于本机 OAuth 配置，Apple 日历和提醒事项需要 Swift 工具链。MCP、skills、插件和消息渠道均可选配。参见[连接器设置](docs/PLAN_CONNECTOR_EXPANSION_2026-11-07.md)。
 - **按需分享截图上下文。** 默认只截图；专用操作可采集前台窗口文字和坐标，预览后单独勾选才发送。缺少权限时仍可只发图片。
 - **给 Lisa 独立工作时间。** 持久目标、例程与本地 watcher，支持保存运行记录、取消和恢复。聊天创建的任务默认关闭，需要你启用；托管任务默认关闭，未接入审批的任务副作用会被拒绝。
@@ -88,11 +88,11 @@ Warden 尚未覆盖全部执行入口，也不能替代操作系统沙箱。凭�
 
 ## 开发状态
 
-**v0.34.0** 新增 Web 与 iOS Tasks 视图及隔离产物预览、Warden 全链路加固与 Ed25519 签名审批/溯源、Portable LISA MCP 服务与 Recipe Gallery、Improve LISA M0/M1 个人能力与安全回滚、Cursor/Gemini CLI 调度、Mac 独立 Room 窗口与房间自主布置，以及零外发本地遥测账本。详见[发布说明](docs/RELEASE_v0.34.0.md)及[更新日志](CHANGELOG.md)。
+**v0.35.0** 把 Fleet 做成编程 agent 工作台：本机任务、多任务并行且各有 worktree、仓库准备脚本、沙箱内的命令档、审查评论、拉取请求与 CI 自动修复、终端与实时预览、“需要我”队列，以及由 Lisa、命令行和 MCP 驱动。详见[发布说明](docs/RELEASE_v0.35.0.md)及[更新日志](CHANGELOG.md)。
 
 | 方向 | 当前状态 |
 | --- | --- |
-| Mac app、CLI 与自托管 Web | 0.34.0 新增 Tasks UI、Portable MCP、Recipe Gallery、Improve LISA M0/M1、Warden 加固、Mac 云工作区与独立 Room 窗口 |
+| Mac app、CLI 与自托管 Web | 0.35.0 新增 Fleet 工作台：本机并行任务、worktree 脚本、审查与拉取请求、终端、预览、“需要我”队列、`lisa fleet` 与 MCP 控制 |
 | Fleet：时间线、每轮 diff、交接、文件恢复、确认合并、清理与配额 | 已随 Mac/CLI 0.32.0 发布。使用真实 Claude 供应商的第二台 Mac 验收已通过；新建文件 Write 与远程 Codex 实测不在该验收范围内。在 Pocket 查看被分享的任务需要包含该功能的 Pocket 版本 |
 | Mac 连接与账号会话 | 已实现局域网/中继恢复、会话续期和撤销；真机 iPhone 网络切换验收仍待完成 |
 | Lisa Pocket（iOS） | **1.4 已在美区 App Store 上架**（2026 年 11 月 15 日发布），包含 Room 与 iPad 更新。增加多 Mac 切换和任务审批的完整扩展构建仍在内部 TestFlight |

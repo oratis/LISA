@@ -161,3 +161,18 @@ describe("PortableLisaMcpServer (stdio + Streamable HTTP)", () => {
     }
   });
 });
+
+test("fleet tools appear only with their scopes; writing them needs fleet:write", () => {
+  const plain = new PortableLisaMcpServer({ scopes: parseScopes(undefined) });
+  assert.ok(!plain.listTools().some((t) => t.name.startsWith("lisa_fleet_")));
+  const reader = new PortableLisaMcpServer({ scopes: parseScopes("fleet:read") });
+  assert.deepEqual(
+    reader
+      .listTools()
+      .map((t) => t.name)
+      .filter((n) => n.startsWith("lisa_fleet_")),
+    ["lisa_fleet_list", "lisa_fleet_read", "lisa_fleet_wait"],
+  );
+  const writer = new PortableLisaMcpServer({ scopes: parseScopes("fleet:read,fleet:write") });
+  assert.ok(writer.listTools().some((t) => t.name === "lisa_fleet_start"));
+});

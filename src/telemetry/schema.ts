@@ -340,6 +340,7 @@ export const DISPATCH_AGENT_KINDS = keysOfExhaustive<DispatchAgentKind>({
   cursor: true,
   gemini: true,
   copilot: true,
+  pi: true,
 });
 export const QUOTA_TIERS = keysOfExhaustive<QuotaTier>({
   free: true,
@@ -379,6 +380,7 @@ export const CLI_COMMANDS = keysOfExhaustive<CliCommand>({
   reachout: true,
   sense: true,
   agents: true,
+  fleet: true,
   pair: true,
   mail: true,
   kb: true,

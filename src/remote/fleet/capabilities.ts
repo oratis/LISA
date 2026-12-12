@@ -6,6 +6,8 @@ export interface FleetActions {
   approve: boolean;
   resume: boolean;
   handoff: boolean;
+  /** A draft waits for this: start it. */
+  launch?: boolean;
 }
 export type FleetAgent = "claude-code" | "codex" | "codex-workspace";
 export const observedActions: FleetActions = {
@@ -28,7 +30,11 @@ export function runActions(
   return {
     ...observedActions,
     append: active && agent !== "codex" && state === "waiting",
-    cancel: active && ["running", "waiting", "approval"].includes(state),
+    // A queued run has no process yet: withdrawing it only needs control.
+    cancel:
+      (active && ["preparing", "running", "waiting", "approval"].includes(state)) ||
+      (control && (state === "queued" || state === "draft")),
+    launch: control && state === "draft",
     approve: active && agent !== "codex" && state === "approval" && pending,
     // The host may separately offer a new continuation after verifying the old process stopped.
     handoff: control && !live && ["completed", "cancelled", "failed"].includes(state) && context,

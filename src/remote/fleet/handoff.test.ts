@@ -186,13 +186,22 @@ test("host capabilities distinguish scoped external observations, live adapters 
       },
     };
     f.observe([ext, { ...ext, cwd: f.source }, { ...ext, controllable: "pty" }]);
+    f.svc.configureConcurrency(1);
     f.svc.mutate(f.peer, HOST_API + "/runs", f.start);
     const providers = (
-      f.svc.read(f.peer, HOST_API + "/capabilities") as { agents: { start: boolean }[] }
+      f.svc.read(f.peer, HOST_API + "/capabilities") as {
+        agents: { start: boolean; queue: boolean; unavailable: string | null }[];
+      }
     ).agents;
     assert.ok(
       providers.every((a) => !a.start),
-      "an occupied host advertises no new starts, including to other controllers",
+      "a host with every slot taken advertises no new starts, including to other controllers",
+    );
+    const usable = providers.filter((a) => !a.unavailable);
+    assert.ok(usable.length > 0);
+    assert.ok(
+      usable.every((a) => a.queue),
+      "a new task can still wait its turn",
     );
     let actions = f.read().capabilities;
     assert.equal(actions.observe, true);

@@ -13,7 +13,7 @@
 
 **An open-source AI Personal Assistant for planning, writing and personal knowledge.** Plan a day, draft a message, build a personal knowledge base, or coordinate coding agents from your Mac. Use LISA Cloud for hosted chat, or run your own instance with your choice of model.
 
-[Website](https://meetlisa.ai) · [Guide](docs/GUIDE.md) · [What's new in 0.34.0](docs/RELEASE_v0.34.0.md) · [Latest release](https://github.com/oratis/LISA/releases/latest) · [Roadmap](docs/PLAN_ALWAYS_ON_UPGRADE_2026-09-30.md)
+[Website](https://meetlisa.ai) · [Guide](docs/GUIDE.md) · [What's new in 0.35.0](docs/RELEASE_v0.35.0.md) · [Latest release](https://github.com/oratis/LISA/releases/latest) · [Roadmap](docs/PLAN_ALWAYS_ON_UPGRADE_2026-09-30.md)
 
 <p align="center">
   <a href="https://www.youtube.com/watch?v=QggT1pvKpBU"><img src="assets/demo-thumbnail.png" alt="Watch the LISA 0.32 film on YouTube" width="860"></a><br>
@@ -62,7 +62,7 @@ Anthropic, OpenAI, Gemini, OpenAI-compatible services and local models are suppo
 - **Start with everyday work.** Planning, writing and idea starters open editable drafts. Chat supports streaming replies, tool activity, history, cancellation and retry.
 - **Build lasting context.** File-backed identity, memories, opinions and journals evolve across sessions within the same instance. Review and reflection can update Lisa's desires and skills; Rêve lists what changed, with its source conversation and a recoverable previous version.
 - **Keep a personal knowledge base.** Save links, ingest supported articles and video transcripts, search a linked wiki, and generate briefs from configured feeds.
-- **Coordinate coding agents across Macs.** Control observes supported Claude Code, Codex, OpenCode and Aider sessions on this Mac. Fleet starts Claude Code in workspaces you authorize one at a time, on this Mac or a paired one, and keeps a reconnectable task timeline with per-turn file diffs in isolated worktrees. Review a finished turn, hand it to Claude or Codex, restore a single file, or confirm a merge into the source branch; each step shows a preview first. Pocket follows shared tasks read-only by default, and a separate grant enables approval decisions. See [Fleet setup and limits](docs/FLEET.md).
+- **Run coding agents in parallel, on this Mac or a paired one.** Control observes Claude Code, Codex, Cursor CLI, Gemini CLI, OpenCode and Aider sessions. Fleet runs several Claude Code or Codex tasks at once, each in its own worktree and branch set up by the repository's scripts, inside an OS sandbox with every edit and command approved. Comment on diff lines, open a pull request and follow its checks, preview the app, open a terminal, compare variants, and mark work done only on evidence; Lisa, `lisa fleet`, MCP and the phone can drive it, and what needs you is in one queue. See [Fleet setup and limits](docs/FLEET.md).
 - **Connect your local workflow.** Twenty-two read-only source connectors cover documents, tasks, calendars, mail and design tools, including Box files, Obsidian vaults, selected Feishu documents and T3 project thread lists. Dashboard lists their saved authorization status; browse `/connectors` in chat, authorize an account and choose what Lisa may read. Availability depends on local OAuth configuration, and Apple Calendar and Reminders require a Swift toolchain. MCP servers, skills, plugins and messaging channels remain optional. See [connector setup](docs/PLAN_CONNECTOR_EXPANSION_2026-11-07.md).
 - **Choose screenshot context.** Default capture is image-only; an explicit action collects front-window text and coordinates for preview, with a separate checkbox before sending. Missing permission keeps the image-only path.
 - **Give Lisa time to work.** Durable goals, routines and local watchers come with saved runs, cancellation and recovery. Tasks drafted in chat stay off until you enable them. Hosted tasks remain off by default; task side effects without an approval integration are denied.
@@ -88,11 +88,11 @@ The **reach-out gate** applies source controls, quiet hours, deduplication and b
 
 ## Development status
 
-**v0.34.0** adds Web and iOS Tasks views with contained artifact previews, hardened Warden with Ed25519 challenge-bound approvals and provenance tracking, Portable LISA MCP server and Recipe Gallery, Improve LISA M0/M1 personal capabilities, Cursor and Gemini CLI dispatch, a dedicated Mac Room window, and a zero-egress local telemetry ledger. See the [release notes](docs/RELEASE_v0.34.0.md) and [changelog](CHANGELOG.md).
+**v0.35.0** turns Fleet into a coding-agent workbench: tasks on this Mac, several at once in their own worktrees, repository setup scripts, a sandboxed command tier, review comments, pull requests with CI auto-fix, a terminal and live preview, a needs-me queue, and control from Lisa, the CLI and MCP. See the [release notes](docs/RELEASE_v0.35.0.md) and [changelog](CHANGELOG.md).
 
 | Area | Status |
 | --- | --- |
-| Mac app, CLI and self-hosted web | 0.34.0 adds Tasks UI, Portable MCP, Recipe Gallery, Improve LISA M0/M1, Warden hardening, Mac Cloud workspace, and Room window |
+| Mac app, CLI and self-hosted web | 0.35.0 adds the Fleet workbench: parallel tasks on this Mac, worktree scripts, review and pull requests, terminal, preview, needs-me, `lisa fleet` and MCP control |
 | Fleet: timelines, per-turn diffs, handoffs, file restore, confirmed merge, cleanup and quotas | Shipped in Mac/CLI 0.32.0. A second-Mac acceptance run with a live Claude provider passed; new-file Write and live remote Codex were not part of it. Viewing shared tasks in Pocket needs a Pocket build that includes it |
 | Mac connections and account sessions | LAN/relay recovery, session renewal and revocation are implemented. Network-switch acceptance on a physical iPhone is still pending |
 | Lisa Pocket (iOS) | **1.4 is live** on the US App Store, released November 15, 2026, with the Room and iPad refresh. The complete-extension build, which adds multi-Mac switching and task approvals, remains in internal TestFlight |

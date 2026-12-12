@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
@@ -8,7 +8,15 @@ import { buildMacosSeatbeltPolicy } from "../../sandbox/macos.js";
 import { sandboxProtections } from "../../sandbox/protect.js";
 import { FleetError } from "./types.js";
 
-const TOOLS = ["Read", "Edit", "Write"];
+const FILE_TOOLS = ["Read", "Edit", "Write"];
+/** The workbench tier adds commands: each one is approved, and still runs inside the sandbox. */
+const COMMAND_TOOLS = ["Bash"];
+/** No effect outside the agent: a plan it keeps, and (workbench) subagents whose own calls are still approved. */
+/** Plan mode ends with this request: approving it lets the agent start on the plan. */
+const PLAN_EXIT = "ExitPlanMode";
+const PLAN_TOOLS = ["TodoWrite"],
+  SUBAGENT_TOOLS = ["Task"];
+const MAX_COMMAND = 4000;
 const MAX_LINE = 512 * 1024;
 export interface Approval {
   id: string;
@@ -18,12 +26,24 @@ export interface Approval {
 }
 /** How a permission request ended. `invalid`: allowed too late or after its target changed. */
 export type ApprovalOutcome = "allowed" | "denied" | "expired" | "withdrawn" | "invalid";
+/** What a turn cost, as the CLI reports it, and whether it stopped at a usage limit. */
+export interface TurnUsage {
+  costUsd?: number;
+  inputTokens?: number;
+  outputTokens?: number;
+  rateLimited?: boolean;
+}
+/** Progress the agent shows on its own: its plan, or a subagent it started. */
+export type AgentProgress =
+  | { kind: "plan"; items: { content: string; status: string }[] }
+  | { kind: "subagent"; description: string };
 export interface ClaudeEvents {
   /** A request opens with `request`. It closes with null and the way it ended. */
   approval(request: Approval | null, closed?: { id: string; outcome: ApprovalOutcome }): void;
   /** A tool call that the workspace policy refused without asking anyone. */
   blocked?(tool: string, target: string): void;
-  result(text: string, error: boolean): void;
+  result(text: string, error: boolean, usage?: TurnUsage): void;
+  progress?(p: AgentProgress): void;
   exit(error: string): void;
 }
 export interface ClaudeSession {
@@ -33,9 +53,31 @@ export interface ClaudeSession {
   decide(id: string, allow: boolean): void;
   cancel(): void;
 }
+export interface ClaudeStartOptions {
+  /** Let the agent run commands, each approved, confined to its workspace. */
+  commands?: boolean;
+  /** Extra variables for the agent and its commands (a task worktree's port, say). */
+  env?: Record<string, string>;
+  /** Start in plan mode: the agent reads and plans; its plan is approved before any edit. */
+  plan?: boolean;
+}
 export interface ClaudeRunner {
   reason(): string | null;
-  start(cwd: string, events: ClaudeEvents): ClaudeSession;
+  start(cwd: string, events: ClaudeEvents, options?: ClaudeStartOptions): ClaudeSession;
+}
+function planInput(input: unknown): boolean {
+  const plan = (input as { plan?: unknown } | undefined)?.plan;
+  return typeof plan === "string" && plan.length <= 12000;
+}
+/** A command request: plain text of bounded size. Where it may write is the sandbox's job. */
+function commandInput(input: unknown): boolean {
+  const command = (input as { command?: unknown } | undefined)?.command;
+  return (
+    typeof command === "string" &&
+    !!command.trim() &&
+    command.length <= MAX_COMMAND &&
+    !command.includes("\0")
+  );
 }
 
 // Resolve existing ancestors even for a Write creating a new file. Never approve a
@@ -66,14 +108,62 @@ function projectFile(cwd: string, value: unknown): boolean {
   return true;
 }
 
+function linuxSandbox(): boolean {
+  try {
+    return spawnSync("bwrap", ["--version"], { stdio: "ignore" }).status === 0;
+  } catch {
+    return false;
+  }
+}
+/**
+ * The Linux equivalent of the Seatbelt profile: the system read-only, the
+ * home folder hidden, the workspace and a scratch folder writable, LISA's own
+ * data and Warden's state replaced by empty folders, the workspace's .git
+ * read-only. Network stays on so the agent can reach its model.
+ */
+export function bubblewrapArgs(opts: {
+  cwd: string;
+  scratch: string;
+  binary: string;
+  deny: string[];
+}) {
+  const args = [
+    "--ro-bind",
+    "/",
+    "/",
+    "--dev",
+    "/dev",
+    "--proc",
+    "/proc",
+    "--die-with-parent",
+    "--new-session",
+  ];
+  const home = os.homedir();
+  if (home && home !== "/") args.push("--tmpfs", home);
+  for (const dir of opts.deny) if (fs.existsSync(dir)) args.push("--tmpfs", dir);
+  // The binary may live under the hidden home folder; bring back just its directory, read-only.
+  const binDir = path.dirname(opts.binary);
+  args.push("--ro-bind", binDir, binDir);
+  args.push("--bind", opts.scratch, opts.scratch, "--bind", opts.cwd, opts.cwd);
+  const git = path.join(opts.cwd, ".git");
+  if (fs.existsSync(git)) args.push("--ro-bind", git, git);
+  args.push("--chdir", opts.cwd);
+  return args;
+}
+
 export class LocalClaude implements ClaudeRunner {
   constructor(
     private readonly home: string,
     private readonly port: number,
   ) {}
   reason(): string | null {
-    if (process.platform !== "darwin" || !fs.existsSync("/usr/bin/sandbox-exec"))
-      return "mac_sandbox_required";
+    // macOS confines the agent with Seatbelt, Linux with bubblewrap. Without
+    // either, the agent does not run at all: never unconfined.
+    if (
+      !(process.platform === "darwin" && fs.existsSync("/usr/bin/sandbox-exec")) &&
+      !(process.platform === "linux" && linuxSandbox())
+    )
+      return process.platform === "linux" ? "linux_bubblewrap_required" : "mac_sandbox_required";
     const binary = detectClaudeBinary();
     if (!binary) return "claude_not_installed";
     // An interpreter opens its script again under Seatbelt. This adapter
@@ -84,6 +174,8 @@ export class LocalClaude implements ClaudeRunner {
         const magic = Buffer.alloc(4);
         fs.readSync(fd, magic, 0, magic.length, 0);
         const nativeHeaders = [
+          // ELF, the standalone Linux executable.
+          "7f454c46",
           "feedfacf",
           "cffaedfe",
           "cafebabe",
@@ -101,7 +193,13 @@ export class LocalClaude implements ClaudeRunner {
     if (!process.env.ANTHROPIC_API_KEY) return "claude_api_key_required";
     return null;
   }
-  start(cwd: string, events: ClaudeEvents): ClaudeSession {
+  start(cwd: string, events: ClaudeEvents, options: ClaudeStartOptions = {}): ClaudeSession {
+    const TOOLS = [
+      ...FILE_TOOLS,
+      ...(options.commands ? COMMAND_TOOLS : []),
+      ...(options.plan ? [PLAN_EXIT] : []),
+    ];
+    const PASSIVE = options.commands ? [...PLAN_TOOLS, ...SUBAGENT_TOOLS] : PLAN_TOOLS;
     const reason = this.reason();
     if (reason) throw new FleetError(503, reason);
     const binary = fs.realpathSync(detectClaudeBinary()!);
@@ -144,7 +242,9 @@ export class LocalClaude implements ClaudeRunner {
     ])
       policy += "\n(deny file-read-data file-write* (subpath " + q(dir) + "))";
     const env: NodeJS.ProcessEnv = {
-      PATH: "/usr/bin:/bin",
+      // Commands find toolchains installed outside the home folder, which stays unreadable.
+      PATH: options.commands ? "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin" : "/usr/bin:/bin",
+      ...(options.commands ? (options.env ?? {}) : {}),
       TMPDIR: scratch,
       CLAUDE_CONFIG_DIR: scratch,
       // Current Claude Code keeps internal files under /tmp unless told otherwise.
@@ -165,18 +265,30 @@ export class LocalClaude implements ClaudeRunner {
       "--permission-prompt-tool",
       "stdio",
       "--permission-mode",
-      "default",
+      options.plan ? "plan" : "default",
       "--no-session-persistence",
       "--setting-sources",
       "",
       "--strict-mcp-config",
       "--disable-slash-commands",
       "--tools",
-      TOOLS.join(","),
+      [...TOOLS, ...PASSIVE].join(","),
       "--settings",
-      JSON.stringify({ disableAllHooks: true, permissions: { ask: TOOLS } }),
+      JSON.stringify({ disableAllHooks: true, permissions: { ask: TOOLS, allow: PASSIVE } }),
     ];
-    const proc = spawn("/usr/bin/sandbox-exec", ["-p", policy, binary, ...args], {
+    const [command, argv] =
+      process.platform === "linux"
+        ? [
+            "bwrap",
+            bubblewrapArgs({
+              cwd,
+              scratch,
+              binary,
+              deny: [this.home, ...sandboxProtections().paths],
+            }).concat(binary, args),
+          ]
+        : ["/usr/bin/sandbox-exec", ["-p", policy, binary, ...args]];
+    const proc = spawn(command, argv, {
       env,
       cwd,
       stdio: ["pipe", "pipe", "pipe"],
@@ -223,7 +335,13 @@ export class LocalClaude implements ClaudeRunner {
     const settle = (id: string, allow: boolean, expired = false) => {
       if (!pending || pending.request.id !== id) throw new FleetError(409, "stale_approval");
       const { request, cliId } = pending;
-      const valid = Date.now() < request.expiresAt && projectFile(cwd, request.input.file_path);
+      const valid =
+        Date.now() < request.expiresAt &&
+        (request.tool === PLAN_EXIT
+          ? planInput(request.input)
+          : COMMAND_TOOLS.includes(request.tool)
+            ? commandInput(request.input)
+            : projectFile(cwd, request.input.file_path));
       response(cliId, allow && valid, request.input);
       pending = undefined;
       clearTimeout(approvalTimer);
@@ -260,14 +378,22 @@ export class LocalClaude implements ClaudeRunner {
               r.subtype !== "can_use_tool" ||
               !TOOLS.includes(r.tool_name) ||
               pending ||
-              !projectFile(cwd, r.input?.file_path) ||
+              !(r.tool_name === PLAN_EXIT
+                ? planInput(r.input)
+                : COMMAND_TOOLS.includes(r.tool_name)
+                  ? commandInput(r.input)
+                  : projectFile(cwd, r.input?.file_path)) ||
               JSON.stringify(r.input).length > 16384
             ) {
               response(msg.request_id, false, {});
               if (r.subtype === "can_use_tool")
                 events.blocked?.(
                   String(r.tool_name).slice(0, 64),
-                  typeof r.input?.file_path === "string" ? r.input.file_path.slice(0, 512) : "",
+                  typeof r.input?.file_path === "string"
+                    ? r.input.file_path.slice(0, 512)
+                    : typeof r.input?.command === "string"
+                      ? r.input.command.slice(0, 200)
+                      : "",
                 );
               continue;
             }
@@ -296,13 +422,42 @@ export class LocalClaude implements ClaudeRunner {
             pending = undefined;
             clearTimeout(approvalTimer);
             events.approval(null, { id, outcome: "withdrawn" });
+          } else if (msg.type === "assistant" && Array.isArray(msg.message?.content)) {
+            for (const block of msg.message.content as Record<string, unknown>[]) {
+              if (block?.type !== "tool_use") continue;
+              const input = (block.input ?? {}) as Record<string, unknown>;
+              if (block.name === "TodoWrite" && Array.isArray(input.todos))
+                events.progress?.({
+                  kind: "plan",
+                  items: (input.todos as Record<string, unknown>[]).slice(0, 20).map((t) => ({
+                    content: String(t?.content ?? "").slice(0, 200),
+                    status: String(t?.status ?? "").slice(0, 20),
+                  })),
+                });
+              else if (block.name === "Task")
+                events.progress?.({
+                  kind: "subagent",
+                  description: String(input.description ?? input.subagent_type ?? "").slice(0, 200),
+                });
+            }
           } else if (msg.type === "result") {
-            events.result(
+            const text =
               typeof msg.result === "string"
                 ? msg.result.slice(-16000)
-                : String(msg.subtype || "No result"),
-              msg.is_error === true || msg.subtype !== "success",
-            );
+                : String(msg.subtype || "No result");
+            const usage = msg.usage ?? {};
+            const count = (n: unknown) => (typeof n === "number" && n >= 0 ? n : 0);
+            const failed = msg.is_error === true || msg.subtype !== "success";
+            events.result(text, failed, {
+              ...(typeof msg.total_cost_usd === "number" ? { costUsd: msg.total_cost_usd } : {}),
+              inputTokens:
+                count(usage.input_tokens) +
+                count(usage.cache_read_input_tokens) +
+                count(usage.cache_creation_input_tokens),
+              outputTokens: count(usage.output_tokens),
+              rateLimited:
+                failed && /usage limit|rate.?limit|limit reached|overloaded|\b429\b/i.test(text),
+            });
           }
         } catch {
           protocolError();

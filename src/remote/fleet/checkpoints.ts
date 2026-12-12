@@ -69,11 +69,52 @@ export function repositoryIdentity(root: string) {
   const st = fs.statSync(dir, { bigint: true });
   return `${fs.realpathSync.native(dir)}:${st.dev}:${st.ino}`;
 }
-/** Only the local owner can create one. A detached checkout starts at the current commit. */
-export function createCheckpointWorkspace(source: string) {
+/** A branch name for a task: readable from its request, unique by its id. */
+export function taskBranchName(request: string, id: string, issue?: number) {
+  const slug = request
+    .normalize("NFKD")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 32)
+    .replace(/-+$/, "");
+  if (issue) return `lisa/issue-${issue}-` + id.replace(/-/g, "").slice(0, 6);
+  return "lisa/" + (slug ? slug + "-" : "task-") + id.replace(/-/g, "").slice(0, 6);
+}
+/** Resolve a caller-chosen base to one commit, or the source's current commit. */
+export function resolveBase(source: string, base?: string) {
+  if (base === undefined) return git(source, ["rev-parse", "HEAD"]).toString().trim();
+  if (typeof base !== "string" || !base || base.length > 200 || /[\0\s]/.test(base))
+    throw new FleetError(400, "invalid_base");
+  try {
+    return git(source, ["rev-parse", "--verify", "--quiet", "--end-of-options", base + "^{commit}"])
+      .toString()
+      .trim();
+  } catch {
+    throw new FleetError(400, "base_not_found");
+  }
+}
+/**
+ * Only the local owner or a granted controller can create one. Without `task`
+ * the checkout is detached at the current commit; with it, a new branch starts
+ * at the chosen base so the task can later be pushed and reviewed on its own.
+ */
+export function createCheckpointWorkspace(
+  source: string,
+  task?: { branch: string; base?: string },
+) {
   const sourceIdentity = repositoryIdentity(source);
-  const base = git(source, ["rev-parse", "HEAD"]).toString().trim();
+  const base = resolveBase(source, task?.base);
   const branch = git(source, ["symbolic-ref", "HEAD"]).toString().trim();
+  if (task)
+    try {
+      git(source, ["check-ref-format", "--branch", task.branch]);
+      git(source, ["show-ref", "--verify", "--quiet", "refs/heads/" + task.branch]);
+      throw new FleetError(409, "branch_exists");
+    } catch (err) {
+      if (err instanceof FleetError) throw err;
+      if ((err as { status?: number }).status !== 1) throw new FleetError(400, "invalid_branch");
+    }
   const root = path.join(path.dirname(source), "lisa-fleet-" + crypto.randomUUID());
   // Worktree checkout otherwise runs user-configured smudge filters. Disable each driver.
   let filters = "";
@@ -93,7 +134,14 @@ export function createCheckpointWorkspace(source: string) {
     .split("\n")
     .filter(Boolean)
     .flatMap((key) => ["-c", key + (key.endsWith(".required") ? "=false" : "=")]);
-  git(source, [...flags, "worktree", "add", "--detach", root, base]);
+  git(source, [
+    ...flags,
+    "worktree",
+    "add",
+    ...(task ? ["-b", task.branch] : ["--detach"]),
+    root,
+    base,
+  ]);
   if (git(root, ["rev-parse", "HEAD"]).toString().trim() !== base)
     throw new FleetError(409, "source_changed");
   return {
@@ -102,7 +150,22 @@ export function createCheckpointWorkspace(source: string) {
     sourceIdentity,
     base,
     branch,
+    ...(task ? { taskBranch: task.branch } : {}),
   };
+}
+
+/** Undo a task worktree that never became part of the ledger. Best effort. */
+export function removeTaskWorktree(source: string, root: string, branch: string) {
+  try {
+    git(source, ["worktree", "remove", "--force", root]);
+  } catch {
+    /* already gone, or never finished */
+  }
+  try {
+    git(source, ["branch", "-D", "--end-of-options", branch]);
+  } catch {
+    /* never created */
+  }
 }
 
 /** Git objects and refs are private to a task, under the agent-denied LISA home.

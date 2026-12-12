@@ -76,6 +76,7 @@ export async function registerBuiltinIntegrations(): Promise<void> {
   await import("./shell/observer.js");
   await import("./takoapi/observer.js");
   await import("./managed/observer.js");
+  await import("./fleet/observer.js");
   await import("./pty/observer.js");
   const snapshot = new Map<string, AgentObserverFactory>();
   for (const [name, factory] of FACTORIES) {

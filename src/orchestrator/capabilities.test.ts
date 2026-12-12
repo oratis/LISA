@@ -10,13 +10,13 @@ import {
 } from "./capabilities.js";
 
 describe("capability registry", () => {
-  test("registers all 7 backends with distinct strengths and summaries", () => {
+  test("registers all 8 backends with distinct strengths and summaries", () => {
     assert.deepEqual(
       [...DISPATCH_BACKENDS],
-      ["claude", "codex", "opencode", "aider", "copilot", "cursor", "gemini"],
+      ["claude", "codex", "opencode", "aider", "copilot", "cursor", "gemini", "pi"],
     );
     const list = listAgentCapabilities();
-    assert.equal(list.length, 7);
+    assert.equal(list.length, 8);
     for (const backend of DISPATCH_BACKENDS) {
       const cap = getAgentCapability(backend);
       assert.equal(cap, AGENT_CAPABILITIES[backend]);
