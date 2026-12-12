@@ -9,6 +9,7 @@ import { reviewDiffTool } from "./review_diff.js";
 import { runChecksTool } from "./run_checks.js";
 import { prStatusTool } from "./pr_status.js";
 import { dispatchAgentTool } from "./dispatch_agent.js";
+import { fleetDraftTool, fleetTool } from "./fleet.js";
 import { runOnPlanTool } from "./run_on_plan.js";
 import { dispatchStatusTool } from "./dispatch_status.js";
 import { scheduledDispatchTool } from "./scheduled_dispatch.js";
@@ -99,6 +100,8 @@ export function buildToolRegistry(opts: ToolRegistryOptions = {}): ToolDefinitio
     prStatusTool,
     adviseNowTool,
     dispatchAgentTool,
+    fleetTool,
+    fleetDraftTool,
     runOnPlanTool,
     dispatchStatusTool,
     scheduledDispatchTool,
@@ -174,6 +177,9 @@ export const AUTONOMOUS_BLOCKED_TOOL_NAMES = new Set([
   "redeploy",
   "task",
   "dispatch_agent",
+  "fleet",
+  // A draft launches nothing, but it already makes the task's worktree and branch.
+  "fleet_draft",
   "run_on_plan",
   "signal_agent",
   "scheduled_dispatch",

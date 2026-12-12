@@ -17,6 +17,45 @@ import type { ReachOutNotice } from "./types.js";
  * sweep is the user pressing "sweep now". So: no value gate, no budget — but
  * the source switch, dial "off" and quiet hours still apply.
  */
+/**
+ * A Fleet task that needs the person (an approval, a finished turn) or ended.
+ * The push names the agent, the workspace and the tool only: never the
+ * request, a path or the result, which stay on this Mac.
+ */
+export function fleetNotice(input: {
+  runId: string;
+  kind: "approval" | "waiting" | "finished" | "failed";
+  agent: string;
+  workspace: string;
+  tool?: string;
+}): ReachOutNotice {
+  const where = input.workspace ? ` · ${input.workspace}` : "";
+  const title =
+    input.kind === "approval"
+      ? `${input.agent} needs your approval`
+      : input.kind === "waiting"
+        ? `${input.agent} finished a turn`
+        : input.kind === "failed"
+          ? `${input.agent} task failed`
+          : `${input.agent} task finished`;
+  const body =
+    input.kind === "approval"
+      ? `${input.tool || "A tool"}${where}`
+      : `Open Fleet to review${where}`;
+  return {
+    uid: null,
+    source: input.kind === "approval" ? "approval" : "task",
+    kind: "fleet-" + input.kind,
+    title,
+    body,
+    push: { title, body },
+    priority: input.kind === "approval" ? "high" : input.kind === "failed" ? "high" : "normal",
+    actionable: input.kind !== "finished",
+    solicited: true,
+    dedupeKey: `fleet:${input.runId}:${input.kind}:${input.tool ?? ""}`,
+  };
+}
+
 export function mailDigestNotice(input: {
   text: string;
   date: string;

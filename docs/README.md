@@ -74,6 +74,7 @@ Open work. Each plan carries its own status line — trust that over this table.
 |---|---|
 | [PLAN_HARNESS_ALIGNMENT_v1.0.md](./PLAN_HARNESS_ALIGNMENT_v1.0.md) | Aligning with the DeepSeek harness: capability seam, sandbox modes, prompt in the session log. |
 | [T3 Code agent workflow proposal](./PLAN_T3_CODE_AGENT_WORKFLOWS_2026-11-11.md) | Three implemented Fleet phases: timelines, scoped Pocket viewing, per-turn diffs and agent handoffs; optional follow-up proposals remain separate. See the [user guide](FLEET.md). |
+| [T4-class agent workspace plan (中文)](./PLAN_T4_AGENT_WORKSPACES_2026-12-11.md) | Proposed six-phase plan that brings Fleet's review loop to the local Mac and reaches parity with Orca, Mira and peers: per-task worktrees and lifecycle scripts, in-app review and PRs, terminal and preview, a programmable control surface, best-of-N, and limited sharing. |
 | [PLAN_MAIL_v1.0.md](./PLAN_MAIL_v1.0.md) | The read-only mailbox and its daily digest. |
 
 **Clients and surfaces**
@@ -201,6 +202,7 @@ finding is never mistaken for a commitment.
 
 | Note | Subject |
 |---|---|
+| [T4-class agent workspaces (中文)](./RESEARCH_T4_AGENT_WORKSPACES_2026-12-11.md) | Orca, Mira, T4 Code, T3 Code since November and their peers, with an 84-row capability matrix against LISA 0.34.0. Source notes in [research/t4-agent-workspaces-2026-12/](./research/t4-agent-workspaces-2026-12/README.md). |
 | [Game platform connectors (中文)](./RESEARCH_GAME_PLATFORM_CONNECTORS_2026-11-22.md) | Player authorization, publisher-only APIs, local library exports, and a read-only integration roadmap for LISA. |
 | [THREAT_MODEL.md](./THREAT_MODEL.md) | The threat model: what Warden, taint, hygiene and the relay defend against, and what is shipped vs planned. |
 | [RESEARCH_PRODUCT_ALIGNMENT_2026-10-24.md](./RESEARCH_PRODUCT_ALIGNMENT_2026-10-24.md) | Manus, Dot and Muse research with a [source register and LISA capability inventory](./research/product-alignment-2026-10/README.md). |

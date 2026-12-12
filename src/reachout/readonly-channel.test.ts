@@ -88,6 +88,8 @@ const OUTWARD = [
   "redeploy",
   "task",
   "dispatch_agent",
+  "fleet",
+  "fleet_draft",
   "run_on_plan",
   "signal_agent",
   "scheduled_dispatch",

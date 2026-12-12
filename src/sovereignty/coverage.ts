@@ -112,6 +112,10 @@ export const HOME_ENTRIES: Readonly<Record<string, HomeEntryCoverage>> = {
   },
 
   // ── no user text ──
+  "agents.d": {
+    forget: "no_user_text",
+    what: "custom agent descriptors (program, arguments, label; no task text)",
+  },
   reachout: { forget: "no_user_text", what: "reach-out settings and a ledger of hashes" },
   sovereignty: { forget: "no_user_text", what: "content-free audit of export/import/forget" },
   billing: { forget: "no_user_text", what: "usage and cost counters" },

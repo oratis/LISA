@@ -99,6 +99,10 @@ INSPECTION
   lisa sense [list]            Recent ambient sense events + granted signals.
   lisa sense social            Social connector manifests + publish drafts.
   lisa agents                  Snapshot of agent sessions across all observers.
+  lisa fleet <sub>             This Mac's Fleet from a script: workspaces, list,
+                               start <ws> "<task>" [--wait] [--commands] [--plan],
+                               draft, read, wait, message, launch, cancel.
+                               Exit 3 means the task waits on you.
   lisa pair [--host H] [--port N] [--name L]
                                Show a QR to pair a phone (Lisa Pocket) — mints a
                                per-device token via a running serve (localhost).
@@ -493,6 +497,10 @@ async function main(): Promise<void> {
     process.exit(await runSenseCommand(args.subargs));
   }
 
+  if (args.subcommand === "fleet") {
+    const { runFleetCommand } = await import("./cli/fleet.js");
+    process.exit(await runFleetCommand(args.subargs));
+  }
   if (args.subcommand === "agents") {
     const { runAgentsCommand } = await import("./cli/agents.js");
     process.exit(await runAgentsCommand(args.subargs));

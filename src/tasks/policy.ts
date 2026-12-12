@@ -85,6 +85,9 @@ export const UNATTENDED_READ_ONLY: Readonly<Record<string, InputCheck>> = Object
   // HTTP GET behind the SSRF guard; a search query.
   web_fetch: anyInput,
   web_search: anyInput,
+  // Fleet reads: the task list, a timeline, waiting on a task.
+  fleet: (i) =>
+    typeof i.action === "string" && ["workspaces", "list", "read", "wait"].includes(i.action),
   // `gh` reads. The issue / PR / run number is the only free argument.
   github: (i) =>
     typeof i.action === "string" &&
@@ -115,6 +118,8 @@ export const UNATTENDED_DENIED: Readonly<Record<string, string>> = Object.freeze
   github_link: "can open a browser",
   // Other agents and processes.
   dispatch_agent: "launches an agent",
+  fleet_draft:
+    "writes a fleet draft; with an approval layer it may, and the person still starts it",
   run_on_plan: "launches an agent",
   signal_agent: "controls a running agent",
   compare_agents: "launches agents",

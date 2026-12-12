@@ -8,6 +8,7 @@
  * 30) so a forgotten schedule can't run forever. Needs the heartbeat installed
  * (`lisa heartbeat install`) to actually fire.
  */
+import { DISPATCH_BACKENDS } from "../orchestrator/capabilities.js";
 import type { ToolDefinition } from "../types.js";
 import {
   loadScheduled,
@@ -44,11 +45,26 @@ export const scheduledDispatchTool: ToolDefinition<ScheduledDispatchInput, strin
     type: "object",
     properties: {
       action: { type: "string", enum: ["add", "list", "remove"] },
-      agent: { type: "string", enum: ["claude", "codex", "opencode", "aider"], description: "Which agent to launch (for add)." },
+      agent: {
+        type: "string",
+        enum: [...DISPATCH_BACKENDS],
+        description: "Which agent to launch (for add).",
+      },
       task: { type: "string", description: "Task/prompt for the agent (for add).", minLength: 1 },
-      cwd: { type: "string", description: "Absolute working directory (for add). Defaults to the current directory." },
-      schedule: { type: "string", description: "every:30m | every:2h | every:1d | daily:HH:MM (for add)." },
-      max_runs: { type: "integer", minimum: 1, maximum: 1000, description: `Max fires before inert (default ${DEFAULT_MAX_RUNS}).` },
+      cwd: {
+        type: "string",
+        description: "Absolute working directory (for add). Defaults to the current directory.",
+      },
+      schedule: {
+        type: "string",
+        description: "every:30m | every:2h | every:1d | daily:HH:MM (for add).",
+      },
+      max_runs: {
+        type: "integer",
+        minimum: 1,
+        maximum: 1000,
+        description: `Max fires before inert (default ${DEFAULT_MAX_RUNS}).`,
+      },
       id: { type: "string", description: "Entry id or prefix (for remove)." },
     },
     required: ["action"],
@@ -58,13 +74,17 @@ export const scheduledDispatchTool: ToolDefinition<ScheduledDispatchInput, strin
     if (input.action === "list") {
       const entries = await loadScheduled();
       if (entries.length === 0) return "(no scheduled dispatches)";
-      return `${entries.length} scheduled dispatch(es):\n` + entries.map(describeScheduled).join("\n");
+      return (
+        `${entries.length} scheduled dispatch(es):\n` + entries.map(describeScheduled).join("\n")
+      );
     }
 
     if (input.action === "remove") {
       if (!input.id) return "(remove needs an id — from scheduled_dispatch action:'list')";
       const ok = await removeScheduled(input.id);
-      return ok ? `Removed scheduled dispatch ${input.id}.` : `(no scheduled dispatch matches "${input.id}")`;
+      return ok
+        ? `Removed scheduled dispatch ${input.id}.`
+        : `(no scheduled dispatch matches "${input.id}")`;
     }
 
     // add

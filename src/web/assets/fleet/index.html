@@ -26,6 +26,7 @@
         <li id="step-task"><span>3</span><span data-i18n="开始任务">Start a task</span></li>
       </ol>
       <p id="notice" role="status" aria-live="polite"></p>
+      <section id="needs-me" class="panel needs-me" hidden aria-live="polite"></section>
       <section class="device-section">
         <div class="heading"><h3 data-i18n="我的设备">My Macs</h3><button id="refresh" class="quiet" data-i18n="刷新">Refresh</button></div>
         <div id="hosts" class="grid" aria-live="polite"></div>
@@ -38,6 +39,7 @@
         <div id="work" hidden>
           <div class="workspace-bar"><label for="workspace" data-i18n="工作区">Workspace</label><select id="workspace"></select></div>
           <div id="observations"></div>
+          <details id="goals" class="panel" hidden><summary data-i18n="目标：先写规格，确认后再分任务">Goals: spec first, tasks after you confirm</summary><div id="goal-list"></div></details>
           <div class="task-layout">
             <div class="task-main">
               <h3 data-i18n="任务与进度">Tasks & progress</h3>
@@ -50,6 +52,12 @@
                 <div id="change-turns"></div><p id="change-note" role="status"></p><div id="change-files"></div><pre id="change-patch" hidden></pre>
                 <section id="restore" hidden></section><section id="merge" hidden></section>
               </details>
+              <section id="compare" class="panel" hidden></section>
+              <section id="review" class="panel" hidden></section>
+              <section id="pr" class="panel" hidden></section>
+              <section id="files" class="panel" hidden></section>
+              <section id="preview" class="panel" hidden></section>
+              <section id="terminal" class="panel" hidden></section>
             </div>
             <aside class="task-compose">
               <form id="task-form">
@@ -57,6 +65,16 @@
                 <label for="agent" data-i18n="执行智能体">Agent</label><select id="agent"><option value="claude-code">Claude Code</option></select>
                 <label for="prompt" data-i18n="任务指令">Instructions</label>
                 <textarea id="prompt" required maxlength="16000" rows="5" data-i18n-placeholder="描述你希望完成的事情…" placeholder="What would you like to get done?"></textarea>
+                <label id="plan-row" class="check" hidden><input id="plan" type="checkbox" /> <span data-i18n="先出计划，批准后再动手">Plan first; start after you approve the plan</span></label>
+                <label id="workbench-row" class="check" hidden><input id="workbench" type="checkbox" /> <span data-i18n="允许运行命令（每条单独审批，在沙箱内）">Allow commands (each approved, inside the sandbox)</span></label>
+                <div id="isolation-row" class="isolation" hidden>
+                  <label class="check"><input id="isolation" type="checkbox" checked /> <span data-i18n="为此任务新建 worktree 与分支">Give this task its own worktree and branch</span></label>
+                  <label for="base" data-i18n="基线（可选，默认当前提交）">Base (optional, defaults to the current commit)</label>
+                  <input id="base" maxlength="200" autocomplete="off" spellcheck="false" placeholder="origin/main" />
+                </div>
+                <label id="variants-row" hidden><span data-i18n="同时尝试几份">Variants to try</span> <select id="variants"><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option></select></label>
+                <div id="memory-row" hidden><button id="memory-add" type="button" class="quiet" data-i18n="附上 LISA 对这个项目的记忆">Add what LISA remembers about this project</button></div>
+                <div id="issue-row" hidden><button id="issue-pick" type="button" class="quiet" data-i18n="从 GitHub issue 开始">Start from a GitHub issue</button><div id="issue-list"></div></div>
                 <p id="start-hint" class="helper"></p>
                 <div class="actions"><button id="start" class="primary" data-i18n="启动任务">Start task</button><button id="follow" class="primary" type="button" hidden data-i18n="追加指令">Send follow-up</button></div>
                 <details class="agent-details"><summary data-i18n="能力与权限">Capabilities & permissions</summary><p id="capability" class="helper"></p></details>
@@ -70,9 +88,11 @@
         <summary data-i18n="配置这台 Mac 作为执行机">Set up this Mac to run tasks</summary>
         <p class="helper" data-i18n="在作为执行机的 Mac 上完成以下设置：连接账号、登记项目，再批准其他设备的配对请求。">On the Mac that will run tasks, connect your account, add a project, then approve pairing requests.</p>
         <div class="setup-section"><h3 data-i18n="账号连接">Account connection</h3><p id="link-status"></p><button id="connect" data-i18n="启用账号连接">Connect account</button></div>
+        <div class="setup-section"><h3 data-i18n="并行任务">Parallel tasks</h3><div id="concurrency"></div></div>
         <div class="setup-section"><h3 data-i18n="项目与工作区">Projects & workspaces</h3>
           <form id="register"><label><span data-i18n="工作区别名">Workspace name</span><input id="alias" required maxlength="64" autocomplete="off" /></label><label><span data-i18n="本机项目的绝对路径">Absolute project path</span><input id="directory" required placeholder="/Users/you/Projects/project" autocomplete="off" spellcheck="false" /></label><button data-i18n="登记目录">Add workspace</button></form>
           <div id="local-workspaces"></div>
+          <div id="local-scripts"></div>
         </div>
         <div class="setup-section"><h3 data-i18n="配对与设备权限">Pairing & device access</h3><div id="requests"></div><div id="devices"></div></div>
         <div class="setup-section"><h3 data-i18n="Pocket 任务权限">Pocket task access</h3><p class="helper" data-i18n="选择已安全配对的 Pocket，授权它查看本机的指定任务及结果摘要。查看默认为只读；可单独授予或撤销此任务的审批权限。">Share selected tasks with a securely paired Pocket. Viewing is read-only; approval access is granted separately.</p><div id="shares"></div></div>
@@ -80,5 +100,9 @@
         <button id="local-refresh" class="quiet" data-i18n="刷新本机配置">Refresh settings</button>
       </details>
     </main>
+    <dialog id="palette" aria-label="Commands" data-i18n-aria="命令">
+      <input id="palette-input" autocomplete="off" spellcheck="false" data-i18n-placeholder="输入命令…" placeholder="Type a command…" />
+      <ul id="palette-list" role="listbox"></ul>
+    </dialog>
   </body>
 </html>

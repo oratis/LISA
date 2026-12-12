@@ -15,6 +15,7 @@ export const DISPATCH_BACKENDS = [
   "copilot",
   "cursor",
   "gemini",
+  "pi",
 ] as const;
 
 export type DispatchBackend = (typeof DISPATCH_BACKENDS)[number];
@@ -115,6 +116,18 @@ export const AGENT_CAPABILITIES: Readonly<Record<DispatchBackend, AgentCapabilit
       supportsWorktree: true,
       headlessCmd: "aider --message ... --yes",
       priority: 2,
+    }),
+    pi: makeProfile({
+      agent: "pi",
+      label: "Pi",
+      observerKind: "pi",
+      primaryStrengths: ["minimal", "provider-agnostic", "fast-edits", "shell"],
+      secondaryStrengths: ["multi-model", "bugfix", "small-edits"],
+      summary:
+        "Minimal, provider-agnostic terminal agent (Pi or a Pi-based build such as Oh My Pi) for quick edits and shell work.",
+      supportsWorktree: true,
+      headlessCmd: "pi -p",
+      priority: 0,
     }),
     copilot: makeProfile({
       agent: "copilot",

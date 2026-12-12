@@ -116,6 +116,8 @@ const SELF_TOOLS = new Set([
 
 // Task edits always disable execution; the user must enable the reviewed draft.
 const DRAFT_TOOLS = new Set(["social_compose", "task_create", "watch_create", "task_update"]);
+/** Fleet actions that only read; the rest start, steer or stop an agent. */
+const FLEET_READ_ACTIONS = new Set(["workspaces", "list", "read", "wait"]);
 const WRITE_TOOLS = new Set(["write", "edit", "apply_patch"]);
 
 /**
@@ -191,6 +193,8 @@ const PRIMARY_KEYS: Readonly<Record<string, readonly string[]>> = {
   kb_ingest: ["url", "title"],
   takoapi: ["action", "agent", "slug", "text", "message", "query"],
   dispatch_agent: ["agent", "cwd", "task", "prompt"],
+  fleet: ["action", "workspace", "run", "text", "agent", "from"],
+  fleet_draft: ["workspace", "text", "agent"],
   run_on_plan: ["agent", "cwd", "plan"],
   task: ["type", "description", "prompt"],
   read: ["path"],
@@ -1049,6 +1053,28 @@ export function classifyToolCall(
     };
   }
 
+  // A Fleet draft launches nothing, but it creates the task's worktree and branch
+  // in the person's repository: a write outside Lisa's home.
+  if (name === "fleet_draft")
+    return {
+      ...base,
+      category: "write",
+      targets: [str(rec.workspace) ?? "fleet"],
+      targetsComplete: false,
+    };
+
+  if (name === "fleet") {
+    const action = str(rec.action);
+    const read = action !== undefined && FLEET_READ_ACTIONS.has(action);
+    return {
+      ...base,
+      category: read ? "read" : "exec",
+      method: action,
+      targets: [str(rec.workspace) ?? str(rec.run) ?? "fleet"],
+      targetsComplete: read,
+    };
+  }
+
   if (name === "takoapi") {
     const action = str(rec.action);
     const slug = str(rec.agent) ?? str(rec.slug);
@@ -1232,6 +1258,8 @@ export function isKnownBuiltin(name: string): boolean {
     WRITE_TOOLS.has(name) ||
     EXEC_TOOLS.has(name) ||
     name === "github" ||
+    name === "fleet" ||
+    name === "fleet_draft" ||
     name === "takoapi" ||
     name === "mcp"
   );

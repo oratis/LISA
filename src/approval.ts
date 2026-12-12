@@ -39,6 +39,7 @@ export const DEFAULT_MUTATING_TOOLS = new Set([
  */
 export const DEFAULT_MUTATING_ACTIONS: Record<string, string[]> = {
   github: ["issue_create", "issue_comment", "pr_create", "pr_comment", "pr_merge"],
+  fleet: ["start", "message", "send", "launch", "cancel"],
 };
 
 /** Does this tool call change state (so ask-mutating should prompt)? */

@@ -70,8 +70,35 @@
     handoff_preview_expired: ft("交接预览已过期，请重新预览。"),
     checkpoint_unavailable: ft("检查点不完整或已清理，无法展示差异。"),
     secure_pocket_required: ft("请选择已通过安全配对的 Pocket；旧版配对需撤销后重新配对。"),
+    base_not_found: ft("找不到指定的基线分支或提交。"),
+    invalid_base: ft("基线名称无效。"),
+    branch_exists: ft("同名分支已存在，请稍后重试。"),
+    worktree_in_worktree: ft("此工作区本身就是任务 worktree，请回到原工作区发起。"),
+    git_worktree_unavailable: ft("无法创建 worktree：请确认工作区是已有提交、位于分支上的 Git 仓库根目录。"),
+    base_requires_worktree: ft("只有新建 worktree 时才能指定基线。"),
+    invalid_concurrency: ft("并发数须在 1 到 8 之间。"),
+    workbench_requires_claude: ft("只有 Claude Code 支持运行命令。"),
+    pr_requires_task_worktree: ft("只有带独立分支的任务 worktree 可以创建拉取请求。"),
+    pr_preview_expired: ft("拉取请求预览已过期或内容已变化，请重新预览。"),
+    pr_failed: ft("推送或创建拉取请求失败。请确认执行机上的 Git 凭据和 gh 登录。"),
+    pr_branch_changed: ft("worktree 已不在任务分支上。"),
+    no_git_remote: ft("仓库没有可推送的远端。"),
+    no_comments: ft("没有要发送的评论。"),
+    invalid_path: ft("路径无效。"),
+    unknown_editor: ft("不支持的编辑器。"),
+    no_test_script: ft("仓库没有在 .lisa/workspace.json 中声明 test 脚本。"),
+    no_run_script: ft("仓库没有声明 run 脚本。"),
+    plan_requires_claude: ft("只有 Claude Code 支持先出计划。"),
+    gh_not_signed_in: ft("执行机上的 gh 尚未登录 GitHub。"),
+    linux_bubblewrap_required: ft("这台 Linux 执行机需要安装 bubblewrap（bwrap）才能运行任务。"),
+    no_github_remote: ft("这个仓库没有 GitHub 远端。"),
+    issues_unavailable: ft("暂时读不到 issue。"),
+    scripts_untrusted: ft("请先在本机设置中信任仓库脚本。"),
   };
   const phase = {
+    draft: ft("草稿，等你启动"),
+    queued: ft("排队中"),
+    preparing: ft("正在准备工作区"),
     running: ft("执行中"),
     approval: ft("等待审批"),
     waiting: ft("本轮已完成，可追加指令"),
@@ -103,6 +130,11 @@
     claude_protocol_error: ft("Claude Code 的输出无法识别"),
     claude_input_closed: ft("Claude Code 的输入通道已关闭"),
     claude_launch_failed: ft("Claude Code 启动失败"),
+    workspace_unavailable: ft("工作区已归档或不可用"),
+    workspace_replaced: ft("工作区目录已变化"),
+    agent_unavailable: ft("执行智能体不可用"),
+    setup_failed: ft("工作区准备脚本失败"),
+    sandbox_unavailable: ft("本机无法为脚本提供沙箱，未运行"),
   };
   // An entry type this page does not know yet is shown by name.
   function describe(e) {
@@ -152,6 +184,40 @@
         return [ft("已将 ") + e.target + ft(" 回退到第 ") + e.turn + ft(" 轮开始时的内容。")];
       case "checkpoints_cleared":
         return [ft("执行机所有者已清理此任务的改动检查点。")];
+      case "run_drafted":
+        return [ft("已写成草稿 · 来自 ") + (e.by || "")];
+      case "mail_delivered":
+        return [ft("收到 ") + e.count + ft(" 条来自其他任务的消息")];
+      case "run_queued":
+        return [ft("已排队，等待空闲的执行位。")];
+      case "worktree_created":
+        return [ft("已为此任务新建 worktree 与分支 · ") + e.branch + (e.port ? ft(" · 端口 ") + e.port : "")];
+      case "setup_started":
+        return [ft("正在运行工作区准备脚本")];
+      case "setup_finished":
+        return [ft("工作区准备脚本结束 · 退出码 ") + e.code, e.output];
+      case "setup_skipped":
+        return [ft("跳过工作区准备脚本 · ") + (e.reason === "untrusted" ? ft("脚本尚未在本机获得信任") : e.reason)];
+      case "plan_updated":
+        return [ft("计划更新"), (e.items || []).map((i) => (i.status === "completed" ? "☑ " : i.status === "in_progress" ? "▸ " : "☐ ") + i.content).join("\n")];
+      case "subagent_started":
+        return [ft("启动子智能体 · ") + (e.description || "")];
+      case "rate_limited":
+        return [ft("达到用量上限，将在 ") + new Date(e.resumeAt).toLocaleTimeString(window.LisaFleetLocale.language) + ft(" 自动继续")];
+      case "checks_started":
+        return [ft("开始运行测试")];
+      case "checks_finished":
+        return [(e.code === 0 ? ft("测试通过") : ft("测试未通过 · 退出码 ") + e.code), e.output];
+      case "run_verified":
+        return [ft("已按证据标为完成")];
+      case "worktree_archived":
+        return [ft("拉取请求已合并，任务 worktree 已清理；分支保留。")];
+      case "pr_opened":
+        return [ft("已推送并创建拉取请求 · ") + e.url];
+      case "pr_failed":
+        return [ft("推送或创建拉取请求失败"), e.reason];
+      case "file_edited":
+        return [ft("已手动编辑 ") + e.target];
       case "history_started":
         return [ft("此任务早于任务经过功能，记录从「") + (phase[e.state] || e.state) + ft("」开始。")];
       default:
@@ -200,7 +266,7 @@
     runId = "";
     shown = "";
     timelines.clear();
-    clearChanges();
+    clearChanges(); clearReview();
     $("work").hidden = true;
     $("runs").replaceChildren();
     $("timeline").hidden = true;
@@ -275,9 +341,11 @@
           b.append(
             make(
               "small",
-              (h.online ? ft("在线") : ft("离线")) +
-                " · " +
-                (h.paired ? ft("已配对") : ft("等待配对")),
+              h.local
+                ? ft("本机 · 直接运行")
+                : (h.online ? ft("在线") : ft("离线")) +
+                    " · " +
+                    (h.paired ? ft("已配对") : ft("等待配对")),
             ),
           );
           b.dataset.online = String(h.online);
@@ -285,9 +353,9 @@
           return b;
         }),
       );
-      if (!hosts.length) {
+      if (!hosts.some((h) => !h.local)) {
         const empty = make("div", ""); empty.className = "host-empty";
-        empty.append(make("h3", ft("连接你的第一台 Mac")), make("p", ft("在另一台 Mac 上登录同一个 LISA 账号，启用账号连接，再回到这里刷新设备。")), btn(ft("查看本机设置"), openSetup));
+        empty.append(make("h3", hosts.some((h) => h.local) ? ft("连接另一台 Mac") : ft("连接你的第一台 Mac")), make("p", ft("在另一台 Mac 上登录同一个 LISA 账号，启用账号连接，再回到这里刷新设备。")), btn(ft("查看本机设置"), openSetup));
         $("hosts").append(empty);
       }
       const selected = hosts.find((h) => h.id === host?.id);
@@ -322,7 +390,7 @@
     $("fingerprint").textContent = h.id;
     for (const [i, b] of [...$("hosts").children].entries())
       b.setAttribute("aria-pressed", String(hosts[i]?.id === h.id));
-    if (h.paired)
+    if (h.paired && !h.local)
       $("pairing").append(
         btn(ft("移除本机保存的配对"), async () => {
           if (!confirm(ft("移除这台 Mac 的配对？再次连接时需要重新核对验证码。"))) return;
@@ -365,7 +433,7 @@
       option.value = a.id; return option;
     }));
     $("workspace").replaceChildren(
-      ...c.workspaces.map((w) => {
+      ...c.workspaces.filter((w) => !w.branch).map((w) => {
         const o = make("option", w.name + (w.archived ? ft(" · 已归档") : ""));
         o.value = w.id;
         return o;
@@ -375,6 +443,36 @@
     if (saved && c.workspaces.some((w) => w.id === saved.payload.workspaceId))
       $("workspace").value = saved.payload.workspaceId;
     await refreshRuns(v);
+    renderGoals();
+  }
+  // ── Goals: a written spec and checklist; tasks only after confirmation ────
+  async function renderGoals() {
+    const section = $("goals");
+    if (!cap?.features?.includes("goals")) { section.hidden = true; return; }
+    section.hidden = false;
+    const v = version, d = await remote(host.id, scope, "/goals").catch(() => ({ goals: [] }));
+    if (v !== version) return;
+    const gen = cap.operationGeneration !== undefined ? { operationGeneration: cap.operationGeneration } : {};
+    const title = document.createElement("input"); title.maxLength = 200; title.placeholder = ft("目标");
+    const spec = document.createElement("textarea"); spec.rows = 4; spec.placeholder = ft("规格：要做到什么、不做什么、怎样算完成");
+    const items = document.createElement("textarea"); items.rows = 3; items.placeholder = ft("每行一项，最多 12 项，每项成为一个任务");
+    const create = btn(ft("保存规格（不会开始任何任务）"), () => guard(async () => {
+      await remote(host.id, scope, "/goals", "POST", { hostId: host.id, workspaceId: $("workspace").value, title: title.value, spec: spec.value,
+        items: items.value.split("\n").map((l) => l.trim()).filter(Boolean), ...gen });
+      await renderGoals();
+    }));
+    const list = d.goals.map((g) => {
+      const box = make("div", ""); box.className = "goal";
+      const label = { spec: ft("待确认规格"), working: ft("进行中"), accepted: ft("已验收") }[g.state] || g.state;
+      box.append(make("strong", g.title + " · " + label), make("pre", g.spec),
+        ...g.items.map((i) => make("p", (i.verified ? "☑ " : "☐ ") + i.text + (i.state ? " · " + (phase[i.state] || i.state) : ""))));
+      if (g.state === "spec" && cap.control) box.append(
+        btn(ft("确认规格，写成草稿"), () => guard(async () => { await remote(host.id, scope, "/goals/" + g.id + "/confirm", "POST", { hostId: host.id, mode: "drafts", ...gen }); await refreshRuns(); await renderGoals(); })),
+        btn(ft("确认规格并开始"), () => guard(async () => { await remote(host.id, scope, "/goals/" + g.id + "/confirm", "POST", { hostId: host.id, mode: "run", ...gen }); await refreshRuns(); await renderGoals(); })));
+      return box;
+    });
+    $("goal-list").replaceChildren(...list, make("h4", ft("新目标")), title, spec, items, create,
+      make("p", ft("每个任务完成后用「标为已验证完成」核对证据；全部核对后目标才算验收。")));
   }
   async function refreshRuns(v = version) {
     if (!host || !cap) return;
@@ -388,6 +486,11 @@
       cap.operationGeneration = d.operationGeneration;
     }
     runs = d.runs;
+    if (runs.some((r) => !cap.workspaces.some((w) => w.id === r.workspaceId))) {
+      const fresh = await remote(host.id, scope, "/capabilities");
+      if (v !== version) return;
+      cap.workspaces = fresh.workspaces;
+    }
     observations = d.observations || [];
     if (d.agents) cap.agents = d.agents;
     if (typeof d.control === "boolean") cap.control = d.control;
@@ -395,6 +498,7 @@
     $("work").hidden = false;
     await syncTimeline(v);
     await syncChanges(v);
+    await syncReview(v);
   }
   async function syncChanges(v = version) {
     const run = runs.find((r) => r.id === runId);
@@ -437,6 +541,16 @@
         const route = "/runs/" + run.id + "/changes/" + t.turn;
         const files = await remote(id, account, route);
         if (!current()) return;
+        if (files.files.length && cap.control && cap.features.includes("file-restore") && !cap.workspaces.find((w) => w.id === run.workspaceId)?.archived && ["completed", "cancelled", "failed"].includes(run.state))
+          $("restore").replaceChildren(btn(ft("撤销这一轮的全部改动"), async () => {
+            if (!confirm(ft("把这一轮改动的 ") + files.files.length + ft(" 个文件都恢复到本轮开始时的内容？"))) return;
+            for (const f of files.files) {
+              const body = { hostId: id, workspaceId: run.workspaceId, turn: t.turn, file: f.id, ...(cap.operationGeneration !== undefined ? { operationGeneration: cap.operationGeneration } : {}) };
+              const packet = await remote(id, account, "/runs/" + run.id + "/restore-preview", "POST", body);
+              await mutate("/runs/" + run.id + "/restore", { turn: t.turn, file: f.id, previewToken: packet.previewToken, expiresAt: packet.expiresAt }, run.workspaceId);
+            }
+            notice(ft("这一轮的改动已撤销。"));
+          })), $("restore").hidden = false;
         $("change-note").textContent = ft("第 ") + t.turn + ft(" 轮 · ") +
           (files.concurrent ? ft("工作区同时变化（HEAD 或索引改变）。") : ft("工作区差异，无法单独归因于智能体。")) +
           (files.files.length ? "" : ft("本轮没有记录到文件差异。"));
@@ -457,7 +571,7 @@
               if (!confirm(ft("将以下全部改动作为一个新提交合并到「") + packet.sourceName + ft("」的 ") + packet.branch + "？" + (remove ? ft("确认后将清理此隔离工作区。") : ft("将保留此隔离工作区。")))) return;
               if (!current() || selected !== revision) return;
               clearMerge();
-              await mutate("/runs/" + run.id + "/merge", { turn: t.turn, cleanup: remove, previewToken: packet.previewToken, expiresAt: packet.expiresAt });
+              await mutate("/runs/" + run.id + "/merge", { turn: t.turn, cleanup: remove, previewToken: packet.previewToken, expiresAt: packet.expiresAt }, run.workspaceId);
             });
             content.replaceChildren(make("h4", packet.sourceName + " · " + packet.branch),
               make("p", ft("包含此检查点相对原分支的全部改动。原仓库须干净，且仍处于创建工作区时的提交。")),
@@ -474,7 +588,7 @@
             $("change-patch").hidden = true;
             const diff = await remote(id, account, route + "/" + f.id);
             if (v !== version || changesKey !== key || runId !== run.id || changesVersion !== fileRequest) return;
-            $("change-patch").textContent = (diff.truncated ? ft("差异超过 64 KiB，以下仅为开头。\n") : "") + diff.patch;
+            renderPatch((diff.truncated ? ft("差异超过 64 KiB，以下仅为开头。\n") : "") + diff.patch, f.path);
             $("change-patch").hidden = false;
             if (!cap.workspaces.find((w) => w.id === run.workspaceId)?.archived && cap?.control && cap.features.includes("file-restore") && ["completed", "cancelled", "failed"].includes(run.state)) {
               const section = $("restore");
@@ -493,7 +607,7 @@
                   if (!validRestore()) return;
                   clearRestore();
                   await mutate("/runs/" + run.id + "/restore", { turn: t.turn, file: f.id,
-                    previewToken: packet.previewToken, expiresAt: packet.expiresAt });
+                    previewToken: packet.previewToken, expiresAt: packet.expiresAt }, run.workspaceId);
                 });
                 section.replaceChildren(make("h4", packet.path + ft(" · 回退预览")),
                   make("p", ft("仅修改这个文件，不改变 Git 暂存区。预览有效至 ") + new Date(packet.expiresAt).toLocaleString(window.LisaFleetLocale.language)),
@@ -577,8 +691,8 @@
   function render(rebuild = true) {
     if (!host || !cap) return;
     const wid = $("workspace").value,
-      rows = runs.filter((r) => r.workspaceId === wid),
-      active = rows.find((r) => ["running", "waiting", "approval", "cancelling"].includes(r.state));
+      rows = runs.filter((r) => r.workspaceId === wid || r.sourceWorkspaceId === wid),
+      active = rows.find((r) => ["queued", "preparing", "running", "waiting", "approval", "cancelling"].includes(r.state));
     if (!rows.some((r) => r.id === runId)) runId = (active || rows[0])?.id || "";
     renderTimeline();
     if (changesKey && changesKey !== timelineKey(runId)) clearChanges();
@@ -608,9 +722,18 @@
       : selectedAgent === "codex" ? ft("Codex 只读复核发送的文本与改动；不读取项目、不执行验证命令，不支持追加或审批；中断后可预览上下文并新建复核任务。内容使用执行机的 OpenAI API 配置发送。")
       : selectedAgent === "codex-workspace" ? ft("Codex · List / Read / Edit / Write 逐次审批，支持追加与取消；仅批准的目录内普通文件，不支持点文件、链接或执行命令。内容使用执行机的 OpenAI API 配置发送。")
       : ft("Claude Code · 文件操作逐次审批，可用工具取决于执行机上的版本。支持轮间追加与取消；确认旧进程退出后可创建续接任务。内容使用执行机的 Claude API 配置发送。");
-    const activeRun = runs.find((x) => ["running", "waiting", "approval", "cancelling"].includes(x.state));
+    const activeRun = runs.find((x) => ["queued", "preparing", "running", "waiting", "approval", "cancelling"].includes(x.state));
+    // A host that queues work takes a new task while others run; it starts when a slot frees.
+    const queues = cap.features?.includes("run-queue");
+    const worktrees = cap.features?.includes("task-worktrees") && !cap.workspaces.find((w) => w.id === wid)?.checkpoints;
+    $("isolation-row").hidden = !worktrees;
+    $("memory-row").hidden = !!actions.append || !host?.local || !wid;
+    $("variants-row").hidden = !!actions.append || !worktrees || !cap.features?.includes("best-of-n") || $("isolation").checked === false;
+    $("issue-row").hidden = !!actions.append || !cap.features?.includes("issue-intake") || !wid || !worktrees;
+    $("workbench-row").hidden = !!actions.append || !provider?.tools?.includes("workbench");
+    $("plan-row").hidden = !!actions.append || !provider?.plan;
     $("start").disabled = blocked || !$("prompt").value.trim() || !wid || cap.workspaces.find((w) => w.id === wid)?.archived || !cap.control || !!unavailable ||
-      (cap.agents && !provider?.start) || runs.some((x) => ["running", "waiting", "approval", "cancelling"].includes(x.state));
+      (cap.agents && !(provider?.start || (queues && provider?.queue))) || (!queues && runs.some((x) => ["queued", "preparing", "running", "waiting", "approval", "cancelling"].includes(x.state)));
     $("follow").disabled = blocked || !actions.append || !$("prompt").value.trim();
     $("follow").hidden = !actions.append;
     $("start").hidden = !!actions.append;
@@ -621,7 +744,8 @@
       : !cap.control ? ft("当前设备只有查看权限。请在执行机上授予控制权限。")
       : cap.workspaces.find((w) => w.id === wid)?.archived ? ft("此工作区已归档，可查看历史任务。请选择其他工作区发起任务。")
       : unavailable ? messages[unavailable] || unavailable
-      : activeRun && !actions.append ? (activeRun.workspaceId !== wid ? ft("这台 Mac 正在处理其他工作区的任务。完成或取消后可开始新任务。") : r?.state === "approval" ? ft("请先处理任务中的审批请求。") : ft("任务正在进行中，完成本轮后可追加指令。"))
+      : queues && activeRun && !actions.append && !provider?.start ? ft("执行位已满。新任务会排队，前面的任务结束后自动开始。")
+      : activeRun && !actions.append && !queues ? (activeRun.workspaceId !== wid ? ft("这台 Mac 正在处理其他工作区的任务。完成或取消后可开始新任务。") : r?.state === "approval" ? ft("请先处理任务中的审批请求。") : ft("任务正在进行中，完成本轮后可追加指令。"))
       : "";
     if (!rebuild) return;
     const list = $("runs");
@@ -657,6 +781,8 @@
     card.append(make("strong", (r.agent || "claude-code") + " · " + (phase[r.state] || r.state)));
     if (r.updatedAt)
       card.append(make("small", ft(" · 最后更新 ") + new Date(r.updatedAt).toLocaleString(window.LisaFleetLocale.language)));
+    if (r.usage)
+      card.append(make("small", ft(" · 用量 ") + (r.usage.costUsd ? "$" + r.usage.costUsd.toFixed(2) + " · " : "") + Math.round(r.usage.tokens / 1000) + "k tokens"));
     if (r.result) card.append(make("pre", r.result));
     if (r.approval) {
       const a = r.approval;
@@ -666,14 +792,19 @@
         [ft("拒绝"), false],
       ]) {
         const b = btn(label, () =>
-          mutate("/runs/" + r.id + "/decisions", { approvalId: a.id, allow }),
+          mutate("/runs/" + r.id + "/decisions", { approvalId: a.id, allow }, r.workspaceId),
         );
         b.disabled = blocked;
         card.append(b);
       }
     }
+    if (actions.launch) {
+      const start = btn(ft("启动这个草稿"), () => mutate("/runs/" + r.id + "/launch", {}, r.workspaceId));
+      start.disabled = blocked;
+      card.append(start);
+    }
     if (actions.cancel) {
-      const b = btn(ft("取消此任务"), () => mutate("/runs/" + r.id + "/cancel", {}));
+      const b = btn(r.state === "queued" ? ft("撤回排队的任务") : r.state === "draft" ? ft("丢弃草稿") : ft("取消此任务"), () => mutate("/runs/" + r.id + "/cancel", {}, r.workspaceId));
       b.disabled = blocked;
       card.append(b);
     }
@@ -702,7 +833,7 @@
     const valid = () => v === version && request === handoffVersion && handoffKey === key && runId === run.id;
     const send = btn(ft("确认开始新的续接任务"), async () => {
       if (!valid() || !packet || !body || busy || pending()) return;
-      await mutate("/runs/" + run.id + "/continue", { ...body, previewToken: packet.previewToken, expiresAt: packet.expiresAt });
+      await mutate("/runs/" + run.id + "/continue", { ...body, previewToken: packet.previewToken, expiresAt: packet.expiresAt }, run.workspaceId);
     });
     send.disabled = true;
     const prepare = btn(ft("预览续接上下文"), async () => {
@@ -752,7 +883,7 @@
       send.hidden = false;
       send.onclick = () => guard(async () => {
         if (expected !== generation || handoffKey !== key) return;
-        await mutate("/runs/" + run.id + "/handoff", { ...body, previewToken: packet.previewToken, expiresAt: packet.expiresAt });
+        await mutate("/runs/" + run.id + "/handoff", { ...body, previewToken: packet.previewToken, expiresAt: packet.expiresAt }, run.workspaceId);
       });
     });
     prepare.disabled = !agent.value || !turn.value;
@@ -761,15 +892,17 @@
       agent, turn, make("p", ft("验证说明（由你提供，原样发送，不代表平台验证）")), verification, prepare, preview, send);
     section.hidden = false;
   }
-  async function mutate(path, values) {
+  async function mutate(path, values, workspaceId = $("workspace").value) {
     if (busy || pending()) return;
     const op = {
       path,
       account: scope,
       id: host.id,
+      // The workspace chosen on the page, which a task worktree's run belongs under.
+      selected: $("workspace").value,
       payload: {
         ...values,
-        workspaceId: $("workspace").value,
+        workspaceId,
         hostId: host.id,
         operationId: crypto.randomUUID(),
         ...(cap.operationGeneration !== undefined ? { operationGeneration: cap.operationGeneration } : {}),
@@ -784,7 +917,7 @@
       !op ||
       op.id !== host?.id ||
       op.account !== scope ||
-      op.payload.workspaceId !== $("workspace").value
+      (op.selected ?? op.payload.workspaceId) !== $("workspace").value
     )
       return;
     const savedKey = key(),
@@ -822,13 +955,437 @@
       render();
     }
   }
+  // ── Review loop: line comments, pull request, files ───────────────────────
+  // Comments drafted on the diff are kept on this page until sent; the host
+  // stores them when they are sent, and resends every one not yet resolved.
+  let reviewDraft = [], reviewKey = "", reviewVersion = 0;
+  function currentRun() { return runs.find((r) => r.id === runId); }
+  function features(name) { return !!cap?.features?.includes(name); }
+  function clearReview() {
+    reviewVersion++; reviewKey = ""; reviewDraft = [];
+    for (const id of ["compare", "review", "pr", "files", "preview", "terminal"]) { $(id).replaceChildren(); $(id).hidden = true; delete $(id).dataset.workspace; delete $(id).dataset.run; }
+    closeTerminalView();
+  }
+  /** A diff whose lines can take a comment, anchored to the new file's line numbers. */
+  function renderPatch(patch, file) {
+    const box = $("change-patch");
+    box.replaceChildren();
+    const commentable = features("review-comments") && cap?.control;
+    let line = 0;
+    for (const text of patch.split("\n")) {
+      const hunk = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(text);
+      const row = make("span", text + "\n");
+      if (hunk) line = Number(hunk[1]);
+      else if (!/^(diff |index |--- |\+\+\+ |\\)/.test(text) && line) {
+        const anchor = text.startsWith("-") ? line : line++;
+        if (commentable) {
+          row.className = "commentable";
+          row.title = ft("点击为这一行写评论");
+          row.onclick = () => {
+            const body = prompt(file + ":" + anchor + "\n" + ft("写给智能体的评论："));
+            if (!body?.trim()) return;
+            reviewDraft.push({ id: crypto.randomUUID(), path: file, line: anchor, body: body.trim() });
+            renderReview();
+          };
+        }
+      }
+      box.append(row);
+    }
+  }
+  async function renderReview(stored) {
+    const run = currentRun();
+    const section = $("review");
+    if (!run || !features("review-comments")) { section.hidden = true; return; }
+    if (stored === undefined && reviewKey === timelineKey(run.id) && section.dataset.stored) stored = JSON.parse(section.dataset.stored);
+    stored = stored || [];
+    const open = stored.filter((c) => c.state !== "resolved");
+    if (!reviewDraft.length && !stored.length) { section.hidden = true; section.replaceChildren(); return; }
+    const note = document.createElement("textarea");
+    note.maxLength = 4000; note.rows = 2; note.placeholder = ft("补充说明（可选）");
+    const canSend = !!run.capabilities?.append && cap.control;
+    const send = btn(ft("把 ") + (reviewDraft.length + open.length) + ft(" 条评论发给智能体"), async () => {
+      if (busy || pending()) return;
+      const draft = reviewDraft;
+      await mutate("/runs/" + run.id + "/review", {
+        comments: draft.map(({ path, line, body }) => ({ path, line, body })),
+        commentIds: draft.map((c) => c.id),
+        ...(note.value.trim() ? { note: note.value.trim() } : {}),
+      }, run.workspaceId);
+      reviewDraft = [];
+      await syncReview(version, true);
+    });
+    send.disabled = !canSend || !(reviewDraft.length || open.length);
+    const items = [
+      ...reviewDraft.map((c, i) => {
+        const p = make("p", c.path + ":" + c.line + " · " + c.body + ft(" · 未发送 "));
+        p.append(btn(ft("删除"), () => { reviewDraft.splice(i, 1); renderReview(); }));
+        return p;
+      }),
+      ...stored.map((c) => {
+        const p = make("p", c.path + ":" + c.line + " · " + c.body + " · " + (c.state === "resolved" ? ft("已解决") : c.state === "sent" ? ft("已发送，未解决") : ft("待发送")) + " ");
+        if (cap.control) p.append(btn(c.state === "resolved" ? ft("重新打开") : ft("标为已解决"), async () => {
+          await remote(host.id, scope, "/runs/" + run.id + "/comments-resolve", "POST", {
+            hostId: host.id, workspaceId: run.workspaceId, ids: [c.id], resolved: c.state !== "resolved",
+            ...(cap.operationGeneration !== undefined ? { operationGeneration: cap.operationGeneration } : {}),
+          });
+          await syncReview(version, true);
+        }));
+        return p;
+      }),
+    ];
+    section.replaceChildren(make("h3", ft("审查评论")), ...items, note, send,
+      make("p", canSend ? ft("未解决的评论会随每次发送重新带上。") : ft("智能体完成本轮后可以发送。")));
+    section.hidden = false;
+  }
+  // Polling must not wipe a half-written title or note: redraw only when the run moved on.
+  let reviewStamp = "";
+  async function syncReview(v = version, force = false) {
+    const run = currentRun();
+    if (!host || !run) { clearReview(); reviewStamp = ""; return; }
+    const key = timelineKey(run.id);
+    if (reviewKey !== key) { clearReview(); reviewKey = key; reviewStamp = ""; }
+    const stamp = run.lastSeq + ":" + run.state;
+    if (!force && stamp === reviewStamp) return;
+    reviewStamp = stamp;
+    const rv = reviewVersion, valid = () => v === version && rv === reviewVersion && runId === run.id;
+    if (features("review-comments")) {
+      const d = await remote(host.id, scope, "/runs/" + run.id + "/comments");
+      if (!valid()) return;
+      $("review").dataset.stored = JSON.stringify(d.comments);
+      await renderReview(d.comments);
+    }
+    if (!valid()) return;
+    renderCompare(run);
+    await renderPullRequest(run, valid);
+    if (valid()) renderFiles(run);
+    if (valid()) await renderPreview(run);
+    if (valid()) renderTerminal(run);
+  }
+  // ── Terminal: this Mac's own workspaces, kept in tmux when it is installed ──
+  let xtermReady = null, termSession = null;
+  function loadXterm() {
+    xtermReady ??= new Promise((resolve, reject) => {
+      const css = document.createElement("link");
+      css.rel = "stylesheet"; css.href = "/assets/fleet/vendor/xterm.css"; document.head.append(css);
+      const core = document.createElement("script");
+      core.src = "/assets/fleet/vendor/xterm.js";
+      core.onerror = reject;
+      core.onload = () => {
+        const fit = document.createElement("script");
+        fit.src = "/assets/fleet/vendor/addon-fit.js"; fit.onload = resolve; fit.onerror = reject;
+        document.head.append(fit);
+      };
+      document.head.append(core);
+    });
+    return xtermReady;
+  }
+  function closeTerminalView() {
+    if (!termSession) return;
+    termSession.es.close(); termSession.observer.disconnect(); termSession.term.dispose();
+    termSession = null;
+  }
+  function renderTerminal(run) {
+    const section = $("terminal");
+    if (!host?.local) { section.hidden = true; closeTerminalView(); return; }
+    if (section.dataset.workspace === run.workspaceId && !section.hidden) return;
+    section.dataset.workspace = run.workspaceId;
+    closeTerminalView();
+    const box = make("div", ""); box.className = "terminal-box";
+    const note = make("p", "");
+    const open = btn(ft("打开终端"), () => guard(async () => {
+      await loadXterm();
+      closeTerminalView();
+      const term = new window.Terminal({ cursorBlink: true, fontSize: 13, scrollback: 5000 });
+      const fit = new window.FitAddon.FitAddon();
+      term.loadAddon(fit);
+      box.replaceChildren(); term.open(box); fit.fit();
+      const opened = await api("/api/fleet/terminal", { workspaceId: run.workspaceId, cols: term.cols, rows: term.rows });
+      const base = "/api/fleet/terminal/" + opened.id;
+      const es = new EventSource(base + "/stream");
+      es.onmessage = (e) => term.write(JSON.parse(e.data));
+      let queued = "", timer = 0;
+      term.onData((d) => {
+        queued += d;
+        timer ||= setTimeout(() => {
+          const data = queued; queued = ""; timer = 0;
+          api(base + "/input", { data }).catch(() => {});
+        }, 8);
+      });
+      term.onResize(({ cols, rows }) => api(base + "/resize", { cols, rows }).catch(() => {}));
+      const observer = new ResizeObserver(() => fit.fit());
+      observer.observe(box);
+      termSession = { id: opened.id, es, term, observer };
+      note.textContent = opened.persistent
+        ? ft("终端运行在 tmux 中：关闭页面或重启 LISA 后再打开，会回到同一个会话。")
+        : ft("未安装 tmux：关闭后终端随之结束。安装 tmux 可让终端在重启后保留。");
+      term.focus();
+    }));
+    const end = btn(ft("结束终端"), () => guard(async () => {
+      if (!termSession) return;
+      await api("/api/fleet/terminal/" + termSession.id + "/close", { end: true });
+      closeTerminalView(); box.replaceChildren(); note.textContent = "";
+    }));
+    section.replaceChildren(make("h3", ft("终端")), open, end, note, box);
+    section.hidden = false;
+  }
+  let designHandler = null;
+  window.addEventListener("message", (e) => designHandler?.(e));
+  /** This Mac's task worktrees can run their dev server and show it here. */
+  async function renderPreview(run) {
+    const section = $("preview");
+    const tree = cap.workspaces.find((w) => w.id === run.workspaceId);
+    if (!host?.local || !tree?.branch || tree.archived) { section.hidden = true; return; }
+    const draw = (s) => {
+      const parts = [make("h3", ft("预览 · 端口 ") + (s.port || tree.port || ""))];
+      if (s.running) {
+        const frame = document.createElement("iframe");
+        frame.src = s.url; frame.title = ft("开发服务器预览"); frame.className = "preview-frame";
+        const picked = make("div", "");
+        // Design Mode: the same app through its proxy origin, where a click describes an element.
+        const design = document.createElement("input"); design.type = "checkbox"; design.disabled = !s.designUrl;
+        const designLabel = make("label", ""); designLabel.className = "check";
+        designLabel.append(design, " " + ft("设计模式：点选页面元素，附上说明发给智能体"));
+        design.onchange = () => {
+          frame.src = design.checked ? s.designUrl : s.url;
+          frame.onload = () => { if (design.checked) frame.contentWindow.postMessage({ type: "lisa-design", on: true }, new URL(s.designUrl).origin); };
+        };
+        designHandler = (e) => {
+          if (!s.designUrl || e.origin !== new URL(s.designUrl).origin || e.data?.type !== "lisa-pick") return;
+          const d = e.data, note = document.createElement("textarea");
+          note.rows = 2; note.placeholder = ft("想怎么改？");
+          picked.replaceChildren(make("p", d.selector + " · " + d.page), make("pre", d.html.slice(0, 600)), note,
+            btn(ft("发给智能体"), () => guard(async () => {
+              const r = currentRun();
+              if (!r?.capabilities?.append) { notice(ft("智能体完成本轮后才能接收；也可以新建任务。")); return; }
+              const styles = Object.entries(d.styles).map(([k, v]) => k + ": " + v).join("; ");
+              await mutate("/runs/" + r.id + "/messages", {
+                text: "Design feedback on the element `" + d.selector + "` (page " + d.page + "):\n" + (note.value.trim() || "(see the element)") +
+                  "\n\nElement HTML (start):\n" + d.html.slice(0, 2000) + "\n\nComputed styles: " + styles,
+              }, r.workspaceId);
+              picked.replaceChildren(make("p", ft("已发送。")));
+            })));
+        };
+        const link = document.createElement("a"); link.href = s.url; link.target = "_blank"; link.rel = "noopener"; link.textContent = s.url;
+        parts.push(link, btn(ft("停止开发服务器"), () => guard(async () => draw(await api("/api/fleet/dev-server", { runId: run.id, action: "stop" })))),
+          btn(ft("刷新"), () => { frame.src = design.checked ? s.designUrl : s.url; }), designLabel, frame, picked, make("pre", s.output || ""));
+      } else parts.push(make("p", ft("用仓库的 run 脚本在这个 worktree 启动开发服务器（需在本机设置中信任脚本）。")),
+        btn(ft("启动开发服务器"), () => guard(async () => draw(await api("/api/fleet/dev-server", { runId: run.id, action: "start" })))));
+      section.replaceChildren(...parts);
+      section.hidden = false;
+    };
+    let status = { running: false, port: tree.port };
+    try { status = await api("/api/fleet/dev-server?runId=" + run.id); } catch { /* shown as stopped */ }
+    if (currentRun()?.id === run.id) draw({ port: tree.port, ...status });
+  }
+  /** The variants of one request side by side: state, tests, cost; keep one, discard the rest. */
+  function renderCompare(run) {
+    const section = $("compare");
+    const siblings = run.group ? runs.filter((r) => r.group === run.group) : [];
+    if (siblings.length < 2) { section.hidden = true; section.replaceChildren(); return; }
+    const finished = (r) => ["completed", "cancelled", "failed", "unknown"].includes(r.state);
+    section.replaceChildren(make("h3", ft("同一请求的 ") + siblings.length + ft(" 份结果")), ...siblings.map((r, i) => {
+      const tree = cap.workspaces.find((w) => w.id === r.workspaceId);
+      const row = make("div", ""); row.className = "variant" + (r.id === run.id ? " current" : "");
+      row.append(make("strong", ft("方案 ") + (i + 1) + " · " + (phase[r.state] || r.state)),
+        make("small", " · " + (r.checks === "passed" ? ft("测试通过") : r.checks === "failed" ? ft("测试未通过") : ft("未运行测试")) +
+          (r.usage?.costUsd ? " · $" + r.usage.costUsd.toFixed(2) : "") + (tree?.archived ? ft(" · 已丢弃") : "")));
+      if (r.id !== run.id) row.append(btn(ft("查看"), () => { runId = r.id; render(); guard(async () => { await syncTimeline(); await syncChanges(); await syncReview(version, true); }); }));
+      if (cap.control && !tree?.archived && finished(r) && r.id !== run.id)
+        row.append(btn(ft("丢弃这一份"), async () => {
+          if (!confirm(ft("删除这份方案的 worktree 和分支？它的任务经过会保留。"))) return;
+          await remote(host.id, scope, "/runs/" + r.id + "/discard", "POST", { hostId: host.id, workspaceId: r.workspaceId, confirmed: true,
+            ...(cap.operationGeneration !== undefined ? { operationGeneration: cap.operationGeneration } : {}) });
+          await refreshRuns();
+        }));
+      return row;
+    }), make("p", ft("选定一份后，在它的拉取请求面板中提交；其余可以丢弃。")));
+    section.hidden = false;
+  }
+  async function renderPullRequest(run, valid) {
+    const section = $("pr");
+    const tree = cap.workspaces.find((w) => w.id === run.workspaceId);
+    if (!features("pull-requests") || !tree?.branch) { section.hidden = true; return; }
+    const status = await remote(host.id, scope, "/runs/" + run.id + "/pr");
+    if (!valid()) return;
+    const parts = [make("h3", ft("拉取请求 · ") + tree.branch)];
+    if (status.pr) {
+      const pr = status.pr;
+      const link = document.createElement("a"); link.href = pr.url; link.textContent = pr.url; link.target = "_blank"; link.rel = "noopener";
+      parts.push(link);
+      if (pr.unavailable) parts.push(make("p", ft("暂时无法读取状态（需要执行机上的 gh 登录）。")));
+      else parts.push(make("p", [pr.state + (pr.draft ? ft(" · 草稿") : ""),
+        ft("检查：通过 ") + pr.checks.passing + ft(" · 失败 ") + pr.checks.failing + ft(" · 进行中 ") + pr.checks.pending,
+        pr.review ? ft("评审：") + pr.review : ""].filter(Boolean).join(" · ")),
+        ...(pr.checks.failed.length ? [make("p", ft("失败的检查：") + pr.checks.failed.join(", "))] : []));
+      parts.push(btn(ft("刷新状态"), () => syncReview(version, true)));
+      if (cap.control && cap.features?.includes("pr-automation") && !pr.unavailable && pr.state === "OPEN") {
+        const fix = document.createElement("select");
+        for (const [value, label] of [["off", ft("CI 失败时：不处理")], ["draft", ft("CI 失败时：写一个修复草稿")], ["run", ft("CI 失败时：直接开始修复任务")]]) {
+          const o = make("option", label); o.value = value; fix.append(o);
+        }
+        fix.value = status.settings?.autoFix || "off";
+        const merge = document.createElement("input"); merge.type = "checkbox"; merge.checked = !!status.settings?.autoMerge;
+        const save = (patch) => guard(async () => {
+          await remote(host.id, scope, "/runs/" + run.id + "/pr-settings", "POST", { hostId: host.id, workspaceId: run.workspaceId, ...patch,
+            ...(cap.operationGeneration !== undefined ? { operationGeneration: cap.operationGeneration } : {}) });
+          notice(ft("已保存。"));
+        });
+        fix.onchange = () => save({ autoFix: fix.value });
+        merge.onchange = () => {
+          if (merge.checked && !confirm(ft("让 GitHub 在必需检查通过后自动合并这个拉取请求？"))) { merge.checked = false; return; }
+          save({ autoMerge: merge.checked });
+        };
+        const label = make("label", ""); label.className = "check"; label.append(merge, " " + ft("检查通过后自动合并"));
+        parts.push(fix, label);
+      }
+    }
+    const finished = ["completed", "cancelled", "failed"].includes(run.state);
+    if (cap.control && finished && !status.pr?.state?.match(/MERGED|CLOSED/)) {
+      const title = document.createElement("input"); title.maxLength = 200; title.setAttribute("aria-label", ft("标题"));
+      // Stacked pull requests: target another task's branch instead of the default one.
+      const baseBranch = document.createElement("input"); baseBranch.maxLength = 200; baseBranch.setAttribute("aria-label", ft("目标分支"));
+      baseBranch.placeholder = ft("目标分支（可选；填另一任务的分支即可堆叠）");
+      baseBranch.setAttribute("list", "pr-bases");
+      const bases = document.createElement("datalist"); bases.id = "pr-bases";
+      for (const w of cap.workspaces.filter((x) => x.branch && x.id !== run.workspaceId && !x.archived)) { const o = document.createElement("option"); o.value = w.branch; bases.append(o); }
+      const draft = document.createElement("label"); const box = document.createElement("input"); box.type = "checkbox"; draft.append(box, " " + ft("作为草稿"));
+      const preview = make("div", "");
+      parts.push(btn(status.pr ? ft("推送新的改动") : ft("提交、推送并创建拉取请求"), async () => {
+        const body = { hostId: host.id, workspaceId: run.workspaceId, draft: box.checked, ...(title.value.trim() ? { title: title.value.trim() } : {}),
+          ...(baseBranch.value.trim() ? { base: baseBranch.value.trim() } : {}),
+          ...(cap.operationGeneration !== undefined ? { operationGeneration: cap.operationGeneration } : {}) };
+        const packet = await remote(host.id, scope, "/runs/" + run.id + "/pr-preview", "POST", body);
+        if (!valid()) return;
+        preview.replaceChildren(
+          make("p", ft("将以你在执行机上的 Git 身份提交 ") + packet.files.length + ft(" 个文件，推送 ") + packet.branch + ft(" 到 ") + packet.remote + ft("，然后向 ") + packet.base + ft(" 发起拉取请求。")),
+          make("pre", packet.title + "\n\n" + packet.body),
+          ...(packet.files.length ? [make("pre", packet.files.join("\n"))] : []),
+          btn(ft("确认推送"), async () => {
+            await mutate("/runs/" + run.id + "/pr", { ...body, previewToken: packet.previewToken, expiresAt: packet.expiresAt }, run.workspaceId);
+            await syncReview(version, true);
+          }));
+      }), make("label", ft("标题（可选，默认取自任务）")), title, baseBranch, bases, draft, preview);
+    } else if (!finished && !status.pr) parts.push(make("p", ft("任务结束后可以提交并创建拉取请求。")));
+    if (features("completion-evidence") && cap.control && finished) {
+      const gen = cap.operationGeneration !== undefined ? { operationGeneration: cap.operationGeneration } : {};
+      const scope2 = { hostId: host.id, workspaceId: run.workspaceId, ...gen };
+      parts.push(
+        btn(ft("运行测试"), async () => {
+          await remote(host.id, scope, "/runs/" + run.id + "/tests", "POST", scope2);
+          notice(ft("测试已开始，结果会出现在任务经过中。"));
+        }),
+        btn(ft("标为已验证完成"), async () => {
+          const r = await remote(host.id, scope, "/runs/" + run.id + "/verify", "POST", scope2);
+          const names = { testPassed: ft("测试通过"), prUrl: ft("拉取请求"), screenshotPath: ft("截图") };
+          notice(r.verified ? ft("已验证完成。") : ft("还缺少证据：") + r.missing.map((m) => names[m] || m).join(", "));
+          await syncReview(version, true);
+        }),
+      );
+    }
+    section.replaceChildren(...parts);
+    section.hidden = false;
+  }
+  function renderFiles(run) {
+    const section = $("files");
+    if (!features("workspace-files")) { section.hidden = true; return; }
+    if (section.dataset.run === run.id && !section.hidden) return;
+    section.dataset.run = run.id;
+    const list = make("div", ""), view = make("div", "");
+    const search = document.createElement("input"); search.placeholder = ft("在工作区中搜索…"); search.maxLength = 200;
+    const go = (q) => remote(host.id, scope, "/runs/" + run.id + q);
+    const open = async (dir) => {
+      const d = await go("/files?path=" + encodeURIComponent(dir));
+      list.replaceChildren(
+        ...(dir ? [btn("..", () => open(dir.split("/").slice(0, -1).join("/")))] : []),
+        ...d.entries.map((e) => btn((e.kind === "dir" ? "▸ " : "") + e.name, () =>
+          e.kind === "dir" ? open((dir ? dir + "/" : "") + e.name) : show((dir ? dir + "/" : "") + e.name))));
+    };
+    const show = async (file) => {
+      const d = await go("/file?path=" + encodeURIComponent(file));
+      if (d.kind !== "text") { view.replaceChildren(make("p", file + " · " + d.kind + " · " + d.size + " bytes")); return; }
+      const pre = make("pre", d.content);
+      const parts = [make("h4", file), pre];
+      const live = runs.some((r) => r.workspaceId === run.workspaceId && ["preparing", "running", "waiting", "approval", "cancelling"].includes(r.state));
+      if (cap.control && !live && !file.split("/").some((p) => p.startsWith("."))) parts.push(btn(ft("编辑"), () => {
+        const area = document.createElement("textarea"); area.value = d.content; area.rows = 16;
+        view.replaceChildren(make("h4", file), area, btn(ft("保存"), async () => {
+          await remote(host.id, scope, "/runs/" + run.id + "/file-save", "POST", { hostId: host.id, workspaceId: run.workspaceId, path: file, content: area.value,
+            ...(cap.operationGeneration !== undefined ? { operationGeneration: cap.operationGeneration } : {}) });
+          notice(ft("已保存 ") + file); await show(file);
+        }));
+      }));
+      view.replaceChildren(...parts);
+    };
+    search.onkeydown = (e) => {
+      if (e.key !== "Enter" || !search.value.trim()) return;
+      e.preventDefault();
+      guard(async () => {
+        const d = await go("/search?q=" + encodeURIComponent(search.value.trim()));
+        list.replaceChildren(...d.matches.map((m) => btn(m.path + ":" + m.line + " · " + m.text.trim(), () => show(m.path))),
+          ...(d.matches.length ? [] : [make("p", ft("没有匹配。"))]));
+      });
+    };
+    const editors = host.local ? [["vscode", "VS Code"], ["cursor", "Cursor"], ["finder", "Finder"]].map(([app, label]) =>
+      btn(ft("在 ") + label + ft(" 中打开"), () => api("/api/fleet/open", { workspaceId: run.workspaceId, app }))) : [];
+    const details = document.createElement("details");
+    details.append(make("summary", ft("文件")), ...editors, search, list, view);
+    details.ontoggle = () => { if (details.open && !list.childElementCount) guard(() => open("")); };
+    section.replaceChildren(details);
+    section.hidden = false;
+  }
+  // Memory goes into the instructions box, where the person sees and edits it before sending.
+  $("memory-add").onclick = () => guard(async () => {
+    const d = await api("/api/fleet/context?workspaceId=" + $("workspace").value);
+    if (!d.text) { notice(ft("LISA 还没有关于这个项目的记忆。")); return; }
+    $("prompt").value = ($("prompt").value.trim() + "\n\n" + d.text).trim();
+    render(false);
+  });
+  let pickedIssue = null;
+  $("issue-pick").onclick = () => guard(async () => {
+    const wid = $("workspace").value;
+    const d = await remote(host.id, scope, "/issues?workspace=" + wid);
+    $("issue-list").replaceChildren(...(d.issues.length ? d.issues.map((i) => btn("#" + i.number + " · " + i.title + (i.labels.length ? " · " + i.labels.join(", ") : ""), () => {
+      pickedIssue = { number: i.number, url: i.url };
+      $("prompt").value = ("Resolve GitHub issue #" + i.number + ": " + i.title + "\n" + i.url + "\n\n" + i.body).trim();
+      $("issue-list").replaceChildren(make("p", ft("分支会以 issue 编号命名，拉取请求会关闭这个 issue。")));
+      render(false);
+    })) : [make("p", ft("这个仓库没有打开的 issue。"))]));
+  });
   $("task-form").onsubmit = (e) => {
     e.preventDefault();
     if (!$("follow").hidden) { $("follow").click(); return; }
-    if (!$("start").disabled) guard(() => mutate("/runs", { text: $("prompt").value, ...(cap.agents ? { agent: $("agent").value } : {}) }));
+    const variants = $("variants-row").hidden ? 1 : Number($("variants").value) || 1;
+    if (!$("start").disabled && variants > 1) {
+      const group = crypto.randomUUID(), text = $("prompt").value;
+      guard(async () => {
+        for (let i = 0; i < variants; i++)
+          await mutate("/runs", {
+            text,
+            ...(cap.agents ? { agent: $("agent").value } : {}),
+            isolation: "worktree",
+            ...($("base").value.trim() ? { base: $("base").value.trim() } : {}),
+            queue: true,
+            group,
+            ...(!$("workbench-row").hidden && $("workbench").checked ? { tools: "workbench" } : {}),
+            ...(!$("plan-row").hidden && $("plan").checked ? { plan: true } : {}),
+          });
+        $("variants").value = "1";
+      });
+      return;
+    }
+    if (!$("start").disabled) guard(() => mutate("/runs", {
+      text: $("prompt").value,
+      ...(cap.agents ? { agent: $("agent").value } : {}),
+      ...(!$("isolation-row").hidden && $("isolation").checked ? { isolation: "worktree", ...($("base").value.trim() ? { base: $("base").value.trim() } : {}) } : {}),
+      ...(cap.features?.includes("run-queue") ? { queue: true } : {}),
+      ...(!$("workbench-row").hidden && $("workbench").checked ? { tools: "workbench" } : {}),
+      ...(!$("plan-row").hidden && $("plan").checked ? { plan: true } : {}),
+      // An issue counts only while the instructions still name it.
+      ...(pickedIssue && $("prompt").value.startsWith("Resolve GitHub issue #" + pickedIssue.number + ":") ? { issue: pickedIssue } : {}),
+    }));
   };
   $("follow").onclick = () => {
-    if (!$("follow").disabled) guard(() => mutate("/runs/" + runId + "/messages", { text: $("prompt").value }));
+    if (!$("follow").disabled) guard(() => mutate("/runs/" + runId + "/messages", { text: $("prompt").value }, runs.find((r) => r.id === runId)?.workspaceId));
   };
   $("prompt").addEventListener("input", () => render(false));
   $("agent").onchange = () => render();
@@ -917,8 +1474,21 @@
         await api("/api/fleet/maintenance/release", { confirmed: true }); await local();
       }));
     }
+    const taskTrees = d.workspaces.filter((w) => w.taskBranch && !w.archived).length;
+    const limit = document.createElement("input");
+    limit.type = "number"; limit.min = "1"; limit.max = "8"; limit.value = String(d.concurrency ?? 2);
+    limit.setAttribute("aria-label", ft("同时运行的任务数"));
+    const awake = document.createElement("input"); awake.type = "checkbox"; awake.checked = d.keepAwake?.enabled !== false;
+    awake.onchange = () => guard(async () => { await api("/api/fleet/keep-awake", { enabled: awake.checked }); await local(); });
+    const awakeLabel = make("label", ""); awakeLabel.className = "check"; awakeLabel.append(awake, " " + ft("任务运行时保持本机唤醒") + (d.keepAwake?.active ? ft("（正在保持）") : ""));
+    $("concurrency").replaceChildren(
+      awakeLabel,
+      make("label", ft("同时运行的任务数")), limit,
+      btn(ft("保存"), async () => { await api("/api/fleet/concurrency", { limit: Number(limit.value) }); await local(); }),
+      make("p", ft("同一工作区一次只运行一个任务；为任务新建 worktree 后，同一仓库的多个任务可以并行。当前任务 worktree：") + taskTrees),
+    );
     $("local-workspaces").replaceChildren(
-      ...d.workspaces.map((w) => {
+      ...d.workspaces.filter((w) => !w.taskBranch).map((w) => {
         const row = make("p", w.name + " · " + w.root + (w.checkpoints ? ft(" · 检查点已启用") : ""));
         if (w.archived) { row.append(make("span", ft(" · 已清理，保留历史"))); return row; }
         row.append(btn(ft("从当前提交创建隔离工作区"), async () => {
@@ -929,11 +1499,22 @@
         return row;
       }),
     );
+    $("local-scripts").replaceChildren(...(d.scripts || []).map((sc) => {
+      const w = d.workspaces.find((x) => x.id === sc.workspaceId);
+      const box = make("div", ""); box.className = "script-trust";
+      box.append(make("p", (w?.name || "") + " · " + sc.file + " · " + (sc.trusted ? ft("脚本已信任") : ft("脚本未信任：任务 worktree 不会运行它们"))));
+      for (const k of ["setup", "run", "archive"]) if (sc[k]) box.append(make("pre", k + ": " + sc[k]));
+      box.append(btn(sc.trusted ? ft("撤销信任") : ft("信任以上脚本"), async () => {
+        if (!sc.trusted && !confirm(ft("这些脚本会在每个任务 worktree 中运行：只能写入该 worktree，不能读取 LISA 数据，可以访问网络。内容变化后需要重新信任。确认信任？"))) return;
+        await api("/api/fleet/scripts/trust", { workspaceId: sc.workspaceId, hash: sc.hash, trusted: !sc.trusted }); await local();
+      }));
+      return box;
+    }));
     $("local-runs").replaceChildren(
       ...d.runs.map((r) => {
         const row = make("p", r.id + " · " + (phase[r.state] || r.state) + " ");
         row.append(
-          btn(r.state === "unknown" ? ft("确认旧进程已退出，释放执行机") : ft("停止本机任务"), async () => {
+          btn(r.state === "unknown" ? ft("确认旧进程已退出，释放执行机") : r.state === "queued" ? ft("撤回排队的任务") : ft("停止本机任务"), async () => {
             await api("/api/fleet/local-stop", {
               runId: r.id,
               confirmUnknown: r.state === "unknown",
@@ -1057,6 +1638,87 @@
     document.querySelector(".device-section").scrollIntoView({ block: "start", behavior: "instant" });
     $("hosts").querySelector('[aria-pressed="true"]')?.focus({ preventScroll: true });
   };
+  // ── Needs me: one queue across Fleet, Warden, tasks and sessions ─────────
+  async function syncNeedsMe() {
+    let d;
+    try { d = await api("/api/needs-me"); } catch { $("needs-me").hidden = true; return; }
+    const section = $("needs-me");
+    const urgent = d.items.filter((i) => i.rank !== "running").slice(0, 12);
+    if (!urgent.length) { section.hidden = true; section.replaceChildren(); return; }
+    const label = { "needs-me": ft("需要我"), failed: ft("失败"), done: ft("已完成"), running: ft("进行中") };
+    section.replaceChildren(make("h3", ft("需要我 · ") + d.needsMe), ...urgent.map((i) => {
+      const b = btn(label[i.rank] + " · " + i.title + " · " + i.detail, async () => {
+        if (i.source !== "fleet") { window.open(i.link, "_top"); return; }
+        const here = hosts.find((h) => h.local);
+        if (!here) return;
+        if (host?.id !== here.id) await choose(here);
+        const run = runs.find((r) => r.id === i.id);
+        if (run) {
+          $("workspace").value = cap.workspaces.find((w) => w.id === run.workspaceId)?.sourceId || run.workspaceId;
+          runId = run.id; render(); await syncTimeline(); await syncChanges(); await syncReview(version, true);
+          $("runs").scrollIntoView({ block: "start" });
+        }
+      });
+      b.dataset.rank = i.rank;
+      return b;
+    }));
+    section.hidden = false;
+  }
+  // ── Command palette: everything on this page, by keyboard ────────────────
+  const KEY_STORE = "lisa.fleet.paletteKey";
+  let paletteKey = localStorage.getItem(KEY_STORE) || "k";
+  function commands() {
+    const run = currentRun();
+    const list = [
+      [ft("新建任务"), () => { $("prompt").focus(); }],
+      [ft("刷新设备"), () => guard(discover)],
+      [ft("打开本机设置"), openSetup],
+      [ft("查看需要我的事"), () => { syncNeedsMe(); $("needs-me").scrollIntoView({ block: "start" }); }],
+      ...hosts.map((h) => [ft("切换到 ") + h.name + (h.local ? ft("（本机）") : ""), () => guard(() => choose(h))]),
+      ...(cap ? cap.workspaces.filter((w) => !w.branch && !w.archived).map((w) => [ft("工作区 · ") + w.name, () => { $("workspace").value = w.id; $("workspace").onchange(); }]) : []),
+    ];
+    if (run) {
+      if (run.capabilities?.cancel) list.push([ft("取消当前任务"), () => mutate("/runs/" + run.id + "/cancel", {}, run.workspaceId)]);
+      if (!$("files").hidden) list.push([ft("浏览文件"), () => { const d = $("files").querySelector("details"); if (d) { d.open = true; d.scrollIntoView({ block: "start" }); } }]);
+      if (!$("terminal").hidden) list.push([ft("打开终端"), () => $("terminal").querySelector("button")?.click()]);
+      if (!$("preview").hidden) list.push([ft("预览"), () => $("preview").scrollIntoView({ block: "start" })]);
+      if (!$("pr").hidden) list.push([ft("拉取请求"), () => $("pr").scrollIntoView({ block: "start" })]);
+    }
+    list.push([ft("更改命令面板快捷键…"), () => {
+      const next = prompt(ft("按 ⌘/Ctrl 加哪个字母打开命令面板？"), paletteKey);
+      if (next && /^[a-z]$/i.test(next.trim())) { paletteKey = next.trim().toLowerCase(); localStorage.setItem(KEY_STORE, paletteKey); notice(ft("命令面板：⌘/Ctrl+") + paletteKey.toUpperCase()); }
+    }]);
+    return list;
+  }
+  function openPalette() {
+    const dialog = $("palette"), input = $("palette-input"), list = $("palette-list");
+    let all = commands(), shown = all, index = 0;
+    const draw = () => {
+      shown = all.filter(([label]) => label.toLowerCase().includes(input.value.trim().toLowerCase()));
+      index = Math.min(index, Math.max(shown.length - 1, 0));
+      list.replaceChildren(...shown.map(([label, run], i) => {
+        const li = make("li", label);
+        li.setAttribute("role", "option"); li.setAttribute("aria-selected", String(i === index));
+        li.onclick = () => { dialog.close(); run(); };
+        return li;
+      }));
+    };
+    input.value = ""; input.oninput = () => { index = 0; draw(); };
+    input.onkeydown = (e) => {
+      if (e.key === "ArrowDown") { index = Math.min(index + 1, shown.length - 1); draw(); e.preventDefault(); }
+      else if (e.key === "ArrowUp") { index = Math.max(index - 1, 0); draw(); e.preventDefault(); }
+      else if (e.key === "Enter" && shown[index]) { e.preventDefault(); dialog.close(); shown[index][1](); }
+    };
+    draw(); dialog.showModal(); input.focus();
+  }
+  document.addEventListener("keydown", (e) => {
+    if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === paletteKey && !e.target.closest?.(".xterm")) {
+      e.preventDefault();
+      if ($("palette").open) $("palette").close(); else openPalette();
+    }
+  });
+  setInterval(() => { if (visible && !document.hidden) syncNeedsMe(); }, 10000);
+  syncNeedsMe();
   window.parent.postMessage({ type: "lisa-fleet-ready" }, location.origin);
   guard(discover);
 })();

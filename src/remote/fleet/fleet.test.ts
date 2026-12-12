@@ -137,7 +137,7 @@ test("workspace registration compares real paths without regard to case", () => 
 
 interface MacListing {
   scope: string;
-  hosts: { id: string; name: string; online: boolean; paired: boolean }[];
+  hosts: { id: string; name: string; online: boolean; paired: boolean; local?: boolean }[];
 }
 interface OwnerView {
   link: {
@@ -412,7 +412,12 @@ test(
         "http://127.0.0.1:" + macs[0]!.port + HOST_API + "/capabilities",
       );
       assert.equal(unsigned.status, 403);
-      const list = () => api<MacListing>(controller!.port, "/api/fleet/hosts");
+      // The controller lists itself first, then the paired Macs it can reach.
+      const list = async () => {
+        const l = await api<MacListing>(controller!.port, "/api/fleet/hosts");
+        assert.equal(l.hosts[0]?.local, true);
+        return { ...l, hosts: l.hosts.filter((h) => !h.local) };
+      };
       const initial = await until(list, (l) => l.hosts.length === 3);
       assert.equal(new Set(initial.hosts.map((h) => h.id)).size, 3);
       assert.equal(new Set(initial.hosts.map((h) => h.name)).size, 1);
@@ -685,7 +690,7 @@ test(
           const page = await browser.newPage();
           await page.goto("http://127.0.0.1:" + controller!.port);
           await page.getByRole("link", { name: /Remote Macs/ }).click();
-          await expect(page.locator("#hosts button")).toHaveCount(3);
+          await expect(page.locator("#hosts button")).toHaveCount(4);
           const selectHost = () =>
             page
               .locator("#hosts button")
