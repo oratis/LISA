@@ -1,0 +1,983 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Fleet · LISA</title>
+    <style>
+      [hidden] {
+        display: none !important;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        --bg: #f6f7fa;
+        --card: white;
+        --text: #1b2430;
+        --mid: #4d5666;
+        --low: #5f6878;
+        --line: #e1e5ec;
+        --soft: #f1f3f8;
+        --accent: #4f5bd5;
+        --tint: #ebeefd;
+        --inv: white;
+        --ok: #147653;
+        --green: #e8f7f0;
+        --red: #bb2841;
+        --pink: #ffedf2;
+        --warn: #875106;
+        --yellow: #fff3da;
+        --shadow: 0 5px 12px #23366206, 0 2px 5px #23366204;
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+        font:
+          14px/1.55 system-ui,
+          -apple-system,
+          "PingFang SC",
+          sans-serif;
+      }
+      body.dark {
+        color-scheme: dark;
+        --bg: #0b1024;
+        --card: #131a36;
+        --text: #e8eaff;
+        --mid: #c7cde7;
+        --low: #a4aed3;
+        --line: #2b3757;
+        --soft: #192444;
+        --accent: #6ad4ff;
+        --tint: #1c3652;
+        --inv: #0a1024;
+        --green: #173839;
+        --ok: #59dfaf;
+        --red: #ff96ac;
+        --pink: #422137;
+        --warn: #ffd066;
+        --yellow: #3b2f23;
+        --shadow: none;
+      }
+      button,
+      textarea {
+        font: inherit;
+        color: inherit;
+      }
+      button {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        background: var(--card);
+        cursor: pointer;
+        border: 1px solid var(--line);
+        border-radius: 9px;
+        padding: 8px 14px;
+        font-size: 13px;
+        font-weight: 550;
+        white-space: nowrap;
+      }
+      button:hover {
+        border-color: var(--accent);
+        color: var(--accent);
+      }
+      button.primary {
+        color: var(--inv);
+        background: var(--accent);
+        border-color: transparent;
+      }
+      button.primary:hover {
+        filter: brightness(1.1);
+      }
+      button:disabled {
+        opacity: 0.45;
+        cursor: default;
+      }
+      button:focus-visible,
+      textarea:focus-visible,
+      summary:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
+      }
+      button.clean {
+        border: none;
+        background: transparent;
+        color: var(--mid);
+      }
+      button.clean:hover {
+        background: var(--soft);
+      }
+      svg,
+      img {
+        flex: none;
+        display: block;
+      }
+      small,
+      .minor {
+        font-size: 12.5px;
+        color: var(--low);
+      }
+      b,
+      strong {
+        font-weight: 620;
+      }
+      h1,
+      h2,
+      h3,
+      p {
+        margin: 0;
+      }
+      h1 {
+        font-size: 24px;
+        letter-spacing: -0.5px;
+      }
+      h2 {
+        font-size: 17px;
+      }
+      h3 {
+        font-size: 15px;
+      }
+      p {
+        color: var(--mid);
+        line-height: 1.7;
+      }
+      code,
+      kbd,
+      pre,
+      .mono {
+        font:
+          13px/1.7 ui-monospace,
+          "SF Mono",
+          Menlo,
+          monospace;
+      }
+      code,
+      kbd {
+        padding: 2px 5px;
+        border-radius: 5px;
+        background: var(--soft);
+        overflow-wrap: anywhere;
+      }
+      kbd {
+        border: 1px solid var(--line);
+        padding: 0 5px;
+        font-size: 12px;
+      }
+      header,
+      .row,
+      .group,
+      .actions,
+      .path,
+      .flag,
+      .tabs,
+      .workspace,
+      .entry,
+      .intro,
+      nav {
+        display: flex;
+        align-items: center;
+        gap: 11px;
+      }
+      header,
+      .row,
+      .actions,
+      .workspace,
+      .intro {
+        justify-content: space-between;
+      }
+      header {
+        padding: 0 28px;
+        height: 65px;
+        border-bottom: 1px solid var(--line);
+        background: var(--card);
+      }
+      header > div {
+        min-width: 200px;
+      }
+      header > div:last-child {
+        justify-content: end;
+      }
+      header img {
+        width: 29px;
+        border-radius: 9px;
+      }
+      header b {
+        font-size: 16px;
+      }
+      nav {
+        height: 100%;
+        gap: 20px;
+      }
+      nav button {
+        height: 100%;
+        background: none;
+        border: 0;
+        border-radius: 0;
+        color: var(--mid);
+        border-bottom: 2px solid transparent;
+        padding: 2px 5px 0;
+        font-size: 14px;
+      }
+      nav button.on {
+        color: var(--accent);
+        border-bottom-color: currentColor;
+      }
+      .online {
+        display: inline-block;
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: var(--ok);
+      }
+      .path {
+        color: var(--low);
+        font-size: 13px;
+      }
+      .path button {
+        padding: 3px 0;
+      }
+      main {
+        max-width: 1150px;
+        margin: 0 auto;
+        padding: 24px 34px 45px;
+      }
+      .intro {
+        margin: 0 0 23px;
+      }
+      .intro p {
+        margin-top: 4px;
+      }
+      .panel,
+      .entry {
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 15px;
+        box-shadow: var(--shadow);
+      }
+      .pad {
+        padding: 23px;
+      }
+      .stack {
+        display: grid;
+        gap: 16px;
+        align-content: start;
+        min-width: 0;
+      }
+      .flag {
+        font-size: 12px;
+        color: var(--low);
+        background: var(--soft);
+        border-radius: 6px;
+        padding: 3px 8px;
+        white-space: nowrap;
+        gap: 6px;
+        font-weight: 550;
+        width: fit-content;
+      }
+      .pos {
+        background: var(--green);
+        color: var(--ok);
+      }
+      .warn {
+        background: var(--yellow);
+        color: var(--warn);
+      }
+      .fail {
+        background: var(--pink);
+        color: var(--red);
+      }
+      .tint {
+        background: var(--tint);
+        color: var(--accent);
+      }
+      .hostlist {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 16px;
+      }
+      .host {
+        display: flex;
+        align-items: center;
+        justify-content: flex-start;
+        text-align: left;
+        gap: 18px;
+        white-space: normal;
+        padding: 25px 20px;
+        min-height: 153px;
+        position: relative;
+        overflow: hidden;
+      }
+      .host.selected {
+        border-color: var(--accent);
+        box-shadow: 0 0 0 2px var(--tint);
+      }
+      .host svg.computer {
+        width: 112px;
+      }
+      .host h2 {
+        margin: 10px 0 3px;
+        color: var(--text);
+      }
+      .host small {
+        font-weight: 400;
+      }
+      .host .select {
+        position: absolute;
+        top: 15px;
+        right: 15px;
+        color: var(--accent);
+      }
+      .group img {
+        width: 28px;
+        height: 28px;
+        border-radius: 8px;
+      }
+      .entry {
+        padding: 16px 20px;
+        width: 100%;
+        border-radius: 0;
+        box-shadow: none;
+        border: none;
+        background: none;
+        text-align: left;
+        white-space: normal;
+        font-size: 14px;
+        font-weight: 400;
+      }
+      .entry + .entry,
+      .entry.top {
+        border-top: 1px solid var(--line);
+      }
+      .entry:hover {
+        background: var(--soft);
+        color: var(--text);
+      }
+      .entry span:first-child,
+      .tile {
+        width: 40px;
+        height: 40px;
+        display: grid;
+        place-items: center;
+        border-radius: 11px;
+        flex: none;
+      }
+      .entry .body {
+        flex: 1;
+        min-width: 0;
+      }
+      .entry strong,
+      .entry small {
+        display: block;
+        overflow-wrap: anywhere;
+      }
+      .entry small {
+        margin-top: 3px;
+      }
+      .entry .end {
+        margin-left: auto;
+        font-size: 12px;
+        color: var(--low);
+      }
+      .section {
+        padding: 15px 20px;
+        border-bottom: 1px solid var(--line);
+      }
+      .projects {
+        margin: 10px 0 0;
+        overflow: hidden;
+      }
+      .branch {
+        color: var(--low);
+        font:
+          12.5px ui-monospace,
+          monospace;
+      }
+      .caption {
+        padding: 16px 0 0;
+        font-size: 12.5px;
+      }
+      .tabs {
+        gap: 4px;
+        background: var(--soft);
+        padding: 4px;
+        border-radius: 10px;
+        width: fit-content;
+      }
+      .tabs button {
+        background: none;
+        color: var(--mid);
+        border: none;
+        padding: 7px 14px;
+      }
+      .tabs button.on {
+        background: var(--card);
+        box-shadow: 0 1px 4px #162b5520;
+        color: var(--accent);
+      }
+      .split {
+        display: grid;
+        grid-template-columns: minmax(0, 1.78fr) minmax(286px, 1fr);
+        gap: 18px;
+        align-items: start;
+      }
+      .split > * {
+        min-width: 0;
+      }
+      .tight {
+        gap: 10px;
+      }
+      .workspace {
+        margin-bottom: 20px;
+      }
+      .path svg {
+        color: var(--low);
+      }
+      .timeline {
+        border-left: 1px solid var(--line);
+        margin: 6px 0 0 7px;
+      }
+      .timeline > div {
+        position: relative;
+        padding: 0 0 21px 19px;
+      }
+      .timeline > div:last-child {
+        padding-bottom: 0;
+      }
+      .timeline > div:before {
+        content: "";
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: var(--line);
+        position: absolute;
+        top: 6px;
+        left: -4.5px;
+        box-shadow: 0 0 0 4px var(--card);
+      }
+      .timeline > div:first-child:before {
+        background: var(--accent);
+      }
+      .timeline small {
+        display: block;
+        margin-top: 3px;
+      }
+      .diff {
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        overflow: hidden;
+      }
+      .file {
+        padding: 10px 15px;
+        background: var(--soft);
+      }
+      .diff pre {
+        margin: 0;
+        padding: 7px 15px;
+      }
+      .diff pre:first-of-type {
+        margin-top: 12px;
+      }
+      .diff pre:last-of-type {
+        margin-bottom: 12px;
+      }
+      pre {
+        overflow: auto;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+      }
+      summary {
+        cursor: pointer;
+        font-size: 13px;
+        color: var(--mid);
+      }
+      details pre {
+        background: var(--soft);
+        padding: 11px;
+        border-radius: 7px;
+        margin-bottom: 0;
+      }
+      .divider {
+        border-top: 1px solid var(--line);
+        padding-top: 16px;
+      }
+      .actions {
+        justify-content: flex-end;
+        flex-wrap: wrap;
+      }
+      .notice {
+        padding: 12px 15px;
+        border-radius: 9px;
+        font-size: 13px;
+      }
+      .notice p {
+        color: inherit;
+      }
+      .agent {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .agent img {
+        width: 21px;
+        height: 21px;
+        border-radius: 6px;
+      }
+      textarea {
+        resize: vertical;
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        width: 100%;
+        background: var(--bg);
+        padding: 13px;
+        line-height: 1.65;
+        min-height: 115px;
+      }
+      .option {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+      }
+      input {
+        accent-color: var(--accent);
+      }
+      .label {
+        font-size: 13px;
+        color: var(--mid);
+      }
+      .muted {
+        color: var(--low);
+      }
+      dialog {
+        max-width: 510px;
+        width: 90%;
+        top: 17%;
+        margin: 0 auto;
+        padding: 10px;
+        background: var(--card);
+        color: var(--text);
+        border: 1px solid var(--line);
+        box-shadow: 0 25px 70px #05132f40;
+        border-radius: 15px;
+      }
+      dialog::backdrop {
+        background: #15203966;
+        backdrop-filter: blur(3px);
+      }
+      dialog .row {
+        padding: 12px;
+      }
+      dialog button {
+        display: flex;
+        border: none;
+        justify-content: flex-start;
+        width: 100%;
+        padding: 13px;
+      }
+      dialog button:hover,
+      dialog button:focus {
+        background: var(--tint);
+        color: var(--accent);
+      }
+      .quiet {
+        font-size: 13px;
+        color: var(--mid);
+      }
+      .wide {
+        width: 100%;
+      }
+      .compact {
+        gap: 8px;
+      }
+      .body h3 {
+        margin: 4px 0;
+      }
+      #app:focus {
+        outline: none;
+      }
+      .task-title {
+        margin: 6px 0;
+      }
+      .ink {
+        color: var(--accent);
+      }
+      @media (max-width: 920px) {
+        main {
+          padding: 18px;
+        }
+        header {
+          padding: 0 16px;
+        }
+        header > div {
+          min-width: auto;
+        }
+        .host svg.computer {
+          width: 82px;
+        }
+        .host {
+          padding: 20px 14px;
+          gap: 12px;
+        }
+        .pad {
+          padding: 18px;
+        }
+        .hide {
+          display: none;
+        }
+      }
+      @media (max-width: 720px) {
+        .split,
+        .hostlist {
+          display: flex;
+          flex-direction: column;
+        }
+        .split > * {
+          width: 100%;
+        }
+        .intro,
+        .workspace {
+          align-items: flex-start;
+          flex-wrap: wrap;
+        }
+        .host {
+          min-height: 100px;
+          width: 100%;
+        }
+        .host svg.computer {
+          width: 76px;
+        }
+        header {
+          height: auto;
+          min-height: 58px;
+          flex-wrap: wrap;
+          gap: 4px;
+        }
+        header > div:first-child b,
+        .mobile-hide {
+          display: none;
+        }
+        nav {
+          gap: 5px;
+          height: 54px;
+        }
+        nav button {
+          font-size: 12px;
+        }
+        .entry {
+          padding: 13px 10px;
+          gap: 8px;
+        }
+        .entry .end {
+          display: none;
+        }
+        .entry span:first-child {
+          width: 30px;
+          height: 32px;
+        }
+        h1 {
+          font-size: 20px;
+        }
+        h2 {
+          font-size: 16px;
+        }
+        main {
+          padding: 16px 12px;
+        }
+        .path {
+          flex-wrap: wrap;
+          gap: 5px;
+        }
+        .actions {
+          gap: 6px;
+        }
+        .tabs button {
+          padding: 7px 10px;
+        }
+        .row {
+          flex-wrap: wrap;
+        }
+        .pad {
+          padding: 16px;
+        }
+        .flag {
+          font-size: 11.5px;
+        }
+        .intro {
+          margin-bottom: 15px;
+        }
+        .group {
+          flex-wrap: wrap;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="app" tabindex="-1"></div>
+    <dialog id="palette">
+      <div class="row"><strong>工作台命令</strong><kbd>Esc</kbd></div>
+      <button data-go="new">新建任务</button><button data-go="follow">追加到当前任务</button
+      ><button data-go="queue">打开需要我处理的事</button
+      ><button data-go="home">选择设备和项目</button>
+    </dialog>
+    <script>
+      const $ = (s) => document.querySelector(s),
+        assets = "../../../src/web/assets/";
+      document.body.classList.toggle("dark", location.search.includes("theme=dark"));
+      const paths = {
+        folder: "M3 6q0-2 2-2h5l3 3h7q1 0 1 2v9q0 2-2 2H5q-2 0-2-2z M3 10h18",
+        key: "M9 9V6a3 3 0 1 0-3 3h12a3 3 0 1 0-3-3v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3z",
+        back: "M15 5l-7 7 7 7",
+        more: "M9 5l7 7-7 7",
+        check: "M3 12l6 6L21 5",
+        plus: "M12 4v16M4 12h16",
+        mail: "M3 5h18v14H3z M3 6l9 7 9-7",
+        lock: "M5 10h14v11H5z M8 10V7a4 4 0 1 1 8 0v3 M12 14v3",
+        code: "M7 7l-5 5 5 5m10-10 5 5-5 5M14 4l-4 16",
+        branch:
+          "M6 3v12M4 18a2 2 0 1 0 4 0a2 2 0 1 0-4 0M16 6a2 2 0 1 0 4 0a2 2 0 1 0-4 0M18 8q0 7-10 9",
+        box: "M3 6h18v12H3zM3 13h5l1 2h6l1-2h5",
+        task: "M5 5h14v16H5z M9 3h6v4H9z M9 13l2 2 4-4",
+        loop: "M4 11a8 8 0 1 1 2 7M4 5v6h6",
+        file: "M5 3h9l5 5v13H5zM14 3v5h5M9 13h6M9 17h4",
+      };
+      const ic = (name, n = 17) =>
+        `<svg width="${n}" height="${n}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[name]}"/></svg>`;
+      const esc = (s) => s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+      let view, remote, queueError, answered, expired, tab, drafts, isolated, sent, reminder;
+      function reset() {
+        view =
+          { F1: "home", F2: "queue", F3: "approve", F4: "follow" }[location.hash.slice(1)] ||
+          "home";
+        remote = queueError = answered = expired = reminder = false;
+        sent = new Set();
+        tab = "pending";
+        drafts = { new: "", follow: "" };
+        isolated = true;
+        render();
+      }
+      function btn(go, content, css = "") {
+        return `<button data-go="${go}" class="${css}">${content}</button>`;
+      }
+      const badge = (label, cls = "") => `<span class="flag ${cls}">${label}</span>`;
+      const count = () => 2 - Number(Boolean(answered || expired)) - Number(reminder);
+      function header() {
+        return `<header><div class="group"><img src="${assets}brand/icon.png" alt=""><b>控制中心</b></div><nav>${btn("sessions", "本机会话", view === "sessions" ? "on" : "")}${btn("home", "Fleet 工作台", !["sessions", "queue", "request", "recent"].includes(view) ? "on" : "")}${btn("queue", "需要我 " + badge(count(), "tint"), ["queue", "request", "recent"].includes(view) ? "on" : "")}</nav><div class="group"><small class="group hide"><i class="online"></i>本机在线</small>${btn("palette", ic("key", 14) + " K")}</div></header>`;
+      }
+      function computer(studio) {
+        return `<svg viewBox="0 0 152 114" class="computer" aria-hidden="true">
+<defs><linearGradient id="metal${studio}" x2="0" y2="1"><stop stop-color="#edf0f6"/><stop offset="1" stop-color="#a2a9b9"/></linearGradient><linearGradient id="sea${studio}" x2="1" y2=".8"><stop stop-color="${studio ? "#d8dfea" : "#b3dbff"}"/><stop offset="1" stop-color="${studio ? "#78859c" : "#535bcc"}"/></linearGradient></defs>
+<ellipse cx="76" cy="102" rx="67" ry="4" fill="#7085af" opacity=".15"/>
+<g fill="url(#metal${studio})">${studio ? '<path d="M66 80h20l4 17h10v3H52v-3h10z"/>' : ""}
+<rect x="13" y="9" rx="6" width="126" height="${studio ? 78 : 86}" fill="#242836" stroke="#b1b4c3" stroke-width="2"/>
+<rect x="17" y="13" width="118" height="${studio ? 70 : 78}" fill="url(#sea${studio})" rx="3"/>
+<path fill="${studio ? "#60718c" : "#343891"}" d="M17 62Q50 72 69 56T135 34V${studio ? 83 : 91}H17Z"/>
+<path fill="${studio ? "#94a0b3" : "#7690fc"}" d="M17 56Q63 39 78 59T135 69V${studio ? 83 : 91}H17Z"/>
+<path fill="${studio ? "#41506b" : "#203685"}" d="M17 76Q58 63 83 74T135 61V${studio ? 83 : 91}H17Z"/>
+${studio ? "" : '<path d="M2 94h148q-3 7-15 7H17Q4 101 2 94"/><rect x="63" y="94" width="26" height="3" fill="#80899b" rx="2"/>'}</g></svg>`;
+      }
+      function entry(go, icon, name, detail, end, cls = "tint", status = "") {
+        return `<button class="entry" data-go="${go}"><span class="${cls}">${ic(icon, 20)}</span><div class="body"><strong>${name}</strong><small>${detail}</small></div>${status}<div class="end">${end}</div>${ic("more", 15)}</button>`;
+      }
+      function home() {
+        return `<div class="intro"><div><h1>选择运行位置</h1><p>在这台 Mac 上直接开始，或使用已配对的电脑。</p></div>${btn("queue", ic("box") + "需要我处理 · " + count())}</div>
+<div class="hostlist">${[false, true].map((s) => `<button data-go="${s ? "remote" : "local"}" class="panel host ${s === remote ? "selected" : ""}">${computer(s)}<div>${s ? badge("已配对 · 当前离线") : badge("本机 · 直接运行", "pos")}<h2>${s ? "Mac Studio" : "MacBook Pro"}</h2><small>${s ? "上次在线 08:24" : "2 个项目 · 无需配对"}</small></div>${s === remote ? '<span class="select">' + ic("check") + "</span>" : ""}</button>`).join("")}</div>
+<div class="panel projects" style="margin-top:22px"><div class="row section"><h2>${remote ? "Mac Studio" : "MacBook Pro"} 上的项目</h2>${badge(remote ? "不可用" : "已登记")}</div>
+${remote ? `<div class="pad stack"><h3>等待 Mac Studio 上线</h3><p>唤醒设备并检查连接。此时无法查看项目或发起任务。</p><div>${btn("local", "返回本机", "primary")}</div></div>` : entry("approve", "folder", "LISA", (sent.has("new") ? 3 : 2) + " 个任务", "main", "tint", answered || expired ? "" : badge("待审批", "warn")) + entry("atlas", "folder", "Atlas", "暂无任务", "main", "pos")}</div>
+<p class="caption">${icInline()} 任务使用所选设备的项目、访问权限和 API 配置。</p>`;
+      }
+      function icInline() {
+        return '<span class="ink">i</span>';
+      }
+
+      function queue() {
+        const pending = tab === "pending";
+        return `<div class="intro"><div><h1>需要我处理</h1><p>这台 Mac 上的请求与任务。完成和失败记录单独列出。</p></div>${btn("refresh", ic("loop") + "刷新")}</div><div class="stack">
+<div class="tabs">${btn("pending", "待处理 · " + count(), pending ? "on" : "")}${btn("recent", "最近动态", !pending ? "on" : "")}</div>
+${queueError ? `<div class="notice warn row">暂时无法更新，以下为 09:41 的记录。${btn("retry", "重试")}</div>` : ""}
+<div class="panel projects"><div class="section row"><h2>${pending ? "等待你的决定" : "最近 24 小时"}</h2><small>${queueError ? "内容待核对" : "刚刚更新"}</small></div>
+${pending ? (!answered && !expired ? entry("approve", "code", "修复移动端导航", "Fleet · LISA · Claude Code", "09:38", "tint", badge("核对文件改动", "warn")) : "") + (!reminder ? entry("request", "file", "更新本周周报", "Warden · 本机对话 · edit", "09:32", "warn", badge("打开原请求", "warn")) : "") || '<div class="pad">已处理所有请求</div>' : entry("failed", "loop", "登录按钮无障碍", "Fleet · Atlas · 检查未通过", "09:19", "fail", badge("失败", "fail")) + entry("done", "check", "更新空白页", "Fleet · LISA · 等待查看结果", "08:54", "pos", badge("已完成", "pos"))}</div>
+</div>`;
+      }
+      function back() {
+        return btn("queue", ic("back") + "返回待办", "clean");
+      }
+      function request() {
+        return `<div class="workspace">${back()}${badge("Warden · 本机对话")}</div><div class="panel pad stack">
+<h1>更新本周周报</h1><p>在对话「本周周报」里找到原请求。请核对完整内容。</p>
+<div class="diff"><div class="file group">${ic("file")}<code>notes/weekly.md</code>${badge("edit")}</div><pre class="fail">−  导航调整仍在进行。</pre><pre class="pos">+  导航调整已进入测试。</pre></div>
+<p class="quiet">仅修改本机文件 · 来源为当前对话 · 09:45 到期</p>
+${reminder ? '<div class="notice warn">这条请求已在其他窗口处理。没有重复提交。</div>' : `<div class="actions">${btn("resolve", "重新核对请求状态", "primary")}</div>`}</div>`;
+      }
+      function crumb(task) {
+        return `<div class="workspace"><div class="path">${btn("home", "MacBook Pro", "clean")}${ic("more", 14)}LISA${ic("more", 14)}${task}</div>${btn("new", ic("plus") + "新建任务", "primary")}</div>`;
+      }
+      function activity(approve) {
+        return `<div class="stack"><div class="panel pad stack"><h3>${view === "new" ? "新任务信息" : "任务经过"}</h3><div class="timeline">${(view ===
+        "new"
+          ? [
+              [sent.has("new") ? "主机已受理" : "独立任务", "MacBook Pro · LISA"],
+              ["Claude Code", "本机 API 配置"],
+              ["文件操作", "每次单独审批"],
+            ]
+          : approve
+            ? [
+                [
+                  answered ? "已提交决定" : expired ? "请求已过期" : "等待你审批",
+                  "09:38 · 编辑 src/nav.ts",
+                ],
+                ["定位导航栏间距", "09:37 · 读取项目文件"],
+                ["开始运行", "09:35 · Claude Code"],
+              ]
+            : [
+                sent.has("follow")
+                  ? ["追加指令已受理", "09:41 · 等待主机更新"]
+                  : ["等待追加指令", "09:35 · 第 2 轮结束"],
+                ["完成 3 处文案调整", "09:31 · 2 个文件"],
+                ["开始运行", "09:28 · Claude Code"],
+              ]
+        )
+          .map(([t, s]) => `<div><b>${t}</b><small>${s}</small></div>`)
+          .join("")}</div></div>
+<div class="panel pad stack tight"><h3>当前项目</h3>${btn("approve", ic("code") + "修复移动端导航")}${btn("follow", ic("file") + "整理空白页文案")}</div></div>`;
+      }
+      function approve() {
+        return (
+          crumb("5c4d291a") +
+          `<div class="split"><div class="panel pad stack">
+<div class="row"><div><div class="agent minor"><img src="${assets}agents/claude.webp" alt="">Claude Code · Edit</div><h1 class="task-title">修复移动端导航</h1></div>${badge(answered ? "已答复" : expired ? "已过期" : "等待审批", answered ? "pos" : "warn")}</div>
+<div class="diff"><div class="file row"><span class="group">${ic("file")}<strong class="mono">src/nav.ts</strong></span><span class="mono"><span style="color:var(--ok)">+1</span>　<span style="color:var(--red)">−1</span></span></div>
+<pre class="fail">−   const gap = 8;</pre><pre class="pos">+   const gap = 12;</pre></div>
+<details><summary>查看完整输入</summary><pre>{
+  "file_path": "src/nav.ts",
+  "old_string": "const gap = 8;",
+  "new_string": "const gap = 12;"
+}</pre></details>
+${
+  answered || expired
+    ? `<div class="notice ${expired ? "warn" : "pos"}">${expired ? "审批已过期，请等待新的请求。" : "主机已收到「" + answered + "」决定。执行结果以任务经过为准。"}</div><div>${back()}</div>`
+    : `<div class="notice warn">${icInline()} 仅对本次 Edit 生效 · 09:43 到期</div>
+<div class="actions divider">${btn("queue", "稍后处理", "clean")}${btn("deny", "拒绝")}${btn("allow", "仅允许本次", "primary")}</div>`
+}
+</div>${activity(true)}</div>`
+        );
+      }
+      function compose() {
+        const add = view === "follow";
+        return (
+          crumb(add ? "a708f31e" : "独立指令") +
+          `<div class="split"><div class="panel pad stack">
+ <div class="row"><div class="tabs">${btn("follow", "追加到原任务", add ? "on" : "")}${btn("new", "新建任务", add ? "" : "on")}</div>${badge(add ? "第 3 轮" : "新上下文", add ? "tint" : "pos")}</div>
+ <div><h1>${add ? "整理空白页文案" : "在 LISA 新建任务"}</h1><p class="caption">${add ? "延续前两轮上下文。此前已完成 3 处文案调整。" : "不附带原任务的对话或未发送指令。"}</p></div>
+ <div class="agent"><img src="${assets}agents/claude.webp" alt="">Claude Code <span class="minor">· 使用本机 API 配置</span></div>
+ ${
+   sent.has(view)
+     ? `<div class="notice pos">${add ? "追加指令已受理 · a708f31e" : "新任务已受理 · af231f81"}。此回执仅表示主机已接收。</div><div>${btn("home", "回到项目")}</div>`
+     : `<label class="stack compact"><b class="label">${add ? "给当前任务的追加指令" : "任务指令"}</b><textarea maxlength="16000" placeholder="${add ? "例如，把第三个标题缩短到八个字以内" : "例如，整理设置页的帮助文案"}">${esc(drafts[view])}</textarea></label>
+ ${add ? "" : `<label class="option"><input type="checkbox" ${isolated ? "checked" : ""}>为此任务新建 worktree 与分支</label>`}
+ <div class="row divider"><small>${drafts[add ? "new" : "follow"] ? "另一份草稿保留在本页" : "草稿只在本页保留"}</small><button data-go="send" class="primary" ${drafts[view].trim() ? "" : "disabled"}>${add ? "追加到 a708f31e" : "启动新任务"}</button></div>`
+ }
+ </div>${activity(false)}</div>`
+        );
+      }
+      function detail() {
+        const [title, description] = {
+          atlas: ["Atlas", "暂无任务。此处展示所选项目的入口。"],
+          sessions: [
+            "本机会话",
+            "这里查看已运行的智能体会话。要在本机项目里运行新任务，请打开 Fleet 工作台。",
+          ],
+          failed: ["登录按钮无障碍", "Atlas · 本地检查未通过，任务已停止。"],
+          done: ["更新空白页", "LISA · 已完成空白页标题和操作说明的更新。"],
+        }[view];
+        return `<div class="panel pad stack"><h1>${title}</h1><p>${description}</p><div>${["atlas", "sessions"].includes(view) ? btn("home", "返回 Fleet 工作台") : btn("recent", "返回最近动态")}</div></div>`;
+      }
+      function render() {
+        const main = (
+          { home, queue, request, approve, follow: compose, new: compose }[view] || detail
+        )();
+        $("#app").innerHTML = header() + "<main>" + main + "</main>";
+        window.scrollTo(0, 0);
+      }
+      function go(id) {
+        if (id === "palette") {
+          for (const b of document.querySelectorAll(
+            '#palette [data-go="new"], #palette [data-go="follow"]',
+          ))
+            b.hidden =
+              remote ||
+              view === "atlas" ||
+              view === "sessions" ||
+              view === "queue" ||
+              view === "request";
+          $("#palette").showModal();
+          return;
+        }
+        $("#palette").close();
+        switch (id) {
+          case "remote":
+          case "local":
+            remote = id === "remote";
+            break;
+          case "allow":
+          case "deny":
+            if (!answered && !expired) answered = id === "allow" ? "仅允许本次" : "拒绝";
+            break;
+          case "send":
+            if (!drafts[view]?.trim()) return;
+            sent.add(view);
+            drafts[view] = "";
+            break;
+          case "pending":
+          case "recent":
+            tab = id;
+            view = "queue";
+            break;
+          case "refresh":
+          case "retry":
+            queueError = id === "refresh";
+            break;
+          case "resolve":
+            reminder = true;
+            break;
+          default:
+            if (
+              queueError &&
+              ["approve", "request"].includes(id) &&
+              tab === "pending" &&
+              view === "queue"
+            ) {
+              if (id === "approve") expired = true;
+              else reminder = true;
+              queueError = false;
+            }
+            view = id;
+            if (id === "queue") tab = "pending";
+            if (view === "approve" || view === "new" || view === "follow") remote = false;
+        }
+        render();
+        if (["new", "follow"].includes(id)) $("textarea")?.focus();
+        else $("#app").focus({ preventScroll: true });
+      }
+      document.addEventListener("input", (e) => {
+        if (e.target.matches("textarea")) {
+          drafts[view] = e.target.value;
+          $('[data-go="send"]').disabled = !e.target.value.trim();
+        }
+        if (e.target.matches("input")) isolated = e.target.checked;
+      });
+      document.addEventListener("click", (e) => {
+        let b = e.target.closest("[data-go]");
+        if (b) go(b.dataset.go);
+        if (e.target === $("#palette")) $("#palette").close();
+      });
+      document.addEventListener("keydown", (e) => {
+        if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+          e.preventDefault();
+          if ($("#palette").open) $("#palette").close();
+          else go("palette");
+        }
+      });
+      window.addEventListener("hashchange", reset);
+      reset();
+    </script>
+  </body>
+</html>

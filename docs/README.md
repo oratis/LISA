@@ -39,6 +39,7 @@ Open work. Each plan carries its own status line — trust that over this table.
 |---|---|
 | [ROADMAP_v1.0.md](./ROADMAP_v1.0.md) | The 1.0 roadmap: four pillars (Sense · Dispatch · Reve · Model) and what "1.0" means. Never archived — it is the map. |
 | [PLAN_ALWAYS_ON_UPGRADE_2026-09-30.md](./PLAN_ALWAYS_ON_UPGRADE_2026-09-30.md) | Approved 2026-10-02, in progress: the upgrade after the always-on agent wave — Task Engine, Warden, Home + Relay, one portable Lisa; re-prioritizes the pillars and redefines 1.0. |
+| [Web, Mac and Pocket UX plan (中文)](./PLAN_UX_2026-12-13.zh-CN.md) | 19 proposals awaiting individual approval, with sequencing, acceptance criteria and [interactive review](./design/2026-12-13-ux/index.html). |
 | [PLAN_PRODUCT_ALIGNMENT_2026-10-24.md](./PLAN_PRODUCT_ALIGNMENT_2026-10-24.md) | Proposed App, Mac and Web workflows, dependencies and acceptance criteria. |
 | [PLAN_PLUGINS_CONNECTORS_2026-11-07.md](./PLAN_PLUGINS_CONNECTORS_2026-11-07.md) | GitHub read-only connection preview with durable chat continuation; roadmap for a shared plugin and connector system. |
 | [PLAN_CONNECTOR_EXPANSION_2026-11-07.md](./PLAN_CONNECTOR_EXPANSION_2026-11-07.md) | Other connector research, provider-specific authorization limits, and phased Calendar / Gmail / Linear integration plan. |
@@ -121,6 +122,7 @@ several are cited by name from source comments.
 
 ## Releases
 
+- [v0.35.0 — Fleet coding-agent workbench](./RELEASE_v0.35.0.md)
 - [v0.34.0 — Always-on Tasks, Hardened Warden, Portable MCP, and Improve LISA](./RELEASE_v0.34.0.md)
 - [v0.33.0 — Game libraries and app connectors](./RELEASE_v0.33.0.md)
 - [v0.32.0 — Follow the work, review each turn](./RELEASE_v0.32.0.md) · [release checklist](./RELEASE_CHECKLIST_v0.32.0.md)
@@ -171,6 +173,7 @@ Point-in-time assessments. Each names its baseline commit; read the newest first
 
 | Review | Baseline |
 |---|---|
+| [Web, Mac and Pocket UX review (中文)](./REVIEW_UX_v0.35.0.zh-CN.md) | v0.35.0 (`275d36ac`), 2026-12-13. [Baseline evidence and prototypes](./design/2026-12-13-ux/README.md) for the Web shell, native Mac windows, Lisa Pocket and Fleet. |
 | [REVIEW_DESIGN_MAC_WEB_v0.31.0.md](./REVIEW_DESIGN_MAC_WEB_v0.31.0.md) | v0.31.0 (`ae84d9a7`), 2026-11-13: visual and interaction design of the Mac app and the web shell. 20 findings with before/after [mockups](./design/2026-11-13-mac-web-review/README.md). Proposals only, awaiting confirmation. |
 | [REVIEW_SKILLS_IMPORT_2026-11-07.md](./REVIEW_SKILLS_IMPORT_2026-11-07.md) | Installed Mac backend 0.29.1: 28 personal skill entries deduplicated to 17; two skill executions in one real chat. |
 | [PROJECT_REVIEW_AND_OPTIMIZATION_v0.21.0.md](./PROJECT_REVIEW_AND_OPTIMIZATION_v0.21.0.md) | Whole-project review, 2026-07-26. |
@@ -178,9 +181,8 @@ Point-in-time assessments. Each names its baseline commit; read the newest first
 | [PRODUCT_REVIEW_v0.9.md](./PRODUCT_REVIEW_v0.9.md) | Product capability review at v0.9. |
 | [PRODUCT_REVIEW_v0.3.md](./PRODUCT_REVIEW_v0.3.md) | The first capability review + tuning plan. |
 
-The current pair — `PROJECT_REVIEW_UX_v0.24.0.md` and
-`PROJECT_REVIEW_TECH_v0.24.0.md` (2026-09-05, baseline `26266a5`) — are the
-newest and supersede the v0.21.0 review.
+The [v0.24.0 UX](./PROJECT_REVIEW_UX_v0.24.0.md) and [technical reviews](./PROJECT_REVIEW_TECH_v0.24.0.md)
+(2026-09-05, baseline `26266a5`) superseded the v0.21.0 review.
 
 ## Runbooks
 
@@ -220,6 +222,7 @@ Smaller, self-contained design write-ups that aren't plans with phases.
 
 | Note | Subject |
 |---|---|
+| [Interactive design review (中文)](./design/2026-12-13-ux/README.md) | [Open the 19 scenarios locally](./design/2026-12-13-ux/index.html) to compare the current UI with the proposals and export decisions. [Cross-platform coverage](./design/2026-12-13-ux/coverage.md) lists the behaviors to preserve. |
 | [DESIGN_CROSS_PLATFORM_ASSISTANT_v1.0.md](./DESIGN_CROSS_PLATFORM_ASSISTANT_v1.0.md) | Proposed layouts and interaction states for tasks, approvals and results across App, Mac and Web. |
 | [DESIGN_COMPRESSION_GATE.md](./DESIGN_COMPRESSION_GATE.md) | The compression-gain consolidation gate. |
 | [DESIGN_CONCEPT_BENCH.md](./DESIGN_CONCEPT_BENCH.md) | A constructed-language benchmark that turns misunderstanding into a controlled variable. |

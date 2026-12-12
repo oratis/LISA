@@ -1,0 +1,1278 @@
+<!doctype html>
+<html lang="zh-Hans">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Lisa Pocket · 体验提案</title>
+    <style>
+      :root {
+        --bg: #f8f6ef;
+        --panel: #fcfaf4;
+        --card: #fffefa;
+        --ink: #202f29;
+        --sub: #5c695f;
+        --line: #dadcd1;
+        --accent: #285941;
+        --sage: #e8eddf;
+        --gold: #805326;
+        --clay: #f3ebde;
+        --red: #a42c25;
+        --bubble: #e8efe7;
+        --on: #fff;
+      }
+      .dark {
+        color-scheme: dark;
+        --bg: #121b19;
+        --panel: #182320;
+        --card: #1e2926;
+        --ink: #f4f2e8;
+        --sub: #abb9ac;
+        --line: #3b4942;
+        --accent: #a8d9bb;
+        --sage: #26352d;
+        --gold: #e7be85;
+        --clay: #332e26;
+        --red: #ffa696;
+        --bubble: #23312d;
+        --on: #121b19;
+      }
+      * {
+        box-sizing: border-box;
+        -webkit-tap-highlight-color: transparent;
+      }
+      body,
+      html {
+        margin: 0;
+        height: 100%;
+        background: var(--bg);
+        color: var(--ink);
+        overflow: hidden;
+      }
+      body {
+        font:
+          15px/1.45 -apple-system,
+          BlinkMacSystemFont,
+          "PingFang SC",
+          system-ui,
+          sans-serif;
+      }
+      #app,
+      .column {
+        height: 100%;
+        display: flex;
+        flex-direction: column;
+      }
+      #app {
+        max-width: 500px;
+        margin: auto;
+        position: relative;
+      }
+      main {
+        overflow: auto;
+        overscroll-behavior: contain;
+        padding: 10px 18px 22px;
+        flex: 1;
+        scrollbar-width: none;
+      }
+      main::-webkit-scrollbar {
+        display: none;
+      }
+      button,
+      input,
+      textarea {
+        font: inherit;
+        color: inherit;
+        min-width: 0;
+      }
+      button {
+        background: none;
+        border: none;
+        cursor: pointer;
+        padding: 0;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 7px;
+        min-height: 44px;
+        font-weight: 550;
+        color: var(--accent);
+      }
+      button:active {
+        opacity: 0.65;
+      }
+      button:disabled {
+        opacity: 0.46;
+        cursor: default;
+      }
+      button:focus-visible,
+      summary:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 1px;
+      }
+      svg {
+        flex: none;
+        vertical-align: middle;
+        stroke: currentColor;
+        stroke-width: 1.75;
+        fill: none;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+      h1,
+      h2,
+      h3,
+      p {
+        margin: 0;
+      }
+      h1,
+      h2,
+      .serif {
+        font-family: "New York", Georgia, "Songti SC", STSong, serif;
+        font-weight: 600;
+      }
+      h1 {
+        font-size: 33px;
+        letter-spacing: -0.9px;
+        line-height: 1.23;
+      }
+      h2 {
+        font-size: 22px;
+        line-height: 1.36;
+      }
+      h3 {
+        font-size: 17px;
+        line-height: 1.42;
+      }
+      strong {
+        font-weight: 600;
+      }
+      p {
+        color: var(--sub);
+        line-height: 1.6;
+      }
+      small,
+      .meta {
+        font-size: 13px;
+        color: var(--sub);
+        font-weight: 400;
+        line-height: 1.45;
+      }
+      small {
+        display: block;
+        margin-top: 3px;
+      }
+      nav {
+        flex: none;
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        background: var(--panel);
+        border-top: 0.5px solid var(--line);
+        padding: 5px 0 24px;
+      }
+      nav button {
+        flex-direction: column;
+        gap: 2px;
+        font-weight: 450;
+        font-size: 11.5px;
+        color: var(--sub);
+      }
+      nav button.active {
+        color: var(--accent);
+        font-weight: 650;
+      }
+      .active svg {
+        stroke-width: 2.15;
+        fill: var(--sage);
+      }
+      .flex,
+      .bar,
+      .line {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      .line,
+      .bar {
+        justify-content: space-between;
+      }
+      .bar {
+        padding: 4px 16px;
+        min-height: 54px;
+        flex: none;
+      }
+      .bar > button {
+        min-width: 44px;
+        font-size: 16px;
+      }
+      .stack {
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+      }
+      .spacer {
+        flex: 1;
+      }
+      .center {
+        text-align: center;
+      }
+      .center > * {
+        margin-inline: auto;
+      }
+      .hero {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        text-align: center;
+        justify-content: center;
+        gap: 14px;
+        padding: 20px 4px 26px;
+      }
+      .hero p {
+        max-width: 310px;
+      }
+      .hero img {
+        width: 142px;
+      }
+      .primary,
+      .secondary,
+      .bad {
+        width: 100%;
+        font-size: 16px;
+        border-radius: 15px;
+        min-height: 50px;
+        background: var(--accent);
+        color: var(--on);
+        font-weight: 600;
+        padding: 10px 14px;
+      }
+      .secondary {
+        background: var(--sage);
+        color: var(--accent);
+      }
+      .bad {
+        background: var(--card);
+        color: var(--red);
+        border: 1px solid var(--line);
+      }
+      .card {
+        background: var(--card);
+        border-radius: 19px;
+        box-shadow: 0 2px 5px #15251005;
+        border: 0.75px solid var(--line);
+        padding: 16px;
+      }
+      .list {
+        padding: 0 14px;
+      }
+      .row {
+        display: flex;
+        align-items: center;
+        justify-content: start;
+        gap: 12px;
+        width: 100%;
+        text-align: left;
+        color: var(--ink);
+        padding: 13px 0;
+        font-size: 16px;
+      }
+      .row + .row,
+      .sep {
+        border-top: 0.75px solid var(--line);
+      }
+      .row > span:nth-child(2) {
+        flex: 1;
+      }
+      .row > svg:last-child {
+        color: var(--sub);
+      }
+      .icon,
+      .round {
+        display: inline-grid;
+        place-items: center;
+        color: var(--accent);
+        background: var(--sage);
+        border-radius: 12px;
+        width: 39px;
+        height: 39px;
+        flex: none;
+      }
+      .round {
+        border-radius: 50%;
+        width: 68px;
+        height: 68px;
+      }
+      .gold {
+        color: var(--gold);
+        background: var(--clay);
+      }
+      .green {
+        color: var(--accent);
+        background: var(--sage);
+      }
+      .tag {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        border-radius: 100px;
+        padding: 5px 10px;
+        font-size: 12px;
+        font-weight: 600;
+        white-space: nowrap;
+      }
+      .top {
+        margin-bottom: 14px;
+      }
+      .top .tag {
+        padding: 8px 11px;
+        font-size: 13px;
+      }
+      .section {
+        margin: 18px 0 10px;
+      }
+      .section:after {
+        content: "";
+        flex: 1;
+        height: 0.5px;
+        background: var(--line);
+      }
+      .scene {
+        overflow: hidden;
+        border-radius: 21px;
+        background: #224437;
+        color: white;
+        display: block;
+        width: 100%;
+        text-align: left;
+      }
+      .crop {
+        width: 100%;
+        aspect-ratio: 1.72;
+        position: relative;
+        overflow: hidden;
+        display: block;
+      }
+      .art {
+        position: absolute;
+        inset: 0;
+        aspect-ratio: 1;
+        width: 100%;
+        height: auto;
+        top: -30%;
+        background: url("../../../src/web/assets/visuals/soft-ink-v1/sunroom.webp") center/cover;
+      }
+      .art:after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        background: inherit;
+        clip-path: polygon(
+          86.8% 48.4%,
+          89% 57%,
+          88.8% 65.8%,
+          85.8% 74.7%,
+          83.8% 79.2%,
+          82.9% 78.3%,
+          86% 66%,
+          87% 57.4%
+        );
+      }
+      .art img {
+        position: absolute;
+        top: 68.2%;
+        left: 79.7%;
+        width: 16.77%;
+        transform: translate(-69%, -68%);
+      }
+      .caption {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 11px 16px 13px;
+      }
+      .caption small {
+        margin: 0;
+        color: #c6d9bb;
+        font-weight: 550;
+        font-size: 12px;
+        display: block;
+      }
+      .caption .tag {
+        background: #ffffff20;
+        padding: 10px 14px;
+        font-size: 14px;
+      }
+      .caption .serif {
+        font-size: 20px;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 8px;
+      }
+      .grid button {
+        flex-direction: column;
+        align-items: start;
+        gap: 7px;
+        padding: 10px 12px;
+        border-radius: 14px;
+        font-size: 14px;
+        line-height: 1.2;
+        color: var(--ink);
+        text-align: left;
+      }
+      .grid .icon {
+        width: 29px;
+        height: 29px;
+        border-radius: 9px;
+      }
+      .welcome {
+        padding: 0 22px 34px;
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+      }
+      .welcome .crop {
+        aspect-ratio: 1.44;
+        border-radius: 22px;
+      }
+      .welcome .art {
+        top: -37%;
+      }
+
+      .welcome .hero {
+        gap: 13px;
+        padding: 6px 2px 10px;
+      }
+      .welcome .row {
+        min-height: 78px;
+        padding-inline: 2px;
+      }
+      .welcome .row small {
+        font-size: 13px;
+      }
+      .welcome .icon {
+        width: 43px;
+        height: 43px;
+        border-radius: 14px;
+      }
+      .foot {
+        padding: 0 18px 32px;
+        flex: none;
+        gap: 9px;
+      }
+      details {
+        font-size: 14px;
+      }
+      summary {
+        cursor: pointer;
+        color: var(--accent);
+        font-weight: 550;
+        padding: 12px 0;
+      }
+      details p {
+        font-size: 14px;
+        padding: 4px 0 12px;
+      }
+      .modal {
+        position: absolute;
+        inset: 0;
+        z-index: 2;
+        background: #0b161152;
+        display: flex;
+        align-items: end;
+      }
+      .sheet {
+        background: var(--bg);
+        border-radius: 26px 26px 0 0;
+        padding: 8px 20px 34px;
+        width: 100%;
+        max-height: 95%;
+        overflow: auto;
+        box-shadow: 0 -8px 42px #12211919;
+      }
+      .sheet:before {
+        display: block;
+        content: "";
+        width: 38px;
+        height: 5px;
+        background: var(--line);
+        border-radius: 8px;
+        margin: auto auto 22px;
+      }
+      .sheet h2 {
+        font-size: 23px;
+      }
+      .sheet .stack {
+        gap: 12px;
+      }
+      .sheet > button {
+        margin-top: 10px;
+      }
+      .scrimTitle {
+        margin-bottom: 14px;
+      }
+      .sheet .hero {
+        padding: 0 0 16px;
+      }
+      .bubble {
+        padding: 12px 15px;
+        background: var(--card);
+        border-radius: 18px 18px 18px 5px;
+        max-width: 86%;
+        align-self: start;
+        font-size: 16px;
+        line-height: 1.6;
+        overflow-wrap: anywhere;
+      }
+      .mine {
+        background: var(--bubble);
+        align-self: end;
+        border-radius: 18px 18px 5px 18px;
+      }
+      .avatar {
+        width: 37px;
+        height: 37px;
+        border-radius: 50%;
+        background: var(--sage)
+          url("../../../src/web/assets/visuals/soft-ink-v1/portraits-small.webp") 20% 0 /600% 400%;
+      }
+      .chat {
+        padding: 14px 16px;
+        gap: 16px;
+      }
+      .alert {
+        padding: 10px 12px;
+        margin: 4px 15px 0;
+        border-radius: 16px;
+        font-size: 14px;
+      }
+      .alert button {
+        font-size: 14px;
+        flex: none;
+        min-width: 44px;
+      }
+      .compose {
+        padding: 4px 15px 10px;
+      }
+      .compose .card {
+        padding: 4px 5px 4px 15px;
+        margin-top: 7px;
+        border-radius: 24px;
+        gap: 5px;
+      }
+      .compose .card:focus-within {
+        border-color: var(--accent);
+      }
+      textarea {
+        width: 100%;
+        padding: 6px 0;
+        background: none;
+        resize: none;
+        border: 0;
+        outline: none;
+        font-size: 16px;
+        line-height: 1.4;
+      }
+      .compose button {
+        width: 44px;
+        flex: none;
+      }
+      .compose button span {
+        width: 34px;
+        height: 34px;
+        border-radius: 50%;
+        background: var(--accent);
+        color: var(--on);
+        display: grid;
+        place-items: center;
+      }
+      .segments {
+        display: flex;
+        background: var(--bubble);
+        border-radius: 12px;
+        padding: 3px;
+      }
+      .segments button {
+        flex: 1;
+        font-size: 14px;
+        color: var(--sub);
+        font-weight: 500;
+        border-radius: 10px;
+        min-height: 38px;
+      }
+      .segments button.selected {
+        box-shadow: 0 1px 4px #102a1820;
+        background: var(--card);
+        color: var(--ink);
+        font-weight: 650;
+      }
+      .code {
+        font:
+          14px/1.65 ui-monospace,
+          "SF Mono",
+          Menlo,
+          monospace;
+        overflow-wrap: anywhere;
+        white-space: pre-wrap;
+        user-select: text;
+        margin: 0;
+        background: var(--bubble);
+        padding: 14px;
+        border-radius: 14px;
+      }
+      .track {
+        display: grid;
+        grid-template-columns: auto 1fr;
+        gap: 8px 18px;
+        margin-block: 6px;
+      }
+      .track small {
+        margin: 0;
+      }
+      .track > span {
+        border-left: 2px solid var(--line);
+        padding: 0 0 14px 16px;
+        position: relative;
+      }
+      .track > span:before {
+        content: "";
+        position: absolute;
+        left: -5px;
+        top: 6px;
+        width: 8px;
+        height: 8px;
+        background: var(--accent);
+        border-radius: 100%;
+      }
+      .track > span:last-child {
+        border-color: transparent;
+      }
+      .warning {
+        display: flex;
+        align-items: center;
+        text-align: left;
+        gap: 9px;
+        color: var(--gold);
+        font-size: 13px;
+      }
+      .warnrow {
+        border-radius: 14px;
+        padding: 0 10px;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 13px;
+      }
+      .warnrow button {
+        margin-left: auto;
+        min-width: 44px;
+      }
+      .notice {
+        padding: 13px;
+        border-radius: 14px;
+        font-size: 14px;
+      }
+      .chip {
+        padding-inline: 16px;
+        font-size: 14px;
+        background: var(--sage);
+        border-radius: 999px;
+        min-height: 44px;
+      }
+      .screenimg {
+        width: 100%;
+        padding: 40px 0 32px;
+        background: var(--sage);
+        border-radius: 22px;
+        text-align: center;
+      }
+      .screenimg svg {
+        width: 132px;
+        height: 132px;
+        color: var(--accent);
+        stroke-width: 1.05;
+      }
+      .screenimg p {
+        font-size: 13px;
+      }
+      @media (max-width: 350px) {
+        body {
+          font-size: 14px;
+        }
+        main,
+        .welcome {
+          padding-inline: 14px;
+        }
+        .grid button {
+          padding: 9px 8px;
+          font-size: 13px;
+        }
+        .tag {
+          padding-inline: 8px;
+        }
+        .row {
+          gap: 9px;
+          font-size: 15px;
+        }
+        h1 {
+          font-size: 30px;
+        }
+        .sheet {
+          padding-inline: 16px;
+        }
+        .welcome .row small {
+          font-size: 12px;
+        }
+        .welcome .row {
+          min-height: 72px;
+        }
+        .segments button {
+          font-size: 13px;
+        }
+      }
+      @media (prefers-reduced-motion: no-preference) {
+        .sheet {
+          animation: slide 0.22s ease-out;
+        }
+        @keyframes slide {
+          from {
+            transform: translateY(12%);
+            opacity: 0.65;
+          }
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="app"></div>
+    <script>
+      if (new URLSearchParams(location.search).get("theme") === "dark")
+        document.documentElement.classList.add("dark");
+      const app = document.getElementById("app");
+      const glyph = {
+        mac: "M4 4h16q2 0 2 2v10H2V6q0-2 2-2Zm-3 15h22M9 16v.7h6V16",
+        room: "M5 11V7q0-4 4-4h6q4 0 4 4v4M5 20v1m14-1v1M3 16v-4a2 2 0 0 1 4 0v3h10v-3a2 2 0 0 1 4 0v4q0 3-3 3H6q-3 0-3-3Z",
+        chat: "M12 3q10 0 10 8t-10 8q-2 0-4-.5L3 21l1.5-5Q2 14 2 11q0-8 10-8Z",
+        cloud: "M7 18H6a4.5 4.5 0 0 1-1-9 7 7 0 0 1 13.5 1 4 4 0 0 1-.5 8Z",
+        close: "M6 6l12 12M18 6 6 18",
+        back: "m15 5-7 7 7 7",
+        next: "m9 5 7 7-7 7",
+        up: "M12 19V5m-6 6 6-6 6 6",
+        task: "M10 6h11m-11 6h11m-11 6h11M3 6l1.5 1.5L7 4M3 12l1.5 1.5L7 10M3 18l1.5 1.5L7 16",
+        scan: "M3 8V5q0-2 2-2h3m8 0h3q2 0 2 2v3m0 8v3q0 2-2 2h-3m-8 0H5q-2 0-2-2v-3M7 7v3h3V7Zm7 0v3h3V7Zm-7 7v3h3v-3Zm7 0h3v3m-3 0v.1",
+        chart: "M4 20V9h3v11Zm7 0V4h3v16Zm7 0v-7h3v7Z",
+        settings:
+          "M3 6h4m4 0h10M3 12h10m4 0h4M3 18h6m4 0h8M7 6a2 2 0 1 0 4 0 2 2 0 1 0-4 0Zm6 6a2 2 0 1 0 4 0 2 2 0 1 0-4 0Zm-4 6a2 2 0 1 0 4 0 2 2 0 1 0-4 0Z",
+        moon: "M19 15A8 8 0 0 1 9 4a9 9 0 1 0 10 11ZM17 2v6m-3-3h6m-8 4h.1",
+        wave: "M2 11v2m4-6v10m4-14v18m4-14v10m4-8v6m4-4v2",
+        memory: "M12 5Q6 2 3 4v15q4-2 9 1 5-3 9-1V4q-3-2-9 1Zm0 0v15",
+        books: "M3 4h4v16H3ZM7 6h5v14H7Zm6-.5 4-1L21 19l-4 1Z",
+        gear: "M9 4l1-2h4l1 2 2 1 2-.5 2 3.5-1.5 2v4l1.5 2-2 3.5-2-.5-2 1-1 2h-4l-1-2-2-1-2 .5L3 16l1.5-2v-4L3 8l2-3.5 2 .5ZM8.5 12a3.5 3.5 0 1 0 7 0 3.5 3.5 0 1 0-7 0Z",
+        check: "M4 12l5 5L20 6",
+        clock: "M3 12a9 9 0 1 0 18 0 9 9 0 1 0-18 0Zm9-5v5l3 2",
+        again: "M4 10a8 8 0 1 1 2 8M4 4v6h6",
+        doc: "M5 3h9l5 5v13H5ZM14 3v6h5m-11 4h8m-8 4h6",
+        shield: "M12 2 4 5v6q0 7 8 11 8-4 8-11V5ZM9 12l2 2 4-5",
+        eye: "M2 12Q12-3 22 12 12 27 2 12Zm7 0a3 3 0 1 0 6 0 3 3 0 1 0-6 0Z",
+        offline:
+          "M3 3l18 18M2 8q1.5-1 3-1.5M9 5Q16 4 22 8M5 12q2-1.5 4-1.5M15 10.5q2 .2 4 1.5M8 16q4-2.5 8 0m-4 3.5h.1",
+        mail: "M4 5h16q2 0 2 2v10q0 2-2 2H4q-2 0-2-2V7q0-2 2-2Zm-1 1 9 7 9-7",
+        warn: "M3 12a9 9 0 1 0 18 0 9 9 0 1 0-18 0Zm9-5v6m0 3v.1",
+      };
+      const icon = (name, size = 21) =>
+        '<svg aria-hidden="true" width="' +
+        size +
+        '" height="' +
+        size +
+        '" viewBox="0 0 24 24"><path d="' +
+        glyph[name] +
+        '"/></svg>';
+      const escapeText = (t) =>
+        t.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+      const art = "../../../src/web/assets/visuals/soft-ink-v1/";
+      const sticker = (n) => '<img alt="" src="' + art + "stickers/lisa-" + n + '.png">';
+      const i = (name, gold = false) =>
+        '<span class="icon ' + (gold ? "gold" : "") + '">' + icon(name) + "</span>";
+      const btn = (go, label, style = "", glyph = "") =>
+        '<button class="' +
+        style +
+        '" data-go="' +
+        go +
+        '">' +
+        (glyph ? icon(glyph) : "") +
+        label +
+        "</button>";
+      const row = (go, name, title, sub = "", gold = false) =>
+        btn(
+          go,
+          i(name, gold) +
+            "<span>" +
+            title +
+            (sub ? "<small>" + sub + "</small>" : "") +
+            "</span>" +
+            icon("next", 15),
+          "row",
+        );
+      const pill = (name, label, gold = false) =>
+        '<span class="tag ' + (gold ? "gold" : "green") + '">' + icon(name, 15) + label + "</span>";
+      const nav = (active) =>
+        '<nav aria-label="主导航">' +
+        [
+          ["room", "Room"],
+          ["chat", "对话"],
+          ["mac", "我的 Mac"],
+        ]
+          .map(([key, label]) => btn(key, icon(key, 23) + label, active === key ? "active" : ""))
+          .join("") +
+        "</nav>";
+      const bar = (title, go = "room", back = "Room") =>
+        '<header class="bar">' +
+        btn(go, icon("back", 19) + back) +
+        "<h3>" +
+        title +
+        '</h3><span style="width:60px"></span></header>';
+      const section = (t) => '<h2 class="section flex">' + t + "</h2>";
+      const scene = (welcome) =>
+        '<span class="crop" role="img" aria-label="阳光房里的 Lisa"><span class="art">' +
+        (welcome
+          ? '<span style="display:block;position:absolute;width:36%;aspect-ratio:1;left:32%;top:55%;background:url(' +
+            art +
+            'poses.webp) left top/400% 300%"></span>'
+          : '<img alt="" src="../../../src/web/assets/visuals/soft-ink-room-v2/read.webp">') +
+        "</span></span>";
+      let state, screen, timer, trigger;
+      function choose() {
+        const id = location.hash.slice(1);
+        state = {
+          partial: true,
+          offline: id === "I3",
+          draft: id === "I3" ? "请把时间改成周三下午，先给我看草稿。" : "",
+          sent: "",
+          remote: id === "I4",
+          cloud: false,
+          filter: 0,
+          error: id === "I5",
+          decided: "",
+          unpaired: false,
+        };
+        show({ I1: "welcome", I2: "room", I3: "chat", I4: "fleet", I5: "tasks" }[id] || "room");
+      }
+      function dialog(body, label) {
+        trigger = document.activeElement;
+        app.firstElementChild.inert = true;
+        app.insertAdjacentHTML(
+          "beforeend",
+          '<div class="modal"><section tabindex="-1" role="dialog" aria-modal="true" aria-label="' +
+            label +
+            '" class="sheet">' +
+            body +
+            "</section></div>",
+        );
+        app.querySelector(".sheet").focus();
+      }
+      function closeDialog() {
+        app.querySelector(".modal")?.remove();
+        app.firstElementChild.inert = false;
+        trigger?.focus();
+      }
+      function present(title, body, act = "close", label = "完成") {
+        dialog(
+          '<h2 class="scrimTitle">' + title + "</h2>" + body + btn(act, label, "primary"),
+          title,
+        );
+      }
+      function show(page) {
+        clearTimeout(timer);
+        screen = page;
+        app.innerHTML = '<div class="column">' + pages[page]() + "</div>";
+        if (page === "chat")
+          app.querySelector("main").scrollTop = app.querySelector("main").scrollHeight;
+      }
+      const host = () => (state.cloud ? "LISA Cloud" : "MacBook Pro");
+      const pages = {
+        welcome: () => `<header class="bar"><span></span>${btn("skip", "稍后再说")}</header>
+  <main class="welcome"><div class="spacer"></div>${scene(true)}
+  <div class="hero"><h1>你好，我是 Lisa</h1><p>一起规划今天、起草回信，<br>或把一个想法变成计划。</p></div>
+  <div class="card list">${row("cloud", "cloud", "使用 LISA Cloud", "登录即可使用，对话保存在云端")}${row("pair", "mac", "连接我的 Mac", "扫码配对，对话保存在这台 Mac")}</div>
+  <div class="meta flex">${icon("shield", 17)}<span>两边的对话分开保存。所选的 AI 服务商可能收到消息，首次发送前会请你确认。</span></div><div class="spacer"></div></main>`,
+        pair: () => `${bar("连接我的 Mac", "welcome", "返回")}<main class="stack">
+  <div class="screenimg">${icon("scan")}<p>请只扫描自己 Mac 上的配对码</p></div>
+  <h2>在 Mac 上打开配对码</h2><p>打开菜单栏的 Lisa，选择「配对 iPhone」。确保手机和 Mac 在同一 Wi-Fi，或已配置同一 Tailscale 网络。</p>
+  <div class="card list"><details><summary>还没安装 Lisa？</summary><p>在 Mac 上下载 Lisa-Suite.dmg，把 Lisa 拖进「应用程序」并打开。也可以在终端用 Homebrew 或 npm 安装，按启动向导运行服务后，在新窗口运行 <code>lisa pair</code>。</p></details></div>
+  </main><div class="foot stack">${btn("scan", "扫描二维码", "primary", "scan")}${btn("manual", "手动输入配对链接")}</div>`,
+        verify: () =>
+          `<main class="stack"><div class="spacer"></div><div class="hero" role="status"><span class="round">${icon("mac", 32)}</span><h2>正在验证连接…</h2><p>MacBook Pro</p></div><div class="spacer"></div></main>`,
+        connected: () =>
+          `<main class="stack"><div class="spacer"></div><div class="hero">${sticker("celebrate")}<h1>连接成功</h1><p>林的 iPhone 已连接到 MacBook Pro。</p></div><div class="spacer"></div></main><div class="foot">${btn("room", "进入 Room", "primary")}</div>`,
+        room: () => `<main><header class="line top"><h1>Room</h1>${btn(state.unpaired ? "welcome" : "settings", '<span class="tag green">' + icon(state.cloud ? "cloud" : "mac", 17) + (state.unpaired ? "开始设置" : host()) + icon("next", 12) + "</span>")}</header>
+  ${btn(state.unpaired ? "welcome" : "chat", scene(false) + '<span class="caption"><span><small>阳光房</small><span class="serif">' + (state.unpaired ? "欢迎来我的房间" : state.offline ? "等待重新连接" : "Lisa 在读书") + '</span></span><span class="tag">' + icon("chat", 17) + (state.unpaired ? "开始" : "对话") + "</span></span>", "scene")}
+  ${
+    state.unpaired
+      ? ""
+      : state.offline
+        ? '<div class="section">' + btn("check", "检查连接", "secondary", "again") + "</div>"
+        : `<div style="margin-top:14px" class="card list">
+  ${row("todos", "clock", state.cleared ? (state.partial ? "待办 · 部分未更新" : "暂无待办") : "待办 · " + (state.partial ? "已查到 1 项" : "1 项"), state.cleared ? (state.partial ? "请检查未更新的来源" : "没有需要你处理的事项") : state.partial ? "确认回信草稿 · 部分来源未更新" : "确认回信草稿", true)}
+  ${state.remote ? row("fleet", "mac", "共享的 Fleet 任务", "查看 Mac 共享给你的工作") : row("tasks", "task", "任务与交付物", "查看计划、执行记录和文件")}</div>`
+  }
+  ${section("房间入口")}<div class="grid">${[
+    ["chat", "chat", "对话"],
+    ["dashboard", "chart", "总览"],
+    ["mac", "settings", "控制台"],
+    ["reve", "moon", "Rêve · 回顾"],
+    ["inside", "room", "Room"],
+    ["sense", "wave", "感知"],
+    ["memory", "memory", "记忆"],
+    ["books", "books", "知识库"],
+    ["settings", "gear", "设置"],
+  ]
+    .map(([to, g, n]) =>
+      btn(
+        state.unpaired ? "welcome" : to,
+        i(g, ["moon", "room", "memory"].includes(g)) + n,
+        "card",
+      ),
+    )
+    .join("")}</div>
+  ${state.unpaired || state.empty ? "" : btn("memory", "<span>Lisa 了解的你<small>喜欢简洁的回复，先看草稿再发送。</small></span>" + icon("next", 15), "row")}</main>${nav("room")}`,
+        todos:
+          () => `${bar("待办")}<main class="stack">${state.partial ? '<div class="warnrow gold">' + icon("warn", 17) + "Mac 会话暂时无法更新" + btn("refresh", "重试") + "</div>" : ""}
+  <div class="line">${pill(state.cloud ? "cloud" : "mac", host())}<small>${state.partial ? "只显示已查到的请求" : "刚刚更新"}</small></div>
+  ${state.cleared ? '<div class="hero">' + sticker("well-done") + "<h2>" + (state.partial ? "仍有情况待检查" : "暂无待办") + "</h2><p>" + (state.partial ? "请重试后确认其余来源。" : "暂时没有需要你处理的事项。") + "</p></div>" : '<div class="card list">' + row("mail", "mail", "确认回信草稿", "Lisa 请求你检查会议时间", true) + "</div>"}
+  </main>${nav("room")}`,
+        chat: () => `<header class="bar" style="justify-content:center"><div class="avatar"></div><div><h3 class="serif">Lisa</h3><small style="margin-top:0">${host()}</small></div></header>
+  ${state.offline ? `<div class="line alert gold">${icon("offline")}<div><strong>已离开 Mac 所在的 Wi-Fi</strong><small>草稿未发送</small></div>${btn("switch", "切换")}${btn("check", "重连")}</div>` : ""}
+  <main class="stack chat"><div class="meta center">今天 09:32</div>
+  ${
+    state.empty
+      ? '<div class="hero">' +
+        sticker("hello") +
+        "<h2>今天想聊点什么？</h2><p>" +
+        host() +
+        " · 开始新对话</p></div>"
+      : `<div class="bubble mine">帮我回信，约小林下周聊聊冬季读书会的书单。</div>
+  <div class="bubble">小林，早上好！下周二下午方便一起看看读书会的书单吗？我想先聊聊选书方向，再一起定下第一本。<br><br>这封信还没有发出。</div><div style="margin-top:-10px;width:93px">${sticker("make-a-plan").replace("<img", '<img style="width:100%"')}</div>`
+  }
+  ${state.sent ? '<div class="bubble mine">' + escapeText(state.sent) + '</div><div class="bubble">收到。这是演示对话，消息仅在本页显示。</div>' : ""}</main>
+  <div class="compose"><div class="meta flex">${icon("shield", 14)}${state.empty ? "发送前需确认 AI 数据共享" : "本次对话已允许共享给 OpenAI"}</div>
+  <div class="flex card"><textarea id="draft" aria-label="对话草稿" placeholder="给 Lisa 发消息…" rows="${state.draft.length > 15 ? 2 : 1}">${escapeText(state.draft)}</textarea><button data-go="send" aria-label="发送" ${state.offline || !state.draft.trim() ? "disabled" : ""}><span>${icon("up")}</span></button></div></div>${nav("chat")}`,
+        cloud: () =>
+          `${bar("连接设置", state.cloud ? "room" : "welcome", "返回")}<main class="stack"><div class="hero"><span class="round">${icon("cloud", 35)}</span><h2>LISA Cloud</h2><p>登录后继续。Mac 上的历史对话和未发送的内容不会出现在这里。</p></div>${btn("sign", "使用演示账户登录", "primary")}${btn(state.cloud ? "local" : "welcome", "返回 Mac", "secondary")}</main>`,
+        mac: () =>
+          `<main><h1 class="top">我的 Mac</h1>${
+            state.cloud
+              ? '<div class="hero"><h2>连接 Mac</h2><p>在电脑上使用 Lisa 的工具和代理。</p>' +
+                btn("local", "连接我的 Mac", "secondary") +
+                "</div>"
+              : `<div class="card list">${row("settings", "mac", host(), state.offline ? "连接中断" : state.remote ? "远程连接" : "局域网")}${state.remote ? row("fleet", "task", "共享的 Fleet 任务", "仅显示当前 Mac 的共享任务") : ""}</div>
+  ${section("代理会话")}<div class="hero">${sticker("tea-break")}<p>${state.offline ? "暂时无法连接" : "暂时没有活跃的会话"}</p>${state.offline ? btn("check", "重连", "chip", "again") : ""}</div>`
+          }</main>${nav("mac")}`,
+        fleet: () => `${bar("共享的任务")}<main><h1 class="top">Fleet</h1>
+  <div class="line">${pill("mac", "MacBook Pro")}<span class="meta">已加密配对</span></div>
+  <h2 class="section">可在此处理</h2>
+  ${
+    state.decided
+      ? '<div class="notice green">本次决定已发送，等待 Mac 更新。</div>'
+      : `
+  <div class="card stack">${fleetHeader(0)}<div><h3>修改 src/nav.ts</h3><small>Claude Code · Edit · 09:43 截止</small></div>
+  ${btn("open0", "查看任务时间线", "primary", "shield")}</div>`
+  }
+  <h2 class="section">其他任务</h2>
+  <div class="card list">${state.decided ? row("open0", "check", "LISA · 5c4d291a", "已" + state.decided + " · 等待 Mac 更新") : ""}
+  ${row("open1", "eye", "Website · b04f375e", "只读 · 请在 Mac 上处理")}
+  ${row("open2", "clock", "Notes · a918561f", "请求已过期 · 09:36", true)}</div>
+  <p class="meta section">仅显示 MacBook Pro 向此 iPhone 共享的任务。能否审批由每项任务的授权和当前请求决定。</p>
+  </main>${nav("room")}`,
+        detail: () => `${bar("任务时间线", "fleet", "Fleet")}<main>
+  <div class="card stack">${fleetHeader(state.run)}<div><h3>${["修改 src/nav.ts", "修改 src/header.ts", "修改 src/sidebar.ts"][state.run]}</h3><small>MacBook Pro · Claude Code · Edit</small></div>
+  ${state.run === 0 ? (state.decided ? '<div role="status" class="notice green">已' + state.decided + "。决定已发送，等待 Mac 更新。</div>" : btn("review", "查看完整请求", "primary", "shield")) : state.run === 1 ? '<div class="notice green">此 iPhone 只能查看。请在 MacBook Pro 的 Fleet 中打开同一任务处理。</div>' : '<div class="notice gold">此请求已于 09:36 到期，无法再审批。请回到 MacBook Pro 检查最新进展。</div>'}</div>
+  ${section("最近动态")}<div class="track"><small>${state.run === 2 ? "09:31" : "09:38"}</small><span>请求修改文件<small>Claude Code · Edit</small></span>
+  <small>09:30</small><span>开始第 1 轮</span></div></main>${nav("room")}`,
+        tasks: () => `${bar("任务与交付物")}<main class="stack">
+  <div class="line">${pill(state.cloud ? "cloud" : "mac", host())}<small>${state.error ? "未更新" : "刚刚更新"}</small></div>
+  <div class="segments">${["全部", "定时", "监测", "目标", "单次"].map((n, k) => btn("filter" + k, n, state.filter === k ? "selected" : "")).join("")}</div>
+  ${
+    state.error
+      ? `<div class="hero">${sticker("thinking")}<h2>没能读取任务</h2><p>和 ${host()} 的连接中断。<br>请检查网络后重新加载。</p>${btn("retry", "重新加载", "chip", "again")}</div>`
+      : state.empty
+        ? `<div class="hero">${sticker("make-a-plan")}<h2>还没有任务</h2><p>试着请 Lisa 每天为你整理一份阅读简报，之后可以在这里查看。</p>${btn("chat", "和 Lisa 对话", "chip", "chat")}</div>`
+        : state.filter > 1
+          ? `<div class="hero"><span class="round">${icon("task", 32)}</span><h2>没有${["", "", "监测", "目标", "单次"][state.filter]}任务</h2><p>其他分类还有 1 项任务。</p>${btn("filter0", "查看全部", "chip")}</div>`
+          : `<div class="card list">${row("task", "clock", "每日阅读简报", "定时 · 每天 08:00 · 今天已完成")}</div>`
+  }
+  </main>${nav("room")}`,
+        task: () => `${bar("任务详情", "tasks", "任务")}<main>
+  <h1 style="font-size:28px">每日阅读简报</h1><p class="section">${host()} · 每天 08:00 · 上海时间</p>
+  <div class="card stack"><div class="line"><h3>最近一次执行</h3>${pill("check", "已完成")}</div>
+  <div><p>今天 08:00</p>已整理出 3 篇文章和 1 个值得讨论的问题。</div>
+  <div class="sep">${row("file", "doc", "阅读简报.md", "查看交付物")}</div></div>
+  ${section("执行记录")}<div class="track"><small>昨天</small><span>简报已生成<small>08:00 · 已完成</small></span><small>周五</small><span>无新增文章<small>08:00 · 已完成</small></span></div>
+  </main>${nav("room")}`,
+      };
+      function fleetHeader(k) {
+        const tag =
+          k === 1
+            ? pill("eye", "只读")
+            : k === 2
+              ? pill("clock", "已过期", true)
+              : state.decided
+                ? pill("check", "已发送")
+                : pill("shield", "待你审批", true);
+        return (
+          '<div class="line"><strong>' +
+          ["LISA · 5c4d291a", "Website · b04f375e", "Notes · a918561f"][k] +
+          "</strong>" +
+          tag +
+          "</div>"
+        );
+      }
+      function verify(rejected) {
+        show("verify");
+        timer = setTimeout(() => {
+          if (rejected) {
+            show("pair");
+            dialog(
+              `<div class="hero"><span class="round gold">${icon("warn", 32)}</span><h2>Mac 拒绝了配对</h2><p>配对码可能已经过期或被撤销。在 Mac 上关闭旧的配对窗口，重新打开后再扫一次。</p></div>${btn("rescan", "扫描新配对码", "primary", "scan")}${btn("close", "返回", "secondary")}`,
+              "配对失败",
+            );
+          } else {
+            state.unpaired = false;
+            state.cloud = false;
+            state.remote = false;
+            state.offline = false;
+            state.empty = true;
+            state.partial = false;
+            state.cleared = true;
+            show("connected");
+          }
+        }, 680);
+      }
+      const actions = {
+        skip() {
+          state.unpaired = true;
+          show("room");
+        },
+        scan() {
+          verify(true);
+        },
+        rescan() {
+          verify(false);
+        },
+        manual() {
+          present(
+            "手动连接",
+            '<p>粘贴 Mac 上的配对链接，或输入服务器地址、端口和设备令牌。</p><div class="notice green section">此处仅使用示例链接，请勿输入真实凭据。</div>',
+            "rescan",
+            "使用示例链接验证",
+          );
+        },
+        sign() {
+          state.cloud = true;
+          state.unpaired = false;
+          state.remote = false;
+          state.offline = false;
+          state.cleared = true;
+          state.partial = false;
+          state.empty = true;
+          show("room");
+        },
+        local() {
+          if (state.draft.trim()) {
+            dialog(
+              '<div class="hero"><h2>连接 Mac？</h2><p>切换将丢弃未发送的草稿，云端对话不会复制到 Mac。</p></div>' +
+                btn("close", "留下并保留草稿", "primary") +
+                btn("confirmLocal", "丢弃草稿并切换", "bad"),
+              "连接 Mac",
+            );
+            return;
+          }
+          actions.confirmLocal();
+        },
+        confirmLocal() {
+          state.cloud = false;
+          state.partial = true;
+          state.sent = "";
+          state.draft = "";
+          state.unpaired = true;
+          show("pair");
+        },
+        refresh() {
+          state.partial = false;
+          show("todos");
+        },
+        mail() {
+          dialog(
+            `<h2 class="scrimTitle">Lisa 需要你的帮助</h2><div class="card stack"><h3>确认回信草稿</h3><p>下周二下午方便一起看看读书会的书单吗？</p></div><p class="section">请在原对话中确认时间。移除此提醒不会发送邮件。</p>${btn("dismiss", "移除此提醒", "secondary")}${btn("close", "返回待办", "primary")}`,
+            "确认回信草稿",
+          );
+        },
+        dismiss() {
+          state.cleared = true;
+          show("todos");
+        },
+        check() {
+          state.offline = false;
+          show(screen);
+          present(
+            "已重新连接",
+            state.draft.trim()
+              ? "<p>已连上 MacBook Pro。草稿仍在原对话中，没有自动发送。</p>"
+              : "<p>已连上 MacBook Pro。</p>",
+          );
+        },
+        switch() {
+          const draft = Boolean(state.draft.trim());
+          dialog(
+            `<div class="hero"><span class="round">${icon("cloud", 32)}</span><h2>切换到 LISA Cloud？</h2><p>云端有独立的对话和记忆。${draft ? "切换将丢弃当前未发送的草稿，" : ""}Mac 上的对话不会复制到云端。</p></div>${btn("close", draft ? "留下并保留草稿" : "留在此 Mac", "primary")}${btn("discard", draft ? "丢弃草稿并切换" : "切换到云端", draft ? "bad" : "secondary")}`,
+            "切换到云端",
+          );
+        },
+        discard() {
+          state.draft = "";
+          state.sent = "";
+          state.offline = false;
+          state.cloud = true;
+          state.remote = false;
+          state.empty = true;
+          state.cleared = true;
+          state.partial = false;
+          show("cloud");
+        },
+        send() {
+          if (state.offline || !state.draft.trim()) return;
+          if (state.empty) {
+            present(
+              "发送前需确认 AI 数据共享",
+              "<p>正式应用会在此展示接收方和同意选项。这份离线演示不会发送消息。</p>",
+              "close",
+              "保留草稿",
+            );
+            return;
+          }
+          state.sent = state.draft;
+          state.draft = "";
+          show("chat");
+        },
+        settings() {
+          present(
+            "连接设置",
+            '<div class="card flex">' +
+              i(state.cloud ? "cloud" : "mac") +
+              "<div><strong>" +
+              host() +
+              "</strong><small>" +
+              (state.offline ? "等待重新连接" : "已连接") +
+              "</small></div></div>" +
+              (state.offline ? btn("switch", "切换到 LISA Cloud", "secondary") : ""),
+          );
+        },
+        dashboard() {
+          present(
+            "总览",
+            '<div class="card list">' +
+              row("tasks", "task", "任务与交付物") +
+              row("chat", "chat", "和 Lisa 对话") +
+              "</div>",
+          );
+        },
+        memory() {
+          present(
+            "记忆",
+            state.empty
+              ? "<p>暂无记忆。</p>"
+              : '<div class="card">偏好简洁的回复。发送邮件前先看草稿。</div>',
+          );
+        },
+        inside() {
+          present(
+            "阳光房",
+            '<div class="scene">' + scene(false) + "</div>",
+            "chat",
+            "和 Lisa 对话",
+          );
+        },
+        sense() {
+          present("感知", "<p>暂无可用的感知记录。</p>");
+        },
+        reve() {
+          present(
+            "Rêve · 回顾",
+            state.empty
+              ? "<p>暂无回顾。</p>"
+              : '<div class="card">今天读了两篇关于写作的文章。把新发现放进了晨间简报。</div>',
+          );
+        },
+        books() {
+          present(
+            "知识库",
+            state.empty
+              ? "<p>暂无资料。</p>"
+              : '<div class="card flex">' + i("books") + "读书会 · 12 月书单</div>",
+          );
+        },
+        review() {
+          dialog(
+            `<div class="line scrimTitle"><h2>确认这次修改</h2>${btn("close", "关闭")}</div>
+    <div class="stack"><div><strong>MacBook Pro · LISA</strong><small>5c4d291a · Claude Code · Edit</small></div>
+    <div class="warnrow gold" style="padding-block:12px">${icon("clock", 17)}今天 09:43 到期</div><strong>完整工具输入</strong><pre class="code">{
+  "file_path": "src/nav.ts",
+  "old_string": "const gap = 8;",
+  "new_string": "const gap = 12;"
+}</pre><p class="meta">决定仅适用于这次请求。请核对目标文件和修改内容。</p>
+    <div class="flex">${btn("deny", "拒绝", "bad")}${btn("accept", "仅允许本次", "primary")}</div></div>`,
+            "请求审批",
+          );
+        },
+        deny() {
+          state.decided = "拒绝";
+          show("detail");
+        },
+        accept() {
+          state.decided = "允许本次请求";
+          show("detail");
+        },
+        retry() {
+          state.error = false;
+          show("tasks");
+        },
+        file() {
+          present(
+            "阅读简报.md",
+            '<div class="stack card"><div class="meta">今天 08:00 · ' +
+              host() +
+              '</div><pre class="code"># 读书会晨读\n\n01 写作时，如何让读者看见画面\n02 在城市里辨认一棵树\n03 旧书里的手写批注\n\n讨论题\n你愿意分享哪段页边笔记？</pre></div>',
+          );
+        },
+        close: closeDialog,
+      };
+      app.addEventListener("click", (e) => {
+        if (e.target.classList.contains("modal")) return closeDialog();
+        const a = e.target.closest("button")?.dataset.go;
+        if (!a) return;
+        if (state.unpaired && ["room", "mac", "chat"].includes(a))
+          return show(a === "room" ? "room" : "welcome");
+        if (a.startsWith("filter")) {
+          state.filter = Number(a.slice(-1));
+          show("tasks");
+        } else if (a.startsWith("open")) {
+          state.run = Number(a.slice(-1));
+          show("detail");
+        } else if (actions[a]) {
+          if (a !== "close" && app.querySelector(".modal")) closeDialog();
+          actions[a]();
+        } else show(a);
+      });
+      app.addEventListener("input", (e) => {
+        if (e.target.id === "draft") {
+          state.draft = e.target.value;
+          app.querySelector("[data-go=send]").disabled = state.offline || !state.draft.trim();
+        }
+      });
+      document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape" && app.querySelector(".modal")) closeDialog();
+      });
+      addEventListener("hashchange", choose);
+      choose();
+    </script>
+  </body>
+</html>

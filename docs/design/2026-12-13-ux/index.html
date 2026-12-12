@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>LISA · 三端体验评审</title>
+    <link rel="stylesheet" href="review.css" />
+  </head>
+  <body>
+    <header>
+      <div class="logo">
+        <img src="../../../src/web/assets/brand/icon.png" alt="" /><b>LISA</b><span>体验评审</span>
+      </div>
+      <nav aria-label="平台"></nav>
+      <button id="summary">评审记录 <b></b></button>
+    </header>
+    <aside>
+      <section>
+        <div class="line mini"><span id="platform"></span><span class="mono">v0.35.0</span></div>
+        <div id="list"></div>
+      </section>
+      <section id="context"></section>
+      <div id="links">
+        <a href="README.md">评审说明 ↗</a>　<a id="doc" href="web.md">查看源码依据 ↗</a>
+        <div>离线演示 · 示例数据 · 尚未实施</div>
+      </div>
+    </aside>
+    <main>
+      <div class="bar">
+        <div class="cluster mobile" id="pick">
+          <select aria-label="评审项" id="jump"></select
+          ><button id="info" title="说明与试用步骤"></button>
+        </div>
+        <div class="pair" id="mode">
+          <button id="proposal">提案</button><button id="current">现状</button>
+        </div>
+        <div id="baseLabel" hidden></div>
+        <div class="cluster" id="tools">
+          <div class="cluster" id="screens">
+            <button id="wide" title="桌面宽度"></button
+            ><button id="narrow" title="手机宽度"></button><span class="sep"></span>
+          </div>
+          <select id="calendar" aria-label="模拟 Google 日历配置状态">
+            <option value="on">日历可用</option>
+            <option value="off">日历未配置</option>
+          </select>
+          <span class="mini mono" id="size"></span><span class="sep desktop"></span
+          ><button id="theme"></button><button id="reset" title="复位当前演示"></button
+          ><button id="expand" title="放大演示"></button>
+        </div>
+      </div>
+      <div class="stage">
+        <div id="device">
+          <div id="system" hidden>
+            9:41<svg width="70" height="15" viewBox="0 0 70 15" fill="currentColor">
+              <path
+                d="M1 9h3v5H1zm5-2h3v7H6zm5-3h3v10h-3zm5-3h3v13h-3zM23 5q9-9 18 0l-2 2q-7-7-14 0zm3 4q6-7 12 0l-2 2q-4-5-8 0zm3 3q3-4 6 0l-3 3z"
+              />
+              <rect x="45" y="2" width="22" height="11" stroke="currentColor" fill="none" rx="3" />
+              <rect x="47" y="4" width="18" height="7" rx="1.3" />
+              <path d="M69 5v5" stroke="currentColor" stroke-width="1.5" />
+            </svg>
+          </div>
+          <iframe title="LISA 交互提案"></iframe>
+        </div>
+        <img id="baseline" hidden alt="版本基线" />
+      </div>
+      <footer>
+        <div class="action">
+          <button class="good" data-v="确认">确认</button><button data-v="需调整">需调整</button
+          ><button data-v="暂缓">暂缓</button><button id="feedback" title="写意见"></button>
+        </div>
+        <div class="cluster">
+          <button id="prev" title="上一项"></button
+          ><button class="primary" id="next" title="下一项"></button>
+        </div>
+      </footer>
+    </main>
+    <button class="primary" id="exit" hidden>退出放大</button>
+    <div id="toast" role="status" hidden></div>
+    <dialog id="note">
+      <form method="dialog">
+        <h2 id="noteTitle"></h2>
+        <p>可写下需要保留、修改或补看的细节。记录只存于当前浏览器。</p>
+        <textarea id="comment" aria-label="意见" maxlength="2000" placeholder="我希望……"></textarea>
+        <div class="cluster">
+          <button value="cancel">取消</button><button class="primary" value="save">保存意见</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="record">
+      <div class="line">
+        <h2>评审记录</h2>
+        <button onclick="this.closest('dialog').close()" aria-label="关闭">✕</button>
+      </div>
+      <p id="progress"></p>
+      <div class="line">
+        <small id="storage"></small><button id="unseen">下一项待确认 →</button>
+      </div>
+      <textarea readonly id="report" aria-label="评审记录文本"></textarea>
+      <div class="cluster">
+        <button id="copy">复制记录</button><button class="primary" id="save">下载 Markdown</button>
+      </div>
+    </dialog>
+    <dialog id="guide">
+      <h2 id="topic"></h2>
+      <div id="intro"></div>
+      <button class="primary" onclick="this.closest('dialog').close()">试一试</button>
+    </dialog>
+    <script src="review.js"></script>
+  </body>
+</html>

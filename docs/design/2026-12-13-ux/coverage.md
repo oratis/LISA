@@ -1,0 +1,21 @@
+# 三端功能覆盖与回归清单
+
+[返回文档索引](../../README.md) · [打开 19 项交互提案](./index.html)
+
+依据 v0.35.0（`275d36ac`）的界面代码与服务端能力约束，以下记录本轮**保持原样**的功能和平台差异。最后一列是后续回归用例，未在本轮操作真实账户、付款、授权或推送。
+
+**阅读前提**　Mac 主窗口分别加载[本机 Web 界面](../../../packaging/mac-client/Sources/Lisa/WebContent.swift#L5)和[云端工作区](../../../packaging/mac-client/Sources/Lisa/MainWindow.swift#L96)。表中「沿用」表示 Mac 当前工作区复用同一 Web 流程。能否操作还取决于运行位置与身份。[托管版的服务限制](../../../src/web/capabilities.ts#L79)同样适用于 Mac Cloud，登录同一账号不会让云端获得本机能力。
+
+| 使用场景 | Web | Mac | Lisa Pocket | 回归用例 |
+|---|---|---|---|---|
+| 登录与身份 | [云端登录页](../../../src/web/login.ts#L78)有邮件验证码和按配置启用的第三方登录。 | [原生账号窗](../../../packaging/mac-client/Sources/Lisa/AccountWindow.swift#L85)区分已保存和已验证。云端页面[自行管理登录会话](../../../packaging/mac-client/Sources/Lisa/CloudWorkspace.swift#L4)。 | [Apple 与邮箱登录](../../../packaging/ios-companion/Sources/AccountViews.swift#L43)共存，修改邮箱会重置验证码输入状态。 | 更换邮箱、验证码过期、服务不可达时，核对实际登录账号。原生验证完成后单独验证云端页面会话。 |
+| 余额与购买 | [账户页](../../../src/web/account-page.ts#L89)查询余额并发起 Stripe 结账。 | Cloud 有[账户入口](../../../packaging/mac-client/Sources/Lisa/CloudWorkspace.swift#L82)和[结账链接处理](../../../packaging/mac-client/Sources/Lisa/CloudWorkspace.swift#L42)。 | [StoreKit 消耗型购买](../../../packaging/ios-companion/Sources/StoreView.swift#L76)绑定账号，[刷新余额](../../../packaging/ios-companion/Sources/StoreView.swift#L152)只读。 | 沙盒中取消购买、付款后断网、换账号再恢复，核对原账号只入账一次。 |
+| AI 数据共享 | 服务端根据当前配置[列出 AI 接收方](../../../src/web/ai-disclosure.ts#L58)。 | 使用 Mac 仍可能调用外部模型，终端代理有[独立接收方说明](../../../src/web/ai-disclosure.ts#L47)。 | [同意状态](../../../packaging/ios-companion/Sources/AISharingConsent.swift#L27)绑定连接、接收方和用途。对话与委派分别征求。 | 取消后保留草稿。更换接收方或撤回授权后，旧许可不能继续放行。 |
+| Warden 请求 | [完整审批卡](../../../src/web/assets/client/main.js#L7642)按返回范围提供选择，紧凑入口仅允许单次批准。 | 本机沿用。聊天授权与 Fleet 的编辑决定分别处理。 | [Room 请求详情](../../../packaging/ios-companion/Sources/RoomBriefing.swift#L170)校验输入后才提供单次批准。[远程 Mac](../../../packaging/ios-companion/Sources/RoomView.swift#L111)限制此入口。 | 核对仅查看、详情失效和已在另一端处理三种结果。移除协助提醒不执行工具。 |
+| 记忆 | [增改删与遗忘](../../../src/web/assets/client/main.js#L3322)分开，按主题遗忘先预览影响范围。 | 沿用当前工作区的记忆。 | [记忆阅读页](../../../packaging/ios-companion/Sources/InspectViews.swift#L84)展示内容，未提供同等编辑操作。 | 取消遗忘后内容不变。切换连接后不显示上一位置的记忆。 |
+| Rêve 回顾 | [梦境记录](../../../src/web/assets/client/reve.js#L98)与[版本恢复](../../../src/web/assets/client/reve.js#L694)是不同操作。 | 沿用 Web 回顾界面。 | [查看梦境与反思](../../../packaging/ios-companion/Sources/RoomLibrary.swift#L118)，讨论留言时把文字带入对话。 | 梦境请求失败时仍能读到成功加载的反思。讨论留言只生成可编辑草稿。 |
+| 知识库 | [选择消息保存](../../../src/web/assets/client/main.js#L4333)和[网址导入](../../../src/web/assets/client/main.js#L7465)有不同入口。 | 本机可走网址导入流程，[托管版限制该接口](../../../src/web/capabilities.ts#L114)。 | [搜索和条目阅读](../../../packaging/ios-companion/Sources/RoomLibrary.swift#L36)为主。 | 用同一关键词连续改写搜索，核对结果归属。链接导入失败不产生虚假的已保存状态。 |
+| 邮件与连接器 | 本机有[邮箱连接和摘要](../../../src/web/assets/client/main.js#L5812)，连接器另有[资源确认](../../../src/web/assets/client/connectors.js#L334)流程。 | 本机沿用，Cloud 不提供上述本机接口。 | [总览只在 Mac 模式拉取邮件](../../../packaging/ios-companion/Sources/HomeView.swift#L294)，[摘要卡](../../../packaging/ios-companion/Sources/HomeView.swift#L179)按重要性显示邮件。 | 授权后未选择资源、邮箱已断开、摘要请求失败分开验证。阅读摘要不触发发信。 |
+| Sense 感知 | 本机可[管理单项许可](../../../src/web/assets/client/main.js#L6994)及处理社交草稿。 | 本机沿用，Cloud 无本机感知许可管理。 | [只允许撤回](../../../packaging/ios-companion/Sources/SenseView.swift#L33)，可看近期事件。[撤回失败](../../../packaging/ios-companion/Sources/SenseView.swift#L88)有反馈。 | 单项和全部撤销均核对服务端结果。手机不能授予新的感知权限。 |
+| 技能与 Improve LISA | [技能导入](../../../src/web/assets/client/main.js#L3229)与[个人能力预览、应用、回滚](../../../src/web/assets/client/improve.js#L234)是两条路径。 | 沿用，修改能力仍需通过[服务端本机信任检查](../../../src/web/improve-api.ts#L85)。 | 总览的 [Skills 与 Tools](../../../packaging/ios-companion/Sources/HomeView.swift#L228)是读取列表，未见原生 Improve 编辑流程。 | 预览不应用，拒绝写入不显示成功，回滚后核对生效版本。 |
+| 通知与活动状态 | [推送服务](../../../src/web/push.ts#L154)按会话登记实时活动。托管版限制主机推送管理。 | [Island](../../../packaging/mac-client/Sources/Lisa/Island/IslandController.swift#L31)同时看用户开关和[本机工作区状态](../../../packaging/mac-client/Sources/Lisa/AppDelegate.swift#L62)。 | [实时活动](../../../packaging/ios-companion/Sources/LiveActivityController.swift#L16)重复固定会更新原实例。远程更新依赖 APNs，[切换连接会结束旧活动](../../../packaging/ios-companion/Sources/AppState.swift#L389)。 | 切云后检查 Island。真机验证推送关闭、同会话重复固定、任务结束及[通知跳转](../../../packaging/ios-companion/Sources/AppState.swift#L706)。 |

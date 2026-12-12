@@ -1,0 +1,1194 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' file:; base-uri 'none'; form-action 'none'"
+    />
+    <title>Lisa · Mac 交互预览</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      :root {
+        color-scheme: light;
+        --ink: #1b2430;
+        --sub: #555e6c;
+        --line: #1b24301c;
+        --accent: #4f5bd5;
+        --on: white;
+        --sun: #996009;
+        --danger: #bc3d42;
+        --green: #117957;
+        --well: #edf0f5;
+        --sheet: #f7f8fb;
+        --panel: #fff;
+        --mist: #f8f9fbe6;
+        --fog: #edf0fdb3;
+        --ice: #d8f5f4;
+        --sky: #e3e7fa;
+      }
+      :root.dark {
+        color-scheme: dark;
+        --ink: #f2f4ff;
+        --sub: #b2bccf;
+        --line: #dae0ff29;
+        --accent: #6ad4ff;
+        --on: #0a1024;
+        --sun: #ffd074;
+        --danger: #ffa8aa;
+        --green: #68e1b5;
+        --well: #202938;
+        --sheet: #151c2b;
+        --panel: #202939;
+        --mist: #192232ec;
+        --fog: #11182cba;
+        --ice: #21424d;
+        --sky: #2b3450;
+      }
+      body {
+        font:
+          13px/1.5 -apple-system,
+          BlinkMacSystemFont,
+          "PingFang SC",
+          system-ui,
+          sans-serif;
+        -webkit-font-smoothing: antialiased;
+        background: #4676a8;
+        color: var(--ink);
+        height: 100dvh;
+        margin: 0;
+        overflow: hidden;
+      }
+      button,
+      textarea {
+        font: inherit;
+        color: inherit;
+      }
+      button {
+        border: 0;
+        background: transparent;
+        cursor: pointer;
+        padding: 0;
+        border-radius: 7px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 7px;
+      }
+      button:enabled:hover {
+        background: var(--line);
+      }
+      button:enabled:active {
+        filter: brightness(0.92);
+      }
+      button:disabled {
+        opacity: 0.5;
+        cursor: default;
+      }
+      :focus-visible {
+        outline: 3px solid var(--accent);
+        outline-offset: 2px;
+      }
+      h1,
+      h2,
+      p {
+        margin: 0;
+      }
+      h1 {
+        font-size: 24px;
+        letter-spacing: -0.6px;
+        font-weight: 650;
+      }
+      h2 {
+        font-size: 15px;
+        font-weight: 600;
+      }
+      p,
+      small {
+        color: var(--sub);
+      }
+      small {
+        font-size: 12px;
+      }
+      b,
+      strong {
+        font-weight: 600;
+      }
+      svg {
+        flex: none;
+        display: block;
+      }
+      .flex {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      .center {
+        text-align: center;
+      }
+      .spacer {
+        flex: 1;
+      }
+      .spread {
+        justify-content: space-between;
+      }
+      .stack {
+        display: grid;
+        gap: 14px;
+      }
+      .label {
+        font-size: 12px;
+        font-weight: 550;
+        color: var(--sub);
+      }
+      .tinted {
+        background: color-mix(in srgb, var(--accent) 10%, transparent);
+        color: var(--accent);
+      }
+      .ok {
+        color: var(--green);
+      }
+      .caution {
+        color: var(--sun);
+      }
+      .native {
+        font-weight: 500;
+        background: var(--panel);
+        color: var(--ink);
+        box-shadow:
+          0 1px 2px #0001,
+          0 0 0 1px var(--line);
+        padding: 6px 15px;
+        min-height: 30px;
+        line-height: 1.3;
+      }
+      .native:enabled:hover {
+        background: color-mix(in srgb, var(--panel) 94%, var(--ink));
+      }
+      .primary,
+      .primary:enabled:hover {
+        background: var(--accent);
+        color: var(--on);
+      }
+      .primary:enabled:hover {
+        filter: brightness(1.08);
+      }
+      .link {
+        color: var(--accent);
+        padding: 4px 8px;
+      }
+      .wall {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+      }
+      .dark .wall {
+        filter: saturate(1.2) brightness(0.48) hue-rotate(19deg);
+      }
+      #menu {
+        height: 32px;
+        padding: 0 20px;
+        gap: 19px;
+        background: var(--fog);
+        backdrop-filter: blur(30px);
+        font-size: 13px;
+        position: relative;
+        z-index: 2;
+        color: var(--ink);
+      }
+      #menu button {
+        height: 26px;
+        padding: 0 8px;
+        margin: 0 -8px;
+      }
+      #menu button.active {
+        background: var(--line);
+      }
+      #menu img,
+      .ava {
+        border-radius: 50%;
+        background: var(--ice);
+      }
+      #desktop {
+        position: relative;
+        height: calc(100dvh - 32px);
+        display: grid;
+        place-items: center;
+      }
+      .window,
+      .pop {
+        border: 1px solid #fff4;
+        box-shadow:
+          0 0 0 0.7px #17223559,
+          0 26px 60px -14px #0d1b39a1,
+          0 7px 14px -5px #0f193438;
+        overflow: hidden;
+      }
+      .window {
+        border-radius: 14px;
+        position: relative;
+        background: var(--sheet);
+      }
+      .pop {
+        background: var(--mist);
+        backdrop-filter: blur(38px) saturate(1.25);
+        border-radius: 15px;
+        position: absolute;
+        z-index: 4;
+        box-shadow:
+          0 0 0 1px #0e19262b,
+          0 12px 46px -8px #16233e6b,
+          0 1px 3px #0002;
+      }
+      .bar {
+        position: relative;
+        min-height: 39px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-weight: 600;
+      }
+      .lights {
+        position: absolute;
+        left: 15px;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        z-index: 2;
+      }
+      .lights > i,
+      .lights > button {
+        border-radius: 50%;
+        width: 12px;
+        height: 12px;
+        background: #ff6059;
+        box-shadow: inset 0 0 0 0.5px #0002;
+      }
+      .lights > button:enabled:hover {
+        background: #fa4e45;
+      }
+      .lights > button:hover::before {
+        content: "×";
+        font: 12px/1 system-ui;
+        color: #682220;
+      }
+      .lights > i:nth-child(2) {
+        background: #ffbe38;
+      }
+      .lights > i:nth-child(3) {
+        background: #2aca47;
+      }
+      .welcome {
+        width: min(790px, 90vw);
+        text-align: center;
+        background:
+          radial-gradient(ellipse at 50% 1%, var(--ice), transparent 42%),
+          linear-gradient(168deg, var(--sky), var(--sheet) 55%);
+        padding-bottom: 36px;
+      }
+      .hero {
+        height: 162px;
+        background: radial-gradient(closest-side, var(--panel), transparent);
+        display: flex;
+        align-items: flex-end;
+        justify-content: center;
+        gap: 16px;
+        position: relative;
+        margin: 0 auto 16px;
+      }
+      .hero:after {
+        content: "";
+        position: absolute;
+        height: 1px;
+        bottom: 0;
+        width: 60%;
+        background: linear-gradient(to right, transparent, var(--line), transparent);
+      }
+      .hero svg {
+        height: 100%;
+        width: 100%;
+        position: absolute;
+      }
+      .hero img {
+        height: 100%;
+        position: relative;
+        clip-path: inset(0 0 4%);
+        transform: translateY(4%);
+      }
+      .welcome h1 {
+        font-size: 29px;
+        letter-spacing: -0.8px;
+        margin-bottom: 5px;
+      }
+      .welcome p {
+        font-size: 15px;
+      }
+      .options {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        max-width: 638px;
+        margin: 28px auto 24px;
+        gap: 16px;
+      }
+      .options button {
+        padding: 22px;
+        display: grid;
+        gap: 8px;
+        text-align: left;
+        border-radius: 17px;
+        background: var(--panel);
+        box-shadow:
+          0 2px 4px #13236907,
+          0 0 0 1px var(--line);
+        justify-content: stretch;
+      }
+      .options button:enabled:hover,
+      .agent.chosen {
+        background: color-mix(in srgb, var(--accent) 5%, var(--panel));
+        box-shadow:
+          0 0 0 1.5px var(--accent),
+          0 6px 20px -8px var(--line);
+      }
+      .options span.flex {
+        justify-content: space-between;
+        color: var(--accent);
+      }
+      .options strong {
+        font-size: 18px;
+        letter-spacing: -0.3px;
+      }
+      .options small {
+        font-size: 13px;
+        line-height: 1.62;
+      }
+      .footnote {
+        color: var(--sub);
+        justify-content: center;
+      }
+      .chat {
+        width: min(84vw, calc((100dvh - 120px) * 1.5482), 1220px);
+        aspect-ratio: 1220/788;
+        background: var(--sheet);
+      }
+      .chat > img {
+        display: block;
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+      }
+      .chat .bar {
+        min-height: 31px;
+        position: absolute;
+        inset: 0 0 auto;
+      }
+      .chat.cloud .bar {
+        background: var(--sheet);
+        border-bottom: 1px solid var(--line);
+      }
+      .picker {
+        margin-left: auto;
+        font-size: 12px;
+        margin-right: 10px;
+        min-height: 21px;
+        padding: 1px 8px;
+      }
+      .workspace {
+        width: 332px;
+        top: 4px;
+        padding: 6px;
+        left: 190px;
+      }
+      .workspace.from-window {
+        top: calc(50% - min(27.127vw, (100dvh - 120px) / 2, 394px) + 32px);
+        left: auto;
+        right: calc(50% - min(42vw, (100dvh - 120px) * 0.7741, 610px) + 8px);
+      }
+      .workspace button {
+        width: 100%;
+        text-align: left;
+        padding: 11px;
+        gap: 14px;
+        justify-content: flex-start;
+        font-size: 14px;
+      }
+      .workspace small {
+        display: block;
+        margin-top: 4px;
+        line-height: 1.55;
+      }
+      .workspace button span {
+        flex: 1;
+      }
+      .workspace button:enabled:hover,
+      .viewmenu button:enabled:hover {
+        background: var(--accent);
+        color: var(--on);
+      }
+      .workspace button:hover small {
+        color: inherit;
+      }
+      .viewmenu {
+        left: 255px;
+        top: 3px;
+        padding: 5px;
+        border-radius: 9px;
+      }
+      .viewmenu button {
+        padding: 4px 10px;
+        gap: 36px;
+      }
+      .roster {
+        top: 6px;
+        right: 63px;
+        width: 353px;
+        padding: 16px;
+        display: grid;
+        gap: 14px;
+      }
+      .ava {
+        width: 42px;
+        height: 42px;
+      }
+      .summary {
+        border-bottom: 1px solid var(--line);
+        padding-bottom: 14px;
+      }
+      .summary h2 {
+        font-size: 16px;
+      }
+      .summary small:before {
+        content: "";
+        display: inline-block;
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        margin-right: 5px;
+        background: var(--green);
+      }
+      .notice {
+        display: flex;
+        align-items: flex-start;
+        gap: 10px;
+        background: color-mix(in srgb, var(--sun) 11%, transparent);
+        color: var(--sun);
+        padding: 12px;
+        border-radius: 10px;
+      }
+      .notice p {
+        font-size: 12px;
+        color: var(--ink);
+        margin-top: 4px;
+        line-height: 1.55;
+      }
+      .notice .native {
+        margin-top: 10px;
+        font-size: 12px;
+        min-height: 26px;
+      }
+      .session {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 12px 0;
+      }
+      .session img,
+      .agent img {
+        border-radius: 9px;
+        width: 32px;
+        height: 32px;
+      }
+      .session + .session {
+        border-top: 1px solid var(--line);
+      }
+      .session b,
+      .agent b {
+        display: block;
+      }
+      .session .state {
+        margin-left: auto;
+        font-size: 12px;
+        font-weight: 500;
+      }
+      .old .session {
+        color: var(--sub);
+      }
+      .actions {
+        gap: 10px;
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+      }
+      .actions button {
+        padding: 7px;
+      }
+      .actions .primary {
+        grid-column: span 2;
+      }
+      .reflection {
+        display: grid;
+        gap: 5px;
+        border-top: 1px solid var(--line);
+        padding-top: 12px;
+      }
+      .reflection p {
+        font-size: 12px;
+      }
+      .sheet {
+        width: 520px;
+        max-height: calc(100dvh - 68px);
+        overflow-y: auto;
+      }
+      .body {
+        padding: 12px 28px 24px;
+        display: grid;
+        gap: 19px;
+      }
+      .symbol {
+        display: grid;
+        place-items: center;
+        width: 48px;
+        height: 48px;
+        border-radius: 14px;
+      }
+      .agent {
+        width: 100%;
+        justify-content: flex-start;
+        text-align: left;
+        padding: 11px 14px;
+        background: var(--panel);
+        border-radius: 10px;
+        gap: 12px;
+        box-shadow: 0 0 0 1px var(--line);
+      }
+      .agent:disabled {
+        opacity: 1;
+        background: var(--well);
+        box-shadow: none;
+        color: var(--sub);
+      }
+      .agent[disabled] img {
+        opacity: 0.6;
+      }
+      .agent .mark {
+        width: 17px;
+        height: 17px;
+        display: grid;
+        place-items: center;
+        margin-left: auto;
+        color: var(--on);
+        border: 1px solid var(--sub);
+        border-radius: 100%;
+      }
+      .agent.chosen .mark {
+        background: var(--accent);
+        border: 0;
+      }
+      textarea {
+        display: block;
+        resize: vertical;
+        width: 100%;
+        min-height: 75px;
+        border-radius: 9px;
+        padding: 10px 12px;
+        border: 1px solid var(--line);
+        background: var(--panel);
+        margin-top: 7px;
+        font-size: 14px;
+      }
+      .receipt {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 15px;
+        text-align: center;
+        padding: 38px 36px 42px;
+      }
+      .receipt p {
+        overflow-wrap: anywhere;
+        max-height: 200px;
+        overflow: auto;
+      }
+      .devices {
+        width: 530px;
+      }
+      .pair {
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        gap: 18px;
+        padding: 24px 0 20px;
+        color: var(--accent);
+        background: linear-gradient(100deg, var(--sky), var(--ice));
+        border-radius: 16px;
+      }
+      .pair div {
+        min-width: 108px;
+        display: grid;
+        justify-items: center;
+        gap: 8px;
+      }
+      .pair b {
+        font-size: 12px;
+        color: var(--ink);
+      }
+      .pair > span {
+        display: flex;
+        gap: 9px;
+        align-items: center;
+      }
+      .pair > span:before,
+      .pair > span:after {
+        content: "";
+        width: 38px;
+        height: 1px;
+        border-bottom: 1.5px dashed currentColor;
+      }
+      .panel {
+        background: var(--panel);
+        border-radius: 14px;
+        border: 1px solid var(--line);
+        padding: 19px;
+      }
+      .code {
+        font:
+          600 24px/1.5 ui-monospace,
+          Menlo,
+          monospace;
+        letter-spacing: 2px;
+        padding: 10px;
+        text-align: center;
+        border-radius: 10px;
+      }
+      .dialog {
+        position: absolute;
+        inset: 0;
+        display: grid;
+        place-items: center;
+        background: #0c15234d;
+        backdrop-filter: blur(4px);
+      }
+      .dialog section {
+        width: 336px;
+        padding: 28px 24px;
+        box-shadow: 0 15px 55px #091a3359;
+      }
+      .room {
+        background: #171d29;
+        width: min(560px, calc(100dvh - 106px));
+        aspect-ratio: 1;
+      }
+      .room .bar {
+        position: absolute;
+        inset: 0 0 auto;
+        z-index: 2;
+      }
+      .art,
+      .art:after {
+        position: absolute;
+        inset: 0;
+        background: url(../../../src/web/assets/visuals/soft-ink-v1/room.webp) center/cover;
+      }
+      .art:after {
+        content: "";
+        clip-path: polygon(
+          69.6% 64%,
+          70.7% 61.9%,
+          76.5% 59.4%,
+          80.2% 59.8%,
+          82.7% 62.5%,
+          81.9% 69.8%,
+          79.7% 72.3%,
+          72% 73%,
+          69.6% 68.3%
+        );
+      }
+      .art img {
+        position: absolute;
+        width: 42%;
+        top: 32.4%;
+        left: 39.8%;
+      }
+      .room .dialog {
+        background: #07133170;
+        backdrop-filter: blur(11px);
+      }
+      .room .dialog section {
+        width: 350px;
+        padding: 26px;
+        background: var(--mist);
+        justify-items: center;
+      }
+      .room .dialog img {
+        width: 70px;
+        height: 70px;
+        border-radius: 50%;
+        background: var(--sky);
+      }
+      @media (max-height: 740px) {
+        .hero {
+          height: 115px;
+        }
+        .welcome {
+          padding-bottom: 20px;
+        }
+        .options {
+          margin: 17px auto;
+        }
+        .roster {
+          max-height: calc(100dvh - 46px);
+          overflow: auto;
+        }
+        .body {
+          gap: 12px;
+        }
+      }
+      @media (prefers-reduced-motion: no-preference) {
+        .window,
+        .pop,
+        .dialog {
+          animation: appear 0.15s ease-out;
+        }
+        @keyframes appear {
+          from {
+            opacity: 0.75;
+            transform: translateY(3px);
+          }
+          to {
+            opacity: 1;
+            transform: none;
+          }
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <svg aria-hidden="true" class="wall" viewBox="0 0 1220 788" preserveAspectRatio="none">
+      <defs>
+        <linearGradient id="sky" x1="0" x2="0" y2="1">
+          <stop stop-color="#a4c9f8" />
+          <stop offset=".51" stop-color="#f6e4e7" />
+          <stop offset=".69" stop-color="#ffcf9f" />
+        </linearGradient>
+        <linearGradient id="water" x1=".4" x2=".14" y2="1">
+          <stop stop-color="#fcd0b1" />
+          <stop offset=".28" stop-color="#89cddc" />
+          <stop offset="1" stop-color="#177396" />
+        </linearGradient>
+        <linearGradient id="rock" x1=".25" x2=".98" y2=".3">
+          <stop stop-color="#4072a6" />
+          <stop offset="1" stop-color="#bed9e7" />
+        </linearGradient>
+        <linearGradient id="land" x1=".82" x2=".4" y2=".8">
+          <stop stop-color="#207e93" />
+          <stop offset="1" stop-color="#085477" />
+        </linearGradient>
+        <linearGradient id="near" x1=".7" x2=".1" y2=".6">
+          <stop stop-color="#216983" />
+          <stop offset="1" stop-color="#0b3561" />
+        </linearGradient>
+      </defs>
+      <path fill="url(#sky)" d="M0 0H1220V788H0z" />
+      <circle cx="1054" cy="204" r="74" fill="#fff8db" />
+      <path
+        fill="#fcbeb6"
+        d="M1220 231Q1172 236 1118 264C1044 306 1020 246 957 269S760 405 580 450L506 525H1220Z"
+      />
+      <path
+        fill="#ce96ac"
+        d="M1220 249Q1164 266 1115 298C1081 320 1048 286 978 325S751 442 645 448V508H1220Z"
+      />
+      <path
+        fill="#9484b3"
+        d="M1220 281Q1173 297 1132 319C1094 341 1078 334 1016 351S877 448 763 467V515H1220Z"
+      />
+      <path fill="url(#rock)" d="M0 113C131 183 121 290 302 320S554 491 780 487V532H0Z" />
+      <path fill="url(#water)" d="M0 487H1220V788H0z" />
+      <path fill="url(#land)" d="M0 250Q58 240 131 350T313 472Q380 482 469 497L367 505L0 526Z" />
+      <path
+        fill="url(#near)"
+        d="M1220 336C1158 366 1110 401 1020 429S959 479 795 510L873 519L833 529C902 539 1117 544 1220 559Z"
+      />
+      <path
+        fill="url(#near)"
+        d="M0 363C72 361 118 494 225 518Q309 536 426 537L322 550L340 562L0 669Z"
+      />
+      <path
+        fill="url(#land)"
+        d="M1220 442Q1152 452 1140 487T1027 535Q981 556 812 570L931 581Q1044 580 1220 642Z"
+      />
+      <path fill="#1f6080" d="M0 556L376 585L103 603L211 616L0 667Z" />
+      <path fill="url(#near)" d="M1220 592Q1118 627 1042 632L797 654L871 662L777 672L1220 707Z" />
+      <path fill="#103454" d="M0 610Q109 707 247 725T512 788H0Z" />
+      <path fill="#112b4a" d="M1220 628Q1174 740 1036 751T836 788H1220Z" />
+    </svg>
+    <header class="flex" id="menu"></header>
+    <main id="desktop"></main>
+    <script>
+      const dark = new URLSearchParams(location.search).get("theme") === "dark";
+      document.documentElement.classList.toggle("dark", dark);
+      const menu = document.querySelector("#menu"),
+        desktop = document.querySelector("#desktop");
+      const assets = "../../../src/web/assets/",
+        art = assets + "visuals/soft-ink-v1/";
+      const paths = {
+        cloud: "M6 19a5 5 0 1 1 0-10 7 7 0 0 1 13.5 2 4 4 0 0 1-.5 8Z",
+        mac: "M5 4h14q1.5 0 1.5 1.5V17h-17V5.5Q3.5 4 5 4ZM1 18l1.5 1.5h19L23 18",
+        phone:
+          "M7.5 1.5h9a2 2 0 0 1 2 2v17a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2v-17a2 2 0 0 1 2-2zM11 4h2m-3 16h4",
+        next: "M9 5l7 7-7 7",
+        down: "M5 9l7 7 7-7",
+        swap: "M5 9h14l-4-4m4 10H5l4 4",
+        check: "M4 13l5 5L20 6",
+        done: "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M7 13l3 3 7-8",
+        repeat: "M20 5v6h-6m6 0a8 8 0 1 0-1 5",
+        warning: "M10 4Q12 .8 14 4l8 14q1 2.5-2 2.5H4q-3 0-2-2.5L10 4ZM12 9v4m0 3v.4",
+        shield: "M12 2q4 3 8 3c.4 8-1 14-8 17C5 19 3.6 13 4 5q4 0 8-3zM8 12l3 3 5-6",
+        clock: "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M12 6v6l4 2",
+        wifi: "M1 8a17 17 0 0 1 22 0M4 12a12 12 0 0 1 16 0M7.5 16a7 7 0 0 1 9 0M11.8 19.5h.4",
+        battery: "M2 7h16q2 0 2 2v6q0 2-2 2H2q-1 0-1-2V9q0-2 1-2ZM22.5 11v2M4 10h12v4H4zM4 12h12",
+        search: "M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0m-2 5 6 6",
+        control:
+          "M5 4h14a3 3 0 0 1 0 6H5a3 3 0 0 1 0-6Zm0 10h14a3 3 0 0 1 0 6H5a3 3 0 0 1 0-6ZM6 7h.5M17 17h.5",
+        chat: "M10 19l-6 3 1-5C-1 11 3 3 12 3c13 0 13 16 0 16z",
+        plus: "M4 12h16M12 4v16",
+        lock: "M7 10V7a5 5 0 1 1 10 0v3M6 10h12a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2zM12 14v3",
+        task: "M9 4h6v4H9zM7 5H6Q4 5 4 7v13q0 2 2 2h12q2 0 2-2V7q0-2-2-2h-1M8 13h8M8 17h5",
+      };
+      const icon = (name, size = 16) =>
+        `<svg aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 24 24" stroke="currentColor" stroke-width="${size > 24 ? 1.4 : 1.8}" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="${paths[name]}"/></svg>`;
+      const esc = (t) => t.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+      const lights = (close = false) =>
+        `<span class="lights">${close ? '<button type="button" data-do="close" aria-label="关闭窗口"></button>' : "<i></i>"}<i></i><i></i></span>`;
+      const bar = (name, close = true) => `<div class="bar">${lights(close)}${name}</div>`;
+      const btn = (id, label, cls = "native", disabled = false) =>
+        `<button class="${cls}" data-do="${id}" ${disabled ? "disabled" : ""}>${label}</button>`;
+      const primary = (id, label, disabled) => btn(id, label, "native primary", disabled);
+      const link = (id, label) => btn(id, label, "link");
+      const notice = (title, desc, button = "") =>
+        `<div class="notice" role="status">${icon("warning", 18)}<div><b>${title}</b><p>${desc}</p>${button}</div></div>`;
+      const title = (symbol, name, sub) =>
+        `<div class="flex" style="gap:14px"><span class="symbol tinted">${icon(symbol, 26)}</span><div><h1>${name}</h1><p>${sub}</p></div></div>`;
+      const agentNames = { lisa: "Lisa", claude: "Claude Code", codex: "Codex" };
+      const agentIcon = (id) => `<img alt="" src="${assets}agents/${id}.webp">`;
+      let screen,
+        pop,
+        space,
+        busy,
+        old,
+        selected,
+        draft,
+        started,
+        detected,
+        pair,
+        room,
+        failed,
+        timer,
+        attempted;
+      function reset() {
+        clearTimeout(timer);
+        const scene = location.hash.slice(1);
+        screen = { M2: "chat", M3: "delegate", M4: "devices", M5: "room" }[scene] || "welcome";
+        pop = scene === "M2" ? "roster" : "";
+        space = screen === "welcome" ? "" : "mac";
+        old = scene === "M2";
+        busy = false;
+        started = false;
+        attempted = false;
+        pair = "unknown";
+        room = false;
+        failed = false;
+        selected = "lisa";
+        detected = false;
+        draft = "整理这周的项目更新，列出还需要我确认的三个问题。";
+        render();
+      }
+      function topMenu() {
+        return `<svg width="15" height="19" viewBox="0 0 18 21" fill="currentColor" aria-hidden="true"><path d="M9.3 5C9 2.5 11 .7 13 0c.3 2.1-1.3 4.4-3.7 5ZM9 6C4.7 3.9 0 6.2.5 12c.2 3.3 3 8.6 5.3 8.6 1.2 0 1.7-.9 3.4-.9s2.1.9 3.5.9c1.8 0 3.8-3.2 4.6-5.3-3.9-1.7-3.9-6.2-.6-8.2C14.1 3.7 10.4 5.9 9 6Z"/></svg>
+  <strong style="font-size:14px">Lisa</strong><span>文件</span><span>编辑</span>
+  ${btn("workspace", "工作区", pop === "workspace" ? "active" : "", !["welcome", "chat"].includes(screen))}
+  ${space === "mac" ? btn("view", "显示", pop === "view" ? "active" : "", !["chat", "room"].includes(screen)) : "<span>显示</span>"}
+  <span>窗口</span><span class="spacer"></span>
+  ${space === "mac" ? btn("roster", `<img alt="Lisa 菜单栏" width="20" height="20" src="${assets}agents/lisa.webp">${old ? icon("warning", 15) : "1"}`, pop === "roster" ? "active" : "", screen !== "chat") : ""}
+  ${icon("battery", 23)}${icon("wifi", 17)}${icon("search", 17)}${icon("control", 17)}<span>12月13日 周日　10:24</span>`;
+      }
+      const workspaces = [
+        [
+          "cloud",
+          "LISA Cloud",
+          "用与 Lisa Pocket 相同的账号登录，继续云端对话，使用云端记忆。",
+          "使用云端历史。本机状态菜单和截图快捷键将停用，房间和已开启的 Lisa Island 会关闭。",
+        ],
+        [
+          "mac",
+          "我的 Mac",
+          "在本机保存对话，使用本地文件、工具和独立的房间窗口。",
+          "打开本机历史和工具，启动本机服务。可在这台 Mac 上配对 Lisa Pocket。",
+        ],
+      ];
+      function welcome() {
+        return `<section class="window welcome">${bar("Lisa", false)}
+  <div class="hero">
+  <svg viewBox="0 0 790 162" aria-hidden="true" fill="none">
+  <g stroke="var(--accent)" stroke-width="1.3" opacity=".3">
+    <path d="M151 110h112c19 0 19-27 2-27h-4c0-40-53-44-59-9-7-5-21 0-21 13h-4a13 13 0 0 0-13 13M219 120h78m-107 7h19m-45-29h-33M490 90h140c20 0 20-27 2-27h-5c0-37-47-40-55-10-14-9-26 1-25 15h-9c-10 0-13 9-13 14M603 101h65m-148 9h71"/>
+  </g>
+  <path fill="var(--accent)" opacity=".55" d="M285 19q0 12 12 12-12 0-12 12 0-12-12-12 12 0 12-12M516 104q0 16 16 16-16 0-16 16 0-16-16-16 16 0 16-16"/>
+  <circle cx="498" cy="40" r="3.5" fill="#ffb338"/><circle cx="280" cy="96" r="4" fill="#ffb338"/></svg>
+  <img alt="" src="${art}welcome.webp"></div>
+  <h1>欢迎使用 Lisa</h1><p>想从哪个工作区开始？</p>
+  <div class="options">${workspaces.map(([id, name, summary]) => btn(id, `<span class="flex">${icon(id, 32)}${icon("next", 18)}</span><strong>${name}</strong><small>${summary}</small>`, "choice")).join("")}</div>
+  <div class="flex footnote">${icon("swap")}两个工作区的历史分别保存。以后可在窗口右上角切换。</div></section>`;
+      }
+      function chat() {
+        const cloud = space === "cloud";
+        const screenshot = cloud
+          ? "../2026-11-13-mac-web-review/current/cloud-login-calm-1200x800.png"
+          : `current/chat${dark ? "-dark" : ""}.webp`;
+        return `<section class="window chat ${cloud ? "cloud" : ""}"><img alt="${cloud ? "云端登录页" : "本机聊天页"}静态底图" src="${screenshot}" style="${cloud && dark ? "filter:invert(.89) hue-rotate(180deg)" : ""}"><div class="bar">${lights()}${cloud ? '<span style="position:absolute">LISA Cloud</span>' : ""}${btn("picker", icon(space, 15) + (cloud ? "LISA Cloud" : "我的 Mac") + icon("down", 12), "native picker")}</div></section>`;
+      }
+      function picker() {
+        return `<aside class="pop workspace ${pop === "picker" ? "from-window" : ""}">${workspaces.map(([id, name, summary, impact]) => btn(id, `${icon(id, 24)}<span><b>${name}</b><small>${space === id ? "当前工作区" : space ? impact : summary}</small></span>${space === id ? icon("check") : ""}`, "")).join("")}<small style="display:block;padding:8px 12px">切换不会合并两边的历史。</small></aside>`;
+      }
+      function session(id, name, detail, state, cls) {
+        return `<div class="session">${agentIcon(id)}<div><b>${agentNames[id]} · ${name}</b><small>${detail}</small></div><span class="state ${old ? "" : cls}">${state}</span></div>`;
+      }
+      function roster() {
+        return `<aside class="pop roster">
+  <div class="flex summary"><img class="ava" alt="" src="${assets}agents/lisa.webp"><div class="spacer"><h2>Lisa</h2><small>本机服务在线</small></div>
+  ${btn("refresh", icon("repeat", 14) + (busy ? "刷新中…" : "刷新"), "native", busy)}</div>
+  ${old ? notice("未能更新助手列表", "以下是 10:21 的记录，当前进度未知。") : ""}
+  <div class="${old ? "old" : ""}">
+  <div class="flex spread label"><span>${old ? "上次记录" : "活跃助手"}</span><span>${old ? "10:21" : "刚刚更新"}</span></div>
+  ${session("claude", "atlas", "检查首页样式", "等待确认", "caution")}
+  ${started ? session(started, "新任务", "已收到任务", "运行中", "ok") : ""}
+  ${session("codex", "studio", old ? "读取项目文件" : "正在运行测试", "运行中", "ok")}
+  </div>
+  <div class="reflection"><b class="label">最近的想法</b><p>把散落在各处的笔记串起来，周报就有了轮廓。</p></div>
+  <div class="actions">${primary("delegate", icon("plus") + "委派任务")}${btn("devices", icon("phone") + "连接 Pocket")}${btn("close", icon("chat") + "打开聊天")}</div></aside>`;
+      }
+      function delegate() {
+        if (screen === "receipt")
+          return `<section class="window sheet">${bar("委派任务")}<div class="receipt"><span class="ok">${icon("done", 54)}</span><h1>${agentNames[started]} 已开始处理</h1><p>${esc(draft)}</p>${primary("list", "返回助手列表")}</div></section>`;
+        const option = (id, desc, locked) =>
+          btn(
+            id,
+            `${agentIcon(id)}<span><b>${agentNames[id]}</b><small>${desc}</small></span><span class="mark">${selected === id ? icon("check", 12) : ""}</span>`,
+            "agent " + (selected === id ? "chosen" : ""),
+            locked || !!busy,
+          );
+        return `<section class="window sheet">${bar("委派任务", !busy)}<div class="body">
+  ${title("task", "把任务交给谁？", "在这台 Mac 上执行。切换助手会保留任务描述。")}
+  <div class="stack" style="gap:8px">
+  <div class="flex spread"><b>选择助手</b>${btn("scan", icon("repeat", 14) + (busy === "scan" ? "检查中…" : "检查可用性"), "link", !!busy)}</div>
+  ${option("lisa", "由 Lisa 托管，按步骤审批")}
+  ${option("claude", detected ? "未检测到本机 Claude Code 命令" : "尚未检查本机终端", true)}
+  ${option("codex", failed ? "启动失败，请重新检查" : detected ? "本机终端可用，使用 Codex 命令行" : "尚未检查本机终端", !detected || failed)}
+  </div>
+  <label><b>任务描述</b><textarea rows="3" ${busy ? "disabled" : ""}>${esc(draft)}</textarea></label>
+  ${failed ? notice("Codex 未启动", "未找到本机命令。草稿已保留，可重新检查或改用 Lisa。") : ""}
+  <div class="flex"><small class="spacer">⌘ ↩　开始任务</small>${btn("list", "取消", "native", !!busy)}${primary("start", busy === "start" ? "正在启动…" : "开始任务", !draft.trim() || !!busy || (failed && selected === "codex"))}</div>
+  </div></section>`;
+      }
+      const code = "A1B2 C3D4 E5F6";
+      function devices() {
+        let status;
+        if (pair === "unknown") {
+          status = `${notice("无法更新配对请求", "请求来自林的 iPhone。重新检查前，旧核对码已隐藏，授权已暂停。")}
+    <div class="stack panel"><h2>林的 iPhone</h2>
+    <div class="code" style="color:var(--sub);background:var(--well)" aria-label="核对码已隐藏">••••　••••　••••</div>
+    ${primary("compare", "核对并授权…", true)}</div>${primary("reload", icon("repeat") + (busy ? "正在检查…" : "重新检查"), !!busy)}`;
+        } else if (pair === "allow" || pair === "ignore") {
+          status = `<div class="panel center stack"><div class="ok" style="display:grid;place-items:center">${icon("done", 34)}</div><h2>${pair === "allow" ? "已授权林的 iPhone" : "已忽略请求"}</h2><p>${pair === "allow" ? "请在 Lisa Pocket 中选择这台 Mac。" : "这台 iPhone 未获授权。需要时可在手机上重新发起请求。"}</p></div>${primary("close", "完成")}`;
+        } else {
+          status = `<div class="panel stack"><div class="flex spread"><h2>林的 iPhone 请求连接</h2><small class="ok">刚刚更新</small></div><div class="code tinted">${code}</div>
+    <p>请核对 iPhone 上的三组字符。如果手机提示使用旧版配对方式，或你并未发起请求，请忽略。</p>
+    <div class="flex" style="justify-content:flex-end">${link("ignore", "忽略请求")}${primary("compare", "核对并授权…")}</div></div>`;
+        }
+        return `<section class="window sheet devices"><div ${pair === "confirm" ? "inert" : ""}>${bar("连接 Lisa Pocket")}<div class="body">
+  ${title("shield", "核对配对请求", "用同一账号登录后，在两台设备上确认。")}
+  <div class="pair"><div>${icon("mac", 42)}<b>MacBook Pro</b></div><span>${icon(pair === "unknown" ? "warning" : pair === "allow" ? "check" : pair === "ignore" ? "phone" : "lock", 21)}</span><div>${icon("phone", 42)}<b>林的 iPhone</b></div></div>
+  ${status}<small class="flex">${icon("clock")}远程使用时，保持 Mac 唤醒并运行 Lisa。</small></div></div>
+  ${pair === "confirm" ? `<div class="dialog"><section class="panel center stack" role="dialog" aria-modal="true" aria-label="最终核对"><h2>iPhone 上的核对码一致吗？</h2><div class="code tinted" style="font-size:18px">${code}</div><p>仅在核对码完全相同且手机未提示旧版配对时允许。林的 iPhone 将能使用这台 Mac 上的 Lisa 和已开放的远程控制。</p>${primary("allow", "一致，允许连接")}${btn("cancel", "取消")}</section></div>` : ""}</section>`;
+      }
+      function roomView() {
+        return `<section class="window room">${bar("")}<div class="art">${room ? `<img src="${assets}visuals/soft-ink-motion-v1/room-read-natural-static.webp" alt="Lisa 在房间里读书">` : ""}</div>
+  ${room ? "" : `<div class="dialog"><section class="panel stack center"><img src="${assets}visuals/soft-ink-motion-v1/confused-static.webp" alt=""><h2 style="font-size:19px">暂时打不开房间</h2><p>无法载入本机房间页面。<br>你可以重试，或返回主窗口检查连接。</p><div class="flex">${btn("close", "返回主窗口", "native", !!busy)}${primary("retry", icon("repeat") + (busy ? "正在重试…" : "重试"), !!busy)}</div></section></div>`}</section>`;
+      }
+      function render(focus) {
+        menu.innerHTML = topMenu();
+        let page =
+          screen === "welcome"
+            ? welcome()
+            : screen === "chat"
+              ? chat()
+              : screen === "devices"
+                ? devices()
+                : screen === "room"
+                  ? roomView()
+                  : delegate();
+        if (pop === "roster") page += roster();
+        if (pop === "workspace" || pop === "picker") page += picker();
+        if (pop === "view")
+          page += `<div class="pop viewmenu">${btn("room", "打开房间窗口 <span>⇧⌘R</span>", "")}</div>`;
+        desktop.innerHTML = page;
+        desktop
+          .querySelectorAll(".agent")
+          .forEach((el) =>
+            el.setAttribute("aria-pressed", String(el.classList.contains("chosen"))),
+          );
+        if (focus) document.querySelector(`[data-do="${focus}"]`)?.focus();
+      }
+      function later(id, cb) {
+        busy = id;
+        render();
+        timer = setTimeout(() => {
+          busy = false;
+          cb();
+          render(
+            id === "reload"
+              ? "compare"
+              : id === "scan"
+                ? "codex"
+                : id === "refresh"
+                  ? "refresh"
+                  : null,
+          );
+        }, 560);
+      }
+      function closeWindow(toList = false) {
+        pop = toList ? "roster" : "";
+        screen = "chat";
+        pair = "unknown";
+      }
+      function act(id) {
+        if (busy) return;
+        const prior = pop;
+        pop = "";
+        switch (id) {
+          case "cloud":
+          case "mac":
+            space = id;
+            screen = "chat";
+            break;
+          case "workspace":
+          case "picker":
+          case "view":
+          case "roster":
+            pop = prior === id ? "" : id;
+            break;
+          case "delegate":
+            if (started) {
+              draft = "";
+              failed = false;
+              selected = "lisa";
+            }
+            screen = id;
+            break;
+          case "room":
+          case "devices":
+            screen = id;
+            break;
+          case "refresh":
+            pop = "roster";
+            return later("refresh", () => {
+              old = false;
+            });
+          case "scan":
+            return later(id, () => {
+              detected = true;
+              failed = false;
+            });
+          case "codex":
+          case "lisa":
+            selected = id;
+            break;
+          case "start":
+            if (!draft.trim() || (selected === "codex" && (!detected || failed))) return;
+            return later(id, () => {
+              if (selected === "codex" && !attempted) {
+                attempted = true;
+                failed = true;
+                return;
+              }
+              started = selected;
+              old = false;
+              screen = "receipt";
+            });
+          case "reload":
+            return later(id, () => (pair = "fresh"));
+          case "compare":
+            if (pair === "fresh") pair = "confirm";
+            break;
+          case "allow":
+            if (pair === "confirm") pair = "allow";
+            break;
+          case "cancel":
+            pair = "fresh";
+            break;
+          case "ignore":
+            pair = "ignore";
+            break;
+          case "retry":
+            return later(id, () => {
+              room = true;
+            });
+          case "list":
+            closeWindow(true);
+            break;
+          case "close":
+            closeWindow();
+            break;
+          case "dismiss":
+            break;
+          default:
+            return;
+        }
+        render(
+          id === "compare"
+            ? "cancel"
+            : id === "cancel"
+              ? "compare"
+              : id === "allow" || id === "ignore"
+                ? "close"
+                : id === "codex" || id === "lisa"
+                  ? id
+                  : null,
+        );
+      }
+      document.addEventListener("click", (e) => {
+        const target = e.target.closest("button");
+        if (target && !target.disabled) act(target.dataset.do);
+        else if (pop && !e.target.closest(".pop")) act("dismiss");
+      });
+      document.addEventListener("input", (e) => {
+        if (e.target.tagName !== "TEXTAREA") return;
+        draft = e.target.value;
+        document.querySelector('[data-do="start"]').disabled =
+          !draft.trim() || (failed && selected === "codex");
+      });
+      document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape") {
+          if (pop) act("dismiss");
+          else if (pair === "confirm") act("cancel");
+          else if (screen !== "welcome" && screen !== "chat") act("close");
+        }
+        if (
+          e.metaKey &&
+          e.shiftKey &&
+          e.key.toLowerCase() === "r" &&
+          screen === "chat" &&
+          space === "mac"
+        ) {
+          e.preventDefault();
+          act("room");
+        }
+        if (e.key === "Enter" && e.metaKey && !e.isComposing && screen === "delegate") act("start");
+      });
+      addEventListener("hashchange", reset);
+      reset();
+    </script>
+  </body>
+</html>
