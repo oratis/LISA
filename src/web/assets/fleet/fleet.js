@@ -355,7 +355,7 @@
       );
       if (!hosts.some((h) => !h.local)) {
         const empty = make("div", ""); empty.className = "host-empty";
-        empty.append(make("h3", ft("连接另一台 Mac")), make("p", ft("在另一台 Mac 上登录同一个 LISA 账号，启用账号连接，再回到这里刷新设备。")), btn(ft("查看本机设置"), openSetup));
+        empty.append(make("h3", hosts.some((h) => h.local) ? ft("连接另一台 Mac") : ft("连接你的第一台 Mac")), make("p", ft("在另一台 Mac 上登录同一个 LISA 账号，启用账号连接，再回到这里刷新设备。")), btn(ft("查看本机设置"), openSetup));
         $("hosts").append(empty);
       }
       const selected = hosts.find((h) => h.id === host?.id);
