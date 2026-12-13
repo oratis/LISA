@@ -652,7 +652,7 @@ body.focus main {
     font-size: 12px;
   }
   #pick {
-    min-width: 60%;
+    min-width: 0;
   }
   .bar .cluster {
     gap: 0;
@@ -668,7 +668,7 @@ body.focus main {
     margin-left: auto;
   }
   .bar .mobile select {
-    max-width: calc(100vw - 180px);
+    max-width: calc(100vw - 228px);
     font-size: 12.5px;
     text-overflow: ellipsis;
   }

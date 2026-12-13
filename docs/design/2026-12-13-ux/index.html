@@ -12,7 +12,7 @@
         <img src="../../../src/web/assets/brand/icon.png" alt="" /><b>LISA</b><span>体验评审</span>
       </div>
       <nav aria-label="平台"></nav>
-      <button id="summary">评审记录 <b></b></button>
+      <button id="summary">复核记录 <b></b></button>
     </header>
     <aside>
       <section>
@@ -22,7 +22,7 @@
       <section id="context"></section>
       <div id="links">
         <a href="README.md">评审说明 ↗</a>　<a id="doc" href="web.md">查看源码依据 ↗</a>
-        <div>离线演示 · 示例数据 · 尚未实施</div>
+        <div>19 项已确认 · 本地实现 · 未发布</div>
       </div>
     </aside>
     <main>
@@ -32,7 +32,7 @@
           ><button id="info" title="说明与试用步骤"></button>
         </div>
         <div class="pair" id="mode">
-          <button id="proposal">提案</button><button id="current">现状</button>
+          <button id="proposal">原型</button><button id="current">基线</button><button id="implemented">实测</button>
         </div>
         <div id="baseLabel" hidden></div>
         <div class="cluster" id="tools">
@@ -90,7 +90,7 @@
     </dialog>
     <dialog id="record">
       <div class="line">
-        <h2>评审记录</h2>
+        <h2>复核记录</h2>
         <button onclick="this.closest('dialog').close()" aria-label="关闭">✕</button>
       </div>
       <p id="progress"></p>

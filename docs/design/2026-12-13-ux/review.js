@@ -234,7 +234,8 @@ const items = [
 let active,
   dark = false,
   phone = innerWidth < 700,
-  current = false,
+  implemented = new URLSearchParams(location.search).get("view") === "implemented",
+  current = implemented,
   focus = false,
   notes = {},
   memoryOnly = false,
@@ -274,7 +275,7 @@ function pressed(el, v) {
 }
 function select() {
   active = items.find((e) => e.id === location.hash.slice(1)) || items[0];
-  current = false;
+  current = implemented;
   $("#calendar").value = "on";
   draw();
   load();
@@ -313,7 +314,7 @@ function draw() {
   $("#summary b").textContent = count() + " / " + items.length;
   $("#doc").href = platforms[k][1] + ".md";
   $("#topic").textContent = id + " · " + title;
-  $("#intro").innerHTML = $("#context").innerHTML + "<p>离线演示 · 示例数据 · 尚未实施</p>";
+  $("#intro").innerHTML = $("#context").innerHTML + "<p>19 项已确认 · 本地实现 · 未发布</p>";
   $("#feedback").innerHTML =
     ico("comment") + '<span class="helpText">' + (state.note ? "已写意见" : "写意见") + "</span>";
   all("[data-v]").forEach((el) => pressed(el, state.vote === el.dataset.v));
@@ -355,7 +356,8 @@ function load(reuse = false) {
   $("#theme").innerHTML = ico(dark ? "sun" : "moon") + (dark ? "浅色" : "深色");
   $("#theme").title = "切换演示外观";
   stage.classList.toggle("dark", dark && !current);
-  pressed($("#current"), current);
+  pressed($("#implemented"), implemented);
+  pressed($("#current"), current && !implemented);
   pressed($("#proposal"), !current);
   $("#tools").hidden = current;
   $("#baseLabel").hidden = !current;
@@ -368,9 +370,15 @@ function load(reuse = false) {
       src = "mobile";
       text = "移动端新会话";
     } else if (file === "chat" && dark) src = "chat-dark";
-    $("#baseline").src = "current/" + src + ".webp";
+    if (implemented) {
+      const capture = { W: "Chromium", M: "Mac 原生预览", I: "iOS 模拟器", F: "Chromium" };
+      text = capture[k] + " · " + active.title;
+    }
+    $("#baseline").src = implemented ? "implemented/" + id + ".webp" : "current/" + src + ".webp";
     $("#baseline").alt = text;
-    $("#baseLabel").textContent = "v0.35.0  ·  " + text + "  ·  静态";
+    $("#baseLabel").textContent = implemented
+      ? text + "  ·  示例数据截图"
+      : "v0.35.0  ·  " + text + "  ·  静态";
   } else {
     resize();
     if (reuse === true) return;
@@ -512,14 +520,19 @@ $("#narrow").onclick = () => {
   phone = true;
   load(true);
 };
+$("#implemented").onclick = () => {
+  implemented = current = true;
+  load();
+};
 $("#current").onclick = () => {
+  implemented = false;
   current = true;
   load();
 };
 $("#proposal").onclick = () => {
   if (current) {
-    current = false;
-    load(true);
+    implemented = current = false;
+    load($("iframe").title === active.id + " " + active.title);
   }
 };
 addEventListener("hashchange", select);

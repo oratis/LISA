@@ -39,7 +39,7 @@ Open work. Each plan carries its own status line — trust that over this table.
 |---|---|
 | [ROADMAP_v1.0.md](./ROADMAP_v1.0.md) | The 1.0 roadmap: four pillars (Sense · Dispatch · Reve · Model) and what "1.0" means. Never archived — it is the map. |
 | [PLAN_ALWAYS_ON_UPGRADE_2026-09-30.md](./PLAN_ALWAYS_ON_UPGRADE_2026-09-30.md) | Approved 2026-10-02, in progress: the upgrade after the always-on agent wave — Task Engine, Warden, Home + Relay, one portable Lisa; re-prioritizes the pillars and redefines 1.0. |
-| [Web, Mac and Pocket UX plan (中文)](./PLAN_UX_2026-12-13.zh-CN.md) | 19 proposals awaiting individual approval, with sequencing, acceptance criteria and [interactive review](./design/2026-12-13-ux/index.html). |
+| [Web, Mac and Pocket UX plan (中文)](./PLAN_UX_2026-12-13.zh-CN.md) | All 19 changes approved and implemented locally, pending release checks. See [implementation and verification](./design/2026-12-13-ux/implementation.md). |
 | [PLAN_PRODUCT_ALIGNMENT_2026-10-24.md](./PLAN_PRODUCT_ALIGNMENT_2026-10-24.md) | Proposed App, Mac and Web workflows, dependencies and acceptance criteria. |
 | [PLAN_PLUGINS_CONNECTORS_2026-11-07.md](./PLAN_PLUGINS_CONNECTORS_2026-11-07.md) | GitHub read-only connection preview with durable chat continuation; roadmap for a shared plugin and connector system. |
 | [PLAN_CONNECTOR_EXPANSION_2026-11-07.md](./PLAN_CONNECTOR_EXPANSION_2026-11-07.md) | Other connector research, provider-specific authorization limits, and phased Calendar / Gmail / Linear integration plan. |
@@ -222,7 +222,7 @@ Smaller, self-contained design write-ups that aren't plans with phases.
 
 | Note | Subject |
 |---|---|
-| [Interactive design review (中文)](./design/2026-12-13-ux/README.md) | [Open the 19 scenarios locally](./design/2026-12-13-ux/index.html) to compare the current UI with the proposals and export decisions. [Cross-platform coverage](./design/2026-12-13-ux/coverage.md) lists the behaviors to preserve. |
+| [Interactive design review (中文)](./design/2026-12-13-ux/README.md) | [Open the 19 scenarios locally](./design/2026-12-13-ux/index.html) to compare v0.35.0, interactive prototypes and [implementation captures](./design/2026-12-13-ux/index.html?view=implemented). [Cross-platform coverage](./design/2026-12-13-ux/coverage.md) lists the behaviors to preserve. |
 | [DESIGN_CROSS_PLATFORM_ASSISTANT_v1.0.md](./DESIGN_CROSS_PLATFORM_ASSISTANT_v1.0.md) | Proposed layouts and interaction states for tasks, approvals and results across App, Mac and Web. |
 | [DESIGN_COMPRESSION_GATE.md](./DESIGN_COMPRESSION_GATE.md) | The compression-gain consolidation gate. |
 | [DESIGN_CONCEPT_BENCH.md](./DESIGN_CONCEPT_BENCH.md) | A constructed-language benchmark that turns misunderstanding into a controlled variable. |

@@ -46,6 +46,14 @@ try {
   for (const id of ids) {
     await page.goto(url + "#" + id);
     await ready(id, "light");
+    await click("#implemented");
+    await page.waitForFunction(
+      (id) => {
+        const image = document.querySelector("#baseline");
+        return image.src.endsWith("/implemented/" + id + ".webp") && image.complete && image.naturalWidth > 0;
+      },
+      id,
+    );
     await click("#current");
     await page.waitForFunction(() => document.querySelector("#baseline").naturalWidth > 0);
     await click("#proposal");
@@ -115,7 +123,7 @@ try {
   console.log(
     engine,
     ids.length,
-    "scenes, both themes, current views, Fleet flows, review export and narrow layouts passed",
+    "scenes, both themes, baselines, implementation captures, Fleet flows, review export and narrow layouts passed",
   );
 } finally {
   await browser.close();
