@@ -2277,13 +2277,13 @@
         }
       }
     },
-    "In Lisa’s menu bar, choose Pair iPhone. Use the same Wi-Fi or Tailscale network on both devices.": {
+    "In Lisa’s menu on your Mac, choose Connect Pocket (or Connect Lisa Pocket…). Open Connection settings → Pair with a local QR code… and scan the code on the same Wi-Fi or Tailscale network.": {
       "extractionState": "manual",
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "打开菜单栏的 Lisa，选择“配对 iPhone”。确保手机和 Mac 在同一 Wi‑Fi 或 Tailscale 网络中。"
+            "value": "在 Mac 菜单栏打开 Lisa，选择“连接 Pocket”（或“连接 Lisa Pocket…”）。展开“连接设置”，点“使用局域网二维码配对…”。让两台设备接入同一 Wi‑Fi 或 Tailscale 网络后扫码。"
           }
         }
       }
@@ -2420,13 +2420,13 @@
         }
       }
     },
-    "Connected to Lisa": {
+    "Connection verified": {
       "extractionState": "manual",
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "连接成功"
+            "value": "连接验证通过"
           }
         }
       }
@@ -2541,13 +2541,13 @@
         }
       }
     },
-    "That code may have expired or been revoked. Reopen Pair iPhone on your Mac or run `lisa pair` again, then scan the new code.": {
+    "On your Mac, open Connect Pocket (or Connect Lisa Pocket…) → Connection settings → Pair with a local QR code… or run `lisa pair` again. Scan the new code.": {
       "extractionState": "manual",
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "配对码可能已经过期或被撤销。在 Mac 上重新打开“配对 iPhone”窗口，或再次运行 `lisa pair`，然后扫描新码。"
+            "value": "在 Mac 上打开“连接 Pocket”（或“连接 Lisa Pocket…”）→“连接设置”→“使用局域网二维码配对…”，或重新运行 `lisa pair`，然后扫描新码。"
           }
         }
       }
@@ -3945,6 +3945,259 @@
           "stringUnit": {
             "state": "translated",
             "value": "交付物 %@"
+          }
+        }
+      }
+    },
+    "Sign in to the same Lisa account on your Mac. In Lisa’s menu, choose Connect Pocket (or Connect Lisa Pocket…), then Enable phone connections. Select your Mac here to compare codes.": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 Mac 上登录同一个 Lisa 账号。在 Lisa 菜单中选择“连接 Pocket”（或“连接 Lisa Pocket…”），点“启用手机连接”。然后在这里选择你的 Mac，核对验证码。"
+          }
+        }
+      }
+    },
+    "Your Mac already allows this iPhone, but its older Lisa shows no code to compare. On your Mac, open Connect Pocket (or Connect Lisa Pocket…) → Authorized devices. Remove this iPhone, then select your Mac here again.": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这台 Mac 已允许此 iPhone 连接，但旧版 Lisa 未显示验证码。在 Mac 上打开“连接 Pocket”（或“连接 Lisa Pocket…”）→“已授权设备”，移除此 iPhone，然后在这里重新选择你的 Mac。"
+          }
+        }
+      }
+    },
+    "On your Mac, choose Compare codes & approve…, then Codes match — allow. Keep this screen open until connected.": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 Mac 上点“核对并授权…”，然后选择“一致，允许连接”。请保持此页面打开，直到连接成功。"
+          }
+        }
+      }
+    },
+    "If your Mac shows this exact code, tap Codes Match. If the codes differ, tap Cancel.": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "如果 Mac 上的验证码完全相同，请点“验证码一致”。如果不同，请点“取消”。"
+          }
+        }
+      }
+    },
+    "Couldn’t switch connections. Check your settings and try again.": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法切换连接。请检查设置后重试。"
+          }
+        }
+      }
+    },
+    "Couldn't save the connection securely. Unlock your device and try again.": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法安全保存连接。请解锁设备后重试。"
+          }
+        }
+      }
+    },
+    "Couldn't read that pairing link.": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法识别这个配对链接。"
+          }
+        }
+      }
+    },
+    "Your Mac has no open request from this iPhone (it was dismissed or expired). Select your Mac to try again.": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这台 iPhone 的请求已被关闭或已过期。请重新选择你的 Mac 再试。"
+          }
+        }
+      }
+    },
+    "Waiting for approval on your Mac.": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在等待 Mac 授权。"
+          }
+        }
+      }
+    },
+    "Codes Match": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "验证码一致"
+          }
+        }
+      }
+    },
+    "Your Macs": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你的 Mac"
+          }
+        }
+      }
+    },
+    "Current connection": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前连接"
+          }
+        }
+      }
+    },
+    "Your LISA session expired. Sign in again, then come back here.": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你的 LISA 登录已过期。请重新登录后再回到这里。"
+          }
+        }
+      }
+    },
+    "No Mac is online. Keep LISA running and enable phone connections on your Mac.": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有在线的 Mac。请在 Mac 上保持 Lisa 运行，并点“启用手机连接”。"
+          }
+        }
+      }
+    },
+    "Signed in as %@. Your Mac must be signed in to this same account to appear here.": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前登录账号为 %@。请在 Mac 上登录同一账号，才能在这里看到这台 Mac。"
+          }
+        }
+      }
+    },
+    "Authorize on %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 %@ 上授权"
+          }
+        }
+      }
+    },
+    "This iPhone is using secure pairing. If your Mac warns about an older pairing method, tap Cancel.": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此 iPhone 正在使用安全配对。如果 Mac 提示使用了旧版配对方式，请点“取消”。"
+          }
+        }
+      }
+    },
+    "Require Secure Pairing is on, so Pocket won't add this Mac. Update LISA on your Mac, then select it again.": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已开启“要求安全配对”，Pocket 无法添加这台 Mac。请在 Mac 上更新 LISA 后重新选择。"
+          }
+        }
+      }
+    },
+    "Require Secure Pairing": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要求安全配对"
+          }
+        }
+      }
+    },
+    "Connected to %@.": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已连接到 %@。"
+          }
+        }
+      }
+    },
+    "Discard draft and forget Mac": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "丢弃草稿并移除 Mac"
+          }
+        }
+      }
+    },
+    "Discard draft and unpair": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "丢弃草稿并取消配对"
+          }
+        }
+      }
+    },
+    "Unpair": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "取消配对"
           }
         }
       }

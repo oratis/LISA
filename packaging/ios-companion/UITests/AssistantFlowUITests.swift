@@ -24,6 +24,9 @@ final class AssistantFlowUITests: XCTestCase {
         capture("welcome")
         app.buttons["setup.mac"].tap()
         XCTAssertTrue(app.buttons["setup.scan"].waitForExistence(timeout: 5))
+        let qrDirections = app.staticTexts.containing(
+            NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "连接 Pocket", "使用局域网二维码配对"))
+        XCTAssertTrue(qrDirections.firstMatch.waitForExistence(timeout: 5))
         capture("pair")
         app.buttons["粘贴链接或手动输入"].tap()
         XCTAssertTrue(app.navigationBars["输入配对信息"].waitForExistence(timeout: 5))
@@ -37,7 +40,7 @@ final class AssistantFlowUITests: XCTestCase {
         XCTAssertTrue(app.buttons["setup.cloud"].waitForExistence(timeout: 5))
     }
 
-    func testKeepDraftWhenSwitchingFromAnotherTab() {
+    private func openSettingsWithDraft() -> XCUIElement {
         app.launchArguments += ["-lisa.mode", "mac"]
         app.launchEnvironment["LISA_DEV_PAIR"] = "127.0.0.1|9|offline-test|http"
         app.launchEnvironment["LISA_DEV_TAB"] = "1"
@@ -52,6 +55,11 @@ final class AssistantFlowUITests: XCTestCase {
         XCTAssertTrue(settings.waitForExistence(timeout: 5))
         if !settings.isHittable { app.swipeUp() }
         settings.tap()
+        return composer
+    }
+
+    func testKeepDraftWhenSwitchingFromAnotherTab() {
+        let composer = openSettingsWithDraft()
         let cloud = app.segmentedControls.buttons["LISA Cloud"]
         XCTAssertTrue(cloud.waitForExistence(timeout: 5))
         cloud.tap()
@@ -59,6 +67,26 @@ final class AssistantFlowUITests: XCTestCase {
         XCTAssertTrue(stay.waitForExistence(timeout: 5))
         capture("switch")
         stay.tap()
+        app.tabBars.buttons["对话"].tap()
+        XCTAssertTrue(composer.waitForExistence(timeout: 5))
+        XCTAssertEqual(composer.value as? String, "Please review my draft.")
+    }
+
+    func testFailedManualSetupKeepsTheDraftAndOriginalConnection() {
+        let composer = openSettingsWithDraft()
+        let setup = app.buttons["设置或重新配对…"]
+        XCTAssertTrue(setup.waitForExistence(timeout: 5))
+        setup.tap()
+        app.buttons["setup.mac"].tap()
+        app.buttons["粘贴链接或手动输入"].tap()
+        let link = app.textFields.firstMatch
+        XCTAssertTrue(link.waitForExistence(timeout: 5))
+        link.tap()
+        link.typeText("http://127.0.0.1:1/?token=invalid")
+        app.buttons["应用"].tap()
+        XCTAssertTrue(app.staticTexts["无法连接 Mac"].waitForExistence(timeout: 12))
+        XCTAssertFalse(app.buttons["connection.confirm"].exists)
+        app.buttons["稍后再说"].tap()
         app.tabBars.buttons["对话"].tap()
         XCTAssertTrue(composer.waitForExistence(timeout: 5))
         XCTAssertEqual(composer.value as? String, "Please review my draft.")

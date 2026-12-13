@@ -20,7 +20,10 @@ struct SettingsView: View {
     @State private var status = ""
     @State private var showScanner = false
     @State private var showUnpairConfirm = false
-    @State private var connectBusy = false
+    @State private var scannedLink: String?
+    @State private var candidate: ServerConfig?
+    @State private var signInID = UUID()
+    private var connectBusy: Bool { candidate != nil }
 
     /// Which sends the current permission covers, in the sheet's own words.
     private var aiConsentScope: String {
@@ -71,6 +74,10 @@ struct SettingsView: View {
                     Text("Use the same LISA account on both devices. After approval on your Mac, local and cloud connections switch automatically.")
                 }
 
+                if connectBusy {
+                    Section { ProgressView("Connecting to Lisa…") }
+                }
+
                 if app.connectionMode == .mac && app.config.remoteMac == nil {
                     Section("Pair from QR / URL") {
                         Button {
@@ -82,18 +89,11 @@ struct SettingsView: View {
                             .autocorrectionDisabled()
                             .textInputAutocapitalization(.never)
                             .keyboardType(.URL)
-                        Button("Apply pairing") {
-                            if app.applyPairing(pairText) {
-                                syncFromConfig()
-                                verifyAndReport(prefix: "Paired")
-                            } else {
-                                status = "Couldn't parse that pairing string."
-                            }
-                        }
-                        .disabled(pairText.isEmpty || connectBusy)
-                        Text("Run `lisa pair` on your Mac and scan the QR — over the same Wi-Fi (LAN) or a Tailscale tailnet name.")
+                        Button("Apply pairing") { apply(pairText) }
+                            .disabled(pairText.isEmpty)
+                        Text("In Lisa’s menu on your Mac, choose Connect Pocket (or Connect Lisa Pocket…). Open Connection settings → Pair with a local QR code… and scan the code on the same Wi-Fi or Tailscale network.")
                             .font(.caption).foregroundStyle(.secondary)
-                    }
+                    }.disabled(connectBusy)
                     Section {
                         DisclosureGroup("Manual connection") {
                             LabeledContent("Host") {
@@ -109,14 +109,12 @@ struct SettingsView: View {
                                 SecureField("Device token", text: $token).multilineTextAlignment(.trailing)
                             }
                             Button("Save") {
-                                let saved = app.update(host: host, port: Int(portText) ?? 5757,
-                                                       token: token.isEmpty ? nil : token, scheme: app.config.scheme)
-                                if saved { verifyAndReport(prefix: "Saved") }
-                                else { status = "Couldn't save securely. Try again." }
+                                candidate = ServerConfig(host: host.trimmed, port: Int(portText) ?? 5757,
+                                                         token: token, scheme: app.config.scheme)
                             }
-                            .disabled(connectBusy)
+                            .disabled(host.trimmed.isEmpty || token.trimmed.isEmpty)
                         }
-                    }
+                    }.disabled(connectBusy)
                 } else if app.connectionMode == .cloud {
                     // Cloud data plane: LISA accounts are the primary flow (B1) —
                     // signed-in card when we have an account session, the shared
@@ -132,18 +130,10 @@ struct SettingsView: View {
                             Button("Try again") { Task { await app.refreshAccount() } }
                         }
                     } else {
-                        CloudSignInForm { outcome in
-                            switch outcome {
-                            case .ok:
-                                app.notify("Connected to LISA Cloud.")
-                            case .unauthorized:
-                                app.notify("Signed in, but the connection was rejected (401) — try again.", ok: false)
-                            case .serverError(let code):
-                                app.notify("LISA Cloud responded with an error (\(code)).", ok: false)
-                            case .unreachable:
-                                app.notify("Couldn't reach LISA Cloud — check the URL and your connection.", ok: false)
-                            }
-                        }
+                        CloudSignInForm { [signInID] credential in
+                            guard signInID == self.signInID else { return }
+                            candidate = credential
+                        }.disabled(connectBusy)
                     }
                 }
 
@@ -361,12 +351,20 @@ struct SettingsView: View {
                 }
             }
             .onChange(of: transport) { _, _ in adoptRegisteredPrefs() }
-            .sheet(isPresented: $showScanner) {
-                QRScanSheet(onScanned: handleScan, onError: { status = $0 })
+            .task(id: candidate) {
+                guard let candidate else { return }
+                await verifyAndReport(candidate)
+            }
+            .onDisappear { candidate = nil; signInID = UUID() }
+            .sheet(isPresented: $showScanner, onDismiss: {
+                // Wait for the scanner to close before presenting any draft decision.
+                if let scannedLink { apply(scannedLink); self.scannedLink = nil }
+            }) {
+                QRScanSheet(onScanned: { scannedLink = $0 }, onError: { status = $0 })
             }
             .confirmationDialog("Unpair this Mac?", isPresented: $showUnpairConfirm, titleVisibility: .visible) {
-                Button("Unpair", role: .destructive) {
-                    if app.update(host: "", port: 5757, token: nil) {
+                Button(app.chatDraft.trimmed.isEmpty ? "Unpair" : "Discard draft and unpair", role: .destructive) {
+                    if app.unpairMac() {
                         syncFromConfig()
                         status = "Unpaired — the device token was removed from this iPhone."
                     }
@@ -443,35 +441,45 @@ struct SettingsView: View {
         }
     }
 
-    /// Probe the just-applied Mac pairing and report the real outcome into the
-    /// status line (same fake-success fix as connectCloud, for the LAN path).
-    private func verifyAndReport(prefix: String) {
-        status = "\(prefix) — checking the connection…"
-        connectBusy = true
-        Task {
-            defer { connectBusy = false }
-            switch await app.verifyConnection() {
-            case .ok:
-                status = "\(prefix) and connected."
-            case .unauthorized:
-                status = "\(prefix), but the token was rejected — run `lisa pair` on the Mac and re-scan."
-            case .serverError(let code):
-                status = "\(prefix), but the Mac returned an error (\(code))."
-            case .unreachable:
-                status = "\(prefix), but your Mac is unreachable — same Wi-Fi / Tailscale? Did you serve with --host 0.0.0.0?"
-            }
+    private func apply(_ raw: String) {
+        guard let parsed = AppState.parsePairing(raw) else {
+            pairText = raw
+            status = String(localized: "Couldn't read that pairing link.")
+            app.notify(status, ok: false)
+            return
         }
+        candidate = parsed
     }
 
-    /// Apply a scanned code the same way pasted text is applied; on a parse failure,
-    /// drop it into the text field so the user can see/fix what was scanned.
-    func handleScan(_ value: String) {
-        if app.applyPairing(value) {
-            syncFromConfig()
-            verifyAndReport(prefix: "Paired")
-        } else {
-            pairText = value
-            status = "Scanned a code, but couldn't parse it as a pairing string."
+    private func verifyAndReport(_ candidate: ServerConfig) async {
+        let mode = app.connectionMode
+        status = ""
+        let result = await app.verifyPairing(candidate, for: mode)
+        guard !Task.isCancelled else { return }
+        self.candidate = nil
+        switch result {
+        case .cancelled:
+            return
+        case .verified(let change):
+            app.requestPairing(change)
+        case .failed(let failure):
+            switch failure {
+            case .unauthorized:
+                status = mode == .cloud
+                    ? String(localized: "LISA Cloud rejected the new session. Sign in again.")
+                    : String(localized: "On your Mac, open Connect Pocket (or Connect Lisa Pocket…) → Connection settings → Pair with a local QR code… or run `lisa pair` again. Scan the new code.")
+            case .serverError(let code):
+                status = mode == .cloud
+                    ? String(localized: "LISA Cloud answered with HTTP \(code). Try again in a moment.")
+                    : String(localized: "LISA answered with HTTP \(code). Make sure it's up to date, then try again.")
+            case .unreachable:
+                status = mode == .cloud
+                    ? String(localized: "Can't reach LISA Cloud")
+                    : String(localized: "Rejoin the same Wi-Fi or Tailscale network as your Mac. Check that Lisa is running and permits incoming connections.")
+            case .ok:
+                return
+            }
+            app.notify(status, ok: false)
         }
     }
 }

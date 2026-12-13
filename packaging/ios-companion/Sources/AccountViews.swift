@@ -11,12 +11,11 @@ import CryptoKit
 /// link behind another. Used from both Settings and the first-run onboarding
 /// sheet so the two entry points can't drift apart.
 ///
-/// Emits `onResult` after the connection is saved AND live-verified — the
-/// parse-only fake success is what got build 1782924012 rejected (2.1).
+/// Hand the credential to the presenting screen for verification and draft
+/// confirmation. A late response from a dismissed form cannot change profiles.
 struct CloudSignInForm: View {
     @EnvironmentObject var app: AppState
-    /// Called with the verify outcome after a credential/URL was applied.
-    let onResult: (VerifyOutcome) -> Void
+    let onCredential: (ServerConfig) -> Void
 
     @State private var cloudURL = AppState.defaultCloudBase
     @State private var email = ""
@@ -153,13 +152,6 @@ struct CloudSignInForm: View {
         !busy && addressReady && password.count >= 8
     }
 
-    /// Verify after saving so success is REAL success (2.1 fix), then report.
-    private func verifyThenReport() async {
-        let outcome = await app.verifyConnection()
-        busy = false
-        onResult(outcome)
-    }
-
     private func signInWithGoogle(clientId: String) {
         error = nil
         note = nil
@@ -167,9 +159,10 @@ struct CloudSignInForm: View {
         Task {
             do {
                 let outcome = try await GoogleSignIn.shared.signIn(iosClientId: clientId)
-                try await app.connectCloudWithGoogle(baseURL: cloudURL, idToken: outcome.idToken,
-                                                     nonce: outcome.nonce)
-                await verifyThenReport()
+                let candidate = try await app.cloudCredentialWithGoogle(baseURL: cloudURL, idToken: outcome.idToken,
+                                                                         nonce: outcome.nonce)
+                busy = false
+                onCredential(candidate)
             } catch GoogleSignInError.cancelled {
                 busy = false // the person backed out — not an error worth shouting about
             } catch GoogleSignInError.failed(let why) {
@@ -251,8 +244,9 @@ struct CloudSignInForm: View {
         busy = true
         Task {
             do {
-                try await app.connectCloudWithCode(baseURL: cloudURL, email: email, code: code)
-                await verifyThenReport()
+                let candidate = try await app.cloudCredentialWithCode(baseURL: cloudURL, email: email, code: code)
+                busy = false
+                onCredential(candidate)
             } catch let err as LisaClient.SignInCodeError {
                 busy = false
                 error = describe(err)
@@ -272,9 +266,10 @@ struct CloudSignInForm: View {
         busy = true
         Task {
             do {
-                try await app.connectCloudWithEmail(baseURL: cloudURL, email: email,
-                                                    password: password, register: register)
-                await verifyThenReport()
+                let candidate = try await app.cloudCredentialWithEmail(baseURL: cloudURL, email: email,
+                                                                        password: password, register: register)
+                busy = false
+                onCredential(candidate)
             } catch let failure where failure.httpStatus != nil {
                 busy = false
                 let code = failure.httpStatus ?? -1
@@ -295,12 +290,11 @@ struct CloudSignInForm: View {
 
     private func applyPaste() {
         error = nil
-        guard app.applyPairing(pasteText, mode: .cloud) else {
+        guard let candidate = AppState.parsePairing(pasteText), candidate.scheme == "https" else {
             error = "Couldn't read that cloud URL — paste the full https://…/?token=… link."
             return
         }
-        busy = true
-        Task { await verifyThenReport() }
+        onCredential(candidate)
     }
 
     #if LISA_ENABLE_SIWA
@@ -335,9 +329,10 @@ struct CloudSignInForm: View {
             let authorizationCode = cred.authorizationCode.flatMap { String(data: $0, encoding: .utf8) }
             Task {
                 do {
-                    try await app.connectCloudWithApple(baseURL: cloudURL, identityToken: idToken,
-                                                        rawNonce: raw, authorizationCode: authorizationCode)
-                    await verifyThenReport()
+                    let candidate = try await app.cloudCredentialWithApple(baseURL: cloudURL, identityToken: idToken,
+                                                                            rawNonce: raw, authorizationCode: authorizationCode)
+                    busy = false
+                    onCredential(candidate)
                 } catch let failure where failure.httpStatus == 404 {
                     busy = false
                     error = "This instance hasn't enabled Sign in with Apple — use email or a token link."

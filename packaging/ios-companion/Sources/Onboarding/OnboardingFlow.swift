@@ -5,8 +5,7 @@ import AuthenticationServices
 /// configured" → "paired and in the app" (docs/PLAN_IOS_ONBOARDING_v1.0.md, M1).
 /// Presented as a `.fullScreenCover` over RootView when `app.showOnboarding`.
 ///
-/// Pure UX over existing primitives — `applyPairing` / `parsePairing` / `update`
-/// / `QRScannerView` / `verifyConnection`. No new backend protocol.
+/// Verification is provisional. Only the explicit final action saves a profile.
 struct OnboardingFlow: View {
     @EnvironmentObject var app: AppState
 
@@ -19,6 +18,11 @@ struct OnboardingFlow: View {
     @State private var manualMode: ConnectionMode?
     @State private var scanNote: String?
     @State private var rescanToken = 0
+    @State private var candidate: ServerConfig?
+    @State private var destination: ConnectionMode = .mac
+    @State private var attempt = 0
+    @State private var verified: ConnectionSwitch?
+    @State private var saveFailed = false
     @State private var verifying = false
     @State private var outcome: VerifyOutcome?
 
@@ -30,9 +34,10 @@ struct OnboardingFlow: View {
         .preferredColorScheme(app.preferredScheme)
         .tint(Theme.accent)
         .sheet(item: $manualMode) { mode in
-            OnboardingManualEntry(mode: mode) {
+            OnboardingManualEntry(mode: mode) { candidate in
+                guard manualMode == mode else { return }
                 manualMode = nil
-                go(.connect)
+                connect(candidate, to: mode)
             }
             .environmentObject(app)
         }
@@ -174,7 +179,7 @@ struct OnboardingFlow: View {
                     .padding(.horizontal, 24)
                     if method == .app {
                         OnboardingTitle(title: "Open the pairing code on your Mac",
-                            subtitle: "In Lisa’s menu bar, choose Pair iPhone. Use the same Wi-Fi or Tailscale network on both devices.")
+                            subtitle: "In Lisa’s menu on your Mac, choose Connect Pocket (or Connect Lisa Pocket…). Open Connection settings → Pair with a local QR code… and scan the code on the same Wi-Fi or Tailscale network.")
                         DisclosureGroup {
                             CopyCommandRow(command: pairCommand)
                         } label: { Text("Using the terminal?") }
@@ -212,8 +217,8 @@ struct OnboardingFlow: View {
         ZStack {
             QRScannerView(
                 onScan: { value in
-                    guard manualMode == nil else { return }   // ignore decodes while the manual sheet is up (A11)
-                    if app.applyPairing(value) { go(.connect) }
+                    guard step == .scan, manualMode == nil else { return }   // ignore decodes while the manual sheet is up (A11)
+                    if let candidate = AppState.parsePairing(value) { connect(candidate, to: .mac) }
                     // Stay on the scanner and let them re-aim instead of yanking
                     // them into a form for a momentary mis-scan (A10/A11).
                     else { scanNote = String(localized: "That isn't a LISA pairing code — line it up and try again."); rescanToken += 1 }
@@ -261,7 +266,7 @@ struct OnboardingFlow: View {
     // ── 6 · Connecting → Connected ──────────────────────────────
     private var connectScreen: some View {
         VStack(spacing: 0) {
-            OnboardingTopBar(step: app.connectionMode == .cloud ? nil : .connect, steps: steps, onSkip: skip)
+            OnboardingTopBar(step: destination == .cloud ? nil : .connect, steps: steps, onSkip: skip)
             ScrollableCenter {
               Group {
                 if verifying {
@@ -269,12 +274,19 @@ struct OnboardingFlow: View {
                         ProgressView().tint(Theme.accent).scaleEffect(1.4)
                         Text("Connecting to Lisa…").font(.headline).foregroundStyle(Theme.text)
                     }
-                } else if outcome == .ok {
+                } else if let verified {
                     VStack(spacing: 16) {
                         Image(systemName: "checkmark.circle.fill")
                             .font(.system(size: 64)).foregroundStyle(Theme.green)
-                        Text("Connected to Lisa").font(.title2.weight(.bold)).foregroundStyle(Theme.text)
-                        Text("You're all set.").font(.body).foregroundStyle(Theme.secondary)
+                        Text("Connection verified").font(.title2.weight(.bold)).foregroundStyle(Theme.text)
+                        if verified.requiresDraftConfirmation {
+                            Text("Chats and memory stay separate. Switching will discard your unsent draft.")
+                                .multilineTextAlignment(.center).foregroundStyle(Theme.secondary)
+                        }
+                        if saveFailed {
+                            Text("Couldn’t switch connections. Check your settings and try again.")
+                                .multilineTextAlignment(.center).foregroundStyle(Theme.danger)
+                        }
                     }
                 } else if let outcome {
                     failureView(outcome)
@@ -284,16 +296,24 @@ struct OnboardingFlow: View {
             footer
                 .padding(.bottom, 24)
         }
-        .task { await verify() }
+        .task(id: attempt) { await verify() }
     }
 
     @ViewBuilder private var footer: some View {
-        if outcome == .ok {
-            OnboardingPrimaryButton(title: "Enter") { app.finishOnboarding(paired: true) }
+        if let verified {
+            if verified.requiresDraftConfirmation {
+                OnboardingPrimaryButton(title: "Stay and keep draft", action: skip)
+                    .accessibilityIdentifier("connection.stay")
+                OnboardingSecondaryButton(title: "Discard draft and switch") {
+                    finish(verified, discardDraft: true)
+                }.accessibilityIdentifier("connection.confirm")
+            } else {
+                OnboardingPrimaryButton(title: "Enter") { finish(verified, discardDraft: false) }
+            }
         } else if !verifying, let outcome {
             // Outcome-specific recovery: a rejected token re-scans, an unreachable
             // Mac retries (see VerifyOutcome.recovery).
-            let cloud = app.connectionMode == .cloud
+            let cloud = destination == .cloud
             let actions = cloud ? outcome.cloudRecovery : outcome.recovery
             VStack(spacing: 8) {
                 if let primary = actions.first {
@@ -310,7 +330,7 @@ struct OnboardingFlow: View {
 
     private func perform(_ action: RecoveryAction) {
         switch action {
-        case .retry:  Task { await verify() }
+        case .retry:  attempt += 1
         case .rescan: scanNote = nil; go(.scan)
         case .manual: openManual(.mac)
         case .signInAgain: openManual(.cloud)
@@ -318,7 +338,7 @@ struct OnboardingFlow: View {
     }
 
     @ViewBuilder private func failureView(_ o: VerifyOutcome) -> some View {
-        let cloud = app.connectionMode == .cloud
+        let cloud = destination == .cloud
         let (icon, title, desc): (String, String, String) = {
             if cloud {
                 switch o {
@@ -337,7 +357,7 @@ struct OnboardingFlow: View {
             case .unauthorized:
                 return ("lock.trianglebadge.exclamationmark",
                         "Pairing was rejected",
-                        "That code may have expired or been revoked. Reopen Pair iPhone on your Mac or run `lisa pair` again, then scan the new code.")
+                        "On your Mac, open Connect Pocket (or Connect Lisa Pocket…) → Connection settings → Pair with a local QR code… or run `lisa pair` again. Scan the new code.")
             case .serverError(let code):
                 return ("exclamationmark.triangle",
                         "Your Mac returned an error",
@@ -357,13 +377,39 @@ struct OnboardingFlow: View {
         }
     }
 
+    private func connect(_ config: ServerConfig, to mode: ConnectionMode) {
+        candidate = config
+        destination = mode
+        saveFailed = false
+        verified = nil
+        outcome = nil
+        verifying = true
+        attempt += 1
+        go(.connect)
+    }
+
     @MainActor private func verify() async {
+        guard let candidate else { return }
         verifying = true
         outcome = nil
-        let result = await app.verifyConnection()
-        outcome = result
+        let result = await app.verifyPairing(candidate, for: destination)
+        guard !Task.isCancelled, app.showOnboarding, step == .connect else { return }
         verifying = false
-        if result == .ok { Haptics.success() } else { Haptics.warning() }
+        switch result {
+        case .verified(let change):
+            verified = change
+            Haptics.success()
+        case .failed(let failure):
+            outcome = failure
+            Haptics.warning()
+        case .cancelled:
+            go(.welcome)
+        }
+    }
+
+    private func finish(_ change: ConnectionSwitch, discardDraft: Bool) {
+        guard app.commitPairing(change, discardDraft: discardDraft) else { saveFailed = true; return }
+        app.finishOnboarding(paired: true)
     }
 }
 
@@ -375,7 +421,7 @@ struct OnboardingFlow: View {
 struct OnboardingManualEntry: View {
     @EnvironmentObject var app: AppState
     let mode: ConnectionMode
-    let onPaired: () -> Void
+    let onPaired: (ServerConfig) -> Void
     @Environment(\.dismiss) private var dismiss
 
     @State private var pasteText = ""
@@ -406,20 +452,8 @@ struct OnboardingManualEntry: View {
     // ── Cloud: the shared account sign-in form (SIWA / email / advanced token
     // link) — same component Settings uses, so the flows can't drift (B1).
     @ViewBuilder private var cloudSections: some View {
-        CloudSignInForm { outcome in
-            if outcome == .ok {
-                finish()
-            } else {
-                error = {
-                    switch outcome {
-                    case .unauthorized: return "Signed in, but the connection was rejected — try again."
-                    case .serverError(let code): return "The server answered with an error (\(code))."
-                    default: return "Signed in, but the instance is unreachable right now."
-                    }
-                }()
-            }
-        }
-        .environmentObject(app)
+        CloudSignInForm(onCredential: finish)
+            .environmentObject(app)
     }
 
     // ── Mac: paste a pairing link, or enter host/port/token ──
@@ -441,19 +475,15 @@ struct OnboardingManualEntry: View {
             TextField("Port", text: $portText).keyboardType(.numberPad)
             SecureField("Device token", text: $token)
             Button("Connect") {
-                let saved = app.update(host: host.trimmingCharacters(in: .whitespaces),
-                                       port: Int(portText) ?? 5757,
-                                       token: token.isEmpty ? nil : token, scheme: "http", mode: .mac)
-                if saved && app.config.isConfigured { finish() }
-                else { error = "Couldn't save the connection. Check the host and token, then retry." }
+                finish(ServerConfig(host: host.trimmed, port: Int(portText) ?? 5757, token: token))
             }
-            .disabled(host.isEmpty || token.isEmpty)
+            .disabled(host.trimmed.isEmpty || token.trimmed.isEmpty)
         }
     }
 
     private func apply(_ raw: String) {
-        if app.applyPairing(raw) { finish() }
-        else { error = mode == .cloud ? "Couldn't read that cloud URL." : "Couldn't read that pairing link." }
+        if let candidate = AppState.parsePairing(raw) { finish(candidate) }
+        else { error = String(localized: "Couldn't read that pairing link.") }
     }
-    private func finish() { dismiss(); onPaired() }
+    private func finish(_ candidate: ServerConfig) { onPaired(candidate) }
 }
