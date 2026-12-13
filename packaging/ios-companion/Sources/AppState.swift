@@ -31,7 +31,11 @@ struct ConnectionSwitch: Identifiable {
     let id = UUID()
     let source: ServerConfig
     let sourceMode: ConnectionMode
-    let destination: ConnectionMode
+    let profileMode: ConnectionMode
+    // Renewing a Cloud credential can end on the relay Mac. Draft confirmation
+    // and the switch sheet must describe the connection that will actually open.
+    fileprivate var relayReturn: RemoteMacTarget?
+    var destination: ConnectionMode { relayReturn == nil ? profileMode : .mac }
     let savedMacID: String?
     let draft: String
     fileprivate var pairing: ServerConfig?
@@ -390,7 +394,7 @@ final class AppState: ObservableObject {
 
     func requestSwitch(to destination: ConnectionMode, savedMacID: String? = nil) {
         guard destination != connectionMode || (savedMacID != nil && savedMacID != selectedMacProfileID) else { return }
-        pendingSwitch = ConnectionSwitch(source: config, sourceMode: connectionMode, destination: destination,
+        pendingSwitch = ConnectionSwitch(source: config, sourceMode: connectionMode, profileMode: destination,
                                          savedMacID: savedMacID, draft: chatDraft)
     }
 
@@ -533,8 +537,13 @@ final class AppState: ObservableObject {
         guard !Task.isCancelled else { return .cancelled }
         guard candidate.remoteMac == nil, candidate.isConfigured, candidate.token?.isEmpty == false,
               mode != .cloud || candidate.scheme == "https" else { return .failed(.unauthorized) }
-        var change = ConnectionSwitch(source: config, sourceMode: connectionMode, destination: mode,
+        var change = ConnectionSwitch(source: config, sourceMode: connectionMode, profileMode: mode,
                                       savedMacID: nil, draft: chatDraft)
+        if mode == .cloud, signInReturnsToMac, let mac = profiles.load(.mac).remoteMac,
+           SessionToken.claims(candidate.token)?.uid == mac.accountUID,
+           candidate.baseURL?.absoluteString == mac.cloudOrigin {
+            change.relayReturn = mac
+        }
         let probe = LisaClient(config: candidate, session: session)
         let result = await verifyConnection(using: probe)
         guard !Task.isCancelled, isCurrent(change) else { return .cancelled }
@@ -556,7 +565,7 @@ final class AppState: ObservableObject {
         guard owns(target) else { return false }
         let candidate = ServerConfig(host: "\(target.id).lisa.invalid", port: 443, token: nil,
                                      scheme: "https", remoteMac: target)
-        return requestPairing(ConnectionSwitch(source: config, sourceMode: connectionMode, destination: .mac,
+        return requestPairing(ConnectionSwitch(source: config, sourceMode: connectionMode, profileMode: .mac,
                                                 savedMacID: nil, draft: chatDraft, pairing: candidate))
     }
 
@@ -577,13 +586,14 @@ final class AppState: ObservableObject {
         guard let candidate = change.pairing, isCurrent(change),
               discardDraft || !change.requiresDraftConfirmation else { return false }
         if let target = candidate.remoteMac, !owns(target) { return false }
-        guard save(candidate, for: change.destination) else { return false }
-        if change.destination == .cloud {
-            if change.requiresDraftConfirmation {
-                draftAwaitingSignIn = nil
+        if let mac = change.relayReturn {
+            guard signInReturnsToMac, profiles.load(.mac).remoteMac == mac else { return false }
+        }
+        guard save(candidate, for: change.profileMode) else { return false }
+        if change.profileMode == .cloud {
+            if change.relayReturn == nil {
                 signInReturnsToMac = false
-            } else if !signInReturnsToMac {
-                stashDraftForSignIn(change.draft)
+                stashDraftForSignIn(change.requiresDraftConfirmation ? "" : change.draft)
             }
             didSignIn()
         } else {
@@ -591,7 +601,8 @@ final class AppState: ObservableObject {
             signInReturnsToMac = false
         }
         if !showOnboarding {
-            let name = candidate.remoteMac?.name ?? (change.destination == .cloud ? "LISA Cloud" : candidate.host)
+            let name = change.relayReturn?.name ?? candidate.remoteMac?.name
+                ?? (change.destination == .cloud ? "LISA Cloud" : candidate.host)
             notify(String(localized: "Connected to \(name)."))
         }
         return true
