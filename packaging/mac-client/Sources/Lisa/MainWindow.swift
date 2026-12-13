@@ -18,7 +18,7 @@ final class MainWindow: NSWindow {
     private lazy var local = WebContent()
     private lazy var cloud = CloudWorkspace()
     private var workspace: Workspace = .welcome
-    private var picker = NSPopUpButton()
+    private let picker = NSButton(title: "", target: nil, action: nil)
     private var select: ((Workspace) -> Void)?
 
     convenience init(workspace: Workspace, onSelect: @escaping (Workspace) -> Void) {
@@ -65,11 +65,15 @@ final class MainWindow: NSWindow {
         }
 
         select = onSelect
-        picker.addItems(withTitles: [Workspace.cloud.title, Workspace.mac.title])
+        picker.bezelStyle = .rounded
+        picker.controlSize = .small
+        picker.imagePosition = .imageTrailing
+        picker.image = NSImage(systemSymbolName: "chevron.up.chevron.down", accessibilityDescription: nil)
+        picker.title = Workspace.cloud.title
         picker.setAccessibilityLabel(workspaceText("Workspace"))
         picker.toolTip = workspaceText("Workspace")
         picker.target = self
-        picker.action = #selector(workspacePicked)
+        picker.action = #selector(showWorkspaces)
         picker.sizeToFit()
         let accessory = NSTitlebarAccessoryViewController()
         accessory.layoutAttribute = .right
@@ -78,14 +82,30 @@ final class MainWindow: NSWindow {
         display(workspace)
     }
 
-    @objc private func workspacePicked() {
-        select?(picker.indexOfSelectedItem == 0 ? .cloud : .mac)
+    @objc private func showWorkspaces() {
+        let menu = NSMenu(title: workspaceText("Workspace"))
+        for choice in [Workspace.cloud, .mac] {
+            let item = menu.addItem(withTitle: choice.title, action: #selector(workspacePicked(_:)), keyEquivalent: "")
+            item.representedObject = choice.rawValue
+            item.target = self
+            choice.configure(item, from: workspace)
+        }
+        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: picker.bounds.minY), in: picker)
+    }
+
+    @objc private func workspacePicked(_ sender: NSMenuItem) {
+        if let id = sender.representedObject as? String, let next = Workspace(rawValue: id) {
+            select?(next)
+        }
     }
 
     func display(_ next: Workspace) {
         workspace = next
         title = next.title
         picker.isHidden = next == .welcome
+        picker.title = next.title
+        picker.setAccessibilityValue(next.title)
+        picker.sizeToFit()
         appearance = nil
         // The local shell draws its own draggable title bar. Hosted pages,
         // including the login page, need the entire area below the native bar.
@@ -97,10 +117,8 @@ final class MainWindow: NSWindow {
         case .welcome:
             contentViewController = NSHostingController(rootView: WorkspaceWelcome { [weak self] in self?.select?($0) })
         case .cloud:
-            picker.selectItem(at: 0)
             contentViewController = cloud
         case .mac:
-            picker.selectItem(at: 1)
             contentViewController = local
         }
     }

@@ -9,6 +9,7 @@
 //
 
 import AppKit
+import SwiftUI
 import WebKit
 
 /// Pure, testable configuration and navigation guard for the Room window.
@@ -38,6 +39,73 @@ enum RoomWindowConfig {
     }
 }
 
+/// Cancellations (including WebKit navigation-policy decisions) are not errors.
+/// A retry keeps the recovery card visible until a real document finishes.
+enum RoomLoad: Equatable {
+    case idle, loading, loaded, failed, retrying
+
+    var recovering: Bool { self == .failed || self == .retrying }
+    var inFlight: Bool { self == .loading || self == .retrying }
+
+    mutating func begin() -> Bool {
+        guard self == .idle || self == .failed else { return false }
+        self = self == .failed ? .retrying : .loading
+        return true
+    }
+
+    mutating func complete() {
+        if inFlight { self = .loaded }
+    }
+
+    mutating func cancel() {
+        if inFlight { self = self == .retrying ? .failed : .idle }
+    }
+
+    mutating func fail(_ error: NSError) {
+        guard inFlight else { return }
+        if (error.domain == NSURLErrorDomain && error.code == NSURLErrorCancelled) ||
+            (error.domain == "WebKitErrorDomain" && error.code == 102) {
+            cancel()
+        } else {
+            self = .failed
+        }
+    }
+}
+
+struct RoomRecoveryView: View {
+    let retrying: Bool
+    let retry: () -> Void
+    let returnToChat: () -> Void
+
+    var body: some View {
+        ZStack {
+            Color.black.opacity(0.32).background(
+                lisaArtwork("room", fallback: "house").resizable().scaledToFill().blur(radius: 10)
+            )
+            VStack(spacing: 14) {
+                lisaArtwork("confused-static", fallback: "house").resizable().scaledToFit()
+                    .frame(width: 68, height: 68)
+                    .background(CloudStyle.accent.opacity(0.1), in: Circle())
+                    .accessibilityHidden(true)
+                Text(workspaceText("Couldn’t open Room")).font(.title2.bold())
+                    .accessibilityAddTraits(.isHeader)
+                Text(workspaceText("Try loading the local Room page again or return to the main window to check the connection."))
+                    .foregroundStyle(.secondary).multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack {
+                    Button(workspaceText("Main window"), action: returnToChat)
+                    Button(workspaceText(retrying ? "Retrying…" : "Try again"), action: retry)
+                        .buttonStyle(CompactPrimaryButton()).disabled(retrying)
+                        .keyboardShortcut(.defaultAction)
+                }
+            }
+            .padding(22).frame(maxWidth: 342)
+            .background(CloudStyle.card.opacity(0.96), in: RoundedRectangle(cornerRadius: 16))
+            .padding(14)
+        }.clipped()
+    }
+}
+
 @MainActor
 final class RoomWindowController: NSObject, NSWindowDelegate, WKNavigationDelegate {
     static let shared = RoomWindowController()
@@ -45,6 +113,10 @@ final class RoomWindowController: NSObject, NSWindowDelegate, WKNavigationDelega
     private var panel: NSPanel?
     private var webView: WKWebView?
     private var workspaceActive = false
+    private var returnToChat: (() -> Void)?
+    private var loadState = RoomLoad.idle
+    private var navigation: WKNavigation?
+    private var recovery: NSHostingView<RoomRecoveryView>?
 
     func setWorkspaceActive(_ active: Bool) {
         workspaceActive = active
@@ -53,10 +125,14 @@ final class RoomWindowController: NSObject, NSWindowDelegate, WKNavigationDelega
         }
     }
 
-    func show() {
+    func show(returnToChat: @escaping () -> Void) {
         guard workspaceActive else { return }
+        self.returnToChat = returnToChat
         if let existing = panel {
+            if existing.isMiniaturized { existing.deminiaturize(nil) }
             existing.makeKeyAndOrderFront(nil)
+            if loadState == .idle { loadRoom() }
+            else { updateRecovery() }
             NSApp.activate(ignoringOtherApps: true)
             notifyVisibility(true)
             return
@@ -85,7 +161,7 @@ final class RoomWindowController: NSObject, NSWindowDelegate, WKNavigationDelega
         wv.autoresizingMask = [.width, .height]
         wv.navigationDelegate = self
         wv.setValue(false, forKey: "drawsBackground")
-        win.contentView = wv
+        win.contentView?.addSubview(wv)
 
         win.setFrameAutosaveName(RoomWindowConfig.frameAutosaveName)
         if !win.setFrameUsingName(RoomWindowConfig.frameAutosaveName) {
@@ -96,13 +172,45 @@ final class RoomWindowController: NSObject, NSWindowDelegate, WKNavigationDelega
         self.panel = win
         self.webView = wv
 
-        wv.load(URLRequest(url: RoomWindowConfig.roomURL))
+        loadRoom()
         win.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
     }
 
+    private func loadRoom() {
+        guard workspaceActive, let webView, loadState.begin() else { return }
+        navigation = webView.load(URLRequest(url: RoomWindowConfig.roomURL,
+                                             cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15))
+        if navigation == nil { loadState = .failed }
+        updateRecovery()
+    }
+
+    private func updateRecovery() {
+        webView?.isHidden = loadState.recovering
+        guard workspaceActive, loadState.recovering, let content = panel?.contentView else {
+            recovery?.removeFromSuperview()
+            recovery = nil
+            return
+        }
+        let view = RoomRecoveryView(retrying: loadState == .retrying, retry: { [weak self] in
+            self?.loadRoom()
+        }, returnToChat: { [weak self] in
+            self?.closeIfOpen()
+            self?.returnToChat?()
+        })
+        if let recovery {
+            recovery.rootView = view
+        } else {
+            let overlay = NSHostingView(rootView: view)
+            overlay.sizingOptions = []
+            overlay.frame = content.bounds
+            overlay.autoresizingMask = [.width, .height]
+            content.addSubview(overlay)
+            recovery = overlay
+        }
+    }
+
     func closeIfOpen() {
-        notifyVisibility(false)
         panel?.close()
     }
 
@@ -113,6 +221,11 @@ final class RoomWindowController: NSObject, NSWindowDelegate, WKNavigationDelega
     // MARK: - NSWindowDelegate
 
     func windowWillClose(_ notification: Notification) {
+        navigation = nil
+        if loadState.inFlight {
+            loadState.cancel()
+            webView?.stopLoading()
+        }
         notifyVisibility(false)
     }
 
@@ -138,7 +251,49 @@ final class RoomWindowController: NSObject, NSWindowDelegate, WKNavigationDelega
         }
     }
 
+    func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse,
+                 decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
+        // A 404/500 error page would otherwise be reported as a successful navigation.
+        if response.isForMainFrame, let http = response.response as? HTTPURLResponse,
+           !(200..<300).contains(http.statusCode) || http.statusCode == 204 {
+            if loadState.inFlight {
+                navigation = nil
+                loadState = .failed
+                updateRecovery()
+            }
+            decisionHandler(.cancel)
+        } else {
+            decisionHandler(.allow)
+        }
+    }
+
+    private func failed(_ request: WKNavigation?, with error: Error) {
+        guard let request, request === navigation else { return }
+        navigation = nil
+        loadState.fail(error as NSError)
+        updateRecovery()
+    }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!,
+                 withError error: Error) {
+        failed(navigation, with: error)
+    }
+
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        failed(navigation, with: error)
+    }
+
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        navigation = nil
+        loadState = .failed
+        updateRecovery()
+    }
+
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        guard let navigation, navigation === self.navigation else { return }
+        self.navigation = nil
+        loadState.complete()
+        updateRecovery()
         let visible = panel?.isVisible == true && panel?.isMiniaturized == false
         notifyVisibility(visible)
     }

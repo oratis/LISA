@@ -180,7 +180,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     @MainActor @objc func openRoomWindow(_ sender: Any?) {
         guard workspace == .mac else { return }
-        RoomWindowController.shared.show()
+        RoomWindowController.shared.show { [weak self] in self?.showMainWindow() }
     }
 
     @MainActor @objc func findInPage(_ sender: Any?) {
@@ -255,7 +255,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         switch menuItem.action {
         case #selector(chooseCloud(_:)), #selector(chooseMac(_:)):
             let choice: Workspace = menuItem.action == #selector(chooseCloud(_:)) ? .cloud : .mac
-            menuItem.state = choice == workspace ? .on : .off
+            choice.configure(menuItem, from: workspace)
         case #selector(showAccount(_:)):
             menuItem.title = workspace == .cloud ? workspaceText("Cloud Account…") : "Lisa Account…"
             return workspace != .welcome
@@ -317,7 +317,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         )
         accountItem.target = self
         appMenu.addItem(accountItem)
-        let pocketItem = NSMenuItem(title: "Connect Lisa Pocket…", action: #selector(showPocket(_:)), keyEquivalent: "")
+        let pocketItem = NSMenuItem(title: workspaceText("Connect Lisa Pocket…"), action: #selector(showPocket(_:)), keyEquivalent: "")
         pocketItem.target = self
         appMenu.addItem(pocketItem)
         appMenu.addItem(.separator())
@@ -402,7 +402,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             keyEquivalent: "r"
         ))
         let roomItem = NSMenuItem(
-            title: "Open Room Window",
+            title: workspaceText("Open Room Window"),
             action: #selector(openRoomWindow(_:)),
             keyEquivalent: "R"
         )

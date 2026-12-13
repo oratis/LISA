@@ -1,10 +1,10 @@
 # Lisa.app — native Mac client
 
-On first launch, select **Continue with LISA Cloud** and sign in inside the app with the account used in Lisa Pocket. Select **LISA Cloud** in Pocket to use the same cloud conversations, memories and services on both devices. **Lisa ▸ Cloud Account…** opens the hosted account page, including sign-out.
+On first launch, choose **LISA Cloud** or **My Mac**. For cloud conversations, choose **LISA Cloud** and sign in inside the app with the account used in Lisa Pocket. Select **LISA Cloud** in Pocket to use the same cloud conversations, memories and services on both devices. **Lisa ▸ Cloud Account…** opens the hosted account page, including sign-out.
 
-Choose **Use My Mac** to open your local history and tools. Switch later with the window’s workspace picker or the **Workspace** menu. Lisa remembers your choice. Existing installations with a saved main window start in My Mac. Cloud works without the local backend. Local and hosted histories stay separate.
+Choose **My Mac** to open your local history and tools. Switch later with the window’s workspace picker or the **Workspace** menu. Lisa remembers your choice. Existing installations with a saved main window start in My Mac. Cloud works without the local backend. Local and hosted histories stay separate. Switching to LISA Cloud closes the Room window, hides Lisa Island and the status item, and turns off the global capture shortcuts.
 
-**Pocket connection to My Mac:** open **Lisa ▸ Account & Devices…**, sign in, then choose **Connect Lisa Pocket**. The account page shows the saved account and this Mac's live connection status. Pocket automatically uses encrypted LAN or cloud relay; no Tailscale is required. See [connection setup and deployment](../../docs/REMOTE_CONNECTIONS.md).
+To connect **Lisa Pocket** to **My Mac**, open **Lisa ▸ Lisa Account…**, sign in, then choose **Connect Lisa Pocket**. The account page shows the saved account and this Mac's live connection status. Compare all three groups of characters on both devices before approving a request. If the Mac cannot refresh the request, the code stays hidden until a fresh check succeeds. Pocket automatically uses encrypted LAN or cloud relay. No Tailscale is required. See [connection setup and deployment](../../docs/REMOTE_CONNECTIONS.md).
 
 Email sign-in has separate email and six-digit-code steps, with a resend countdown,
 inline errors, and an optional password route. A custom server is under **Advanced**.
@@ -26,8 +26,8 @@ swift build
 "$(swift build --show-bin-path)/Lisa" --preview-cloud=code --light --compact
 ```
 
-Scenes: `email`, `code`, `password`, `error`, `expired`, `connected`, `offline`,
-`busy`, `devices`, `pairing`, `legacy`, `waiting`, and `long-name`.
+Scenes include `email`, `code`, `password`, `error`, `expired`, `connected`, `offline`,
+`busy`, `devices`, `pairing`, `stale-pairing`, `legacy`, `waiting`, and `long-name`.
 `swift test` also runs `LisaCloudTests`, including late-session-verification,
 OTP destination binding, sign-out/reconnect ordering, and retry after failed apply.
 
@@ -44,6 +44,20 @@ lives under [`Sources/Lisa/Island/`](Sources/Lisa/Island/).)
 | How to show | opens at launch | Settings… ▸ Show Lisa Island |
 
 My Mac opens `http://localhost:5757/`. LISA Cloud opens `https://cloud.meetlisa.ai/` in its own web view.
+
+## Working in My Mac
+
+Click Lisa in the menu bar to check activity. A warning beside the icon means the
+agent list could not refresh. The last successful snapshot, when available, has
+a timestamp. Select **Refresh** to check again.
+
+Choose **Delegate a task** for a Lisa-managed task. To use a local terminal agent,
+select **Check availability**, then pick an available command. Use **Start task**
+or ⌘Return. A failed start keeps the draft. If a receipt never arrives, copy the
+draft and check the agent list before trying again.
+
+Choose **View ▸ Open Room Window** to open Lisa’s room. If the page cannot load,
+choose **Try again** or **Main window** to check the local service.
 
 ## Requirements
 
@@ -157,7 +171,9 @@ To launch at login: System Settings → General → Login Items → drag in
 | `⌘N` | New / show window |
 | `⌘W` | Close window (app stays in Dock) |
 | `⌘R` | Reload chat |
-| `⌘F` | Toggle fullscreen |
+| `⌘F` | Find in the current local conversation |
+| `⌃⌘F` | Toggle fullscreen |
+| `⇧⌘R` | Open the Room window in My Mac |
 | `⌘M` | Minimize |
 | `⌘H` | Hide |
 | `⌘Q` | Quit |

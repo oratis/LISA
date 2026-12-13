@@ -88,3 +88,24 @@ final class WorkspaceTests: XCTestCase {
         XCTAssertFalse(CloudWorkspace.shouldOpenExternally(local, navigationType: .linkActivated))
     }
 }
+
+extension WorkspaceTests {
+    @MainActor func testWorkspaceMenusExplainDestinationBeforeSwitching() {
+        let item = NSMenuItem()
+        Workspace.cloud.configure(item, from: .mac)
+        XCTAssertEqual(item.state, .off)
+        XCTAssertEqual(item.toolTip, Workspace.cloud.detail(from: .mac))
+        XCTAssertNotEqual(item.toolTip, Workspace.cloud.summary)
+        if #available(macOS 14.4, *) {
+            XCTAssertEqual(item.subtitle, Workspace.cloud.detail(from: .mac))
+        } else {
+            XCTAssertTrue(item.title.contains(Workspace.cloud.detail(from: .mac)))
+        }
+        Workspace.cloud.configure(item, from: .cloud)
+        XCTAssertEqual(item.state, .on)
+        XCTAssertEqual(item.title, Workspace.cloud.title)
+        Workspace.mac.configure(item, from: .welcome)
+        XCTAssertEqual(item.toolTip, Workspace.mac.summary)
+        XCTAssertEqual(item.state, .off)
+    }
+}
