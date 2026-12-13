@@ -35,7 +35,7 @@ struct MacConnectionsView: View {
                 Section("Saved Macs") {
                     ForEach(app.availableMacProfiles) { profile in
                         HStack {
-                            Button { app.selectSavedMac(profile.id) } label: {
+                            Button { app.requestSavedMac(profile.id) } label: {
                                 VStack(alignment: .leading, spacing: 4) {
                                     Label(profile.name, systemImage: app.connectionMode == .mac && app.selectedMacProfileID == profile.id
                                           ? "checkmark.circle.fill" : "desktopcomputer")
@@ -54,7 +54,10 @@ struct MacConnectionsView: View {
             }
             if app.savedCloudConfig.token == nil {
                 Section {
-                    Button("Sign in to LISA") { app.setConnectionMode(.cloud); dismiss() }
+                    Button("Sign in to LISA") {
+                        if app.connectionMode == .cloud { dismiss() }
+                        else { app.requestSwitch(to: .cloud) }
+                    }
                 }
             } else if needsSignIn {
                 Section {
@@ -263,7 +266,7 @@ struct SavedMacPicker: View {
         if app.availableMacProfiles.count > 1 {
             Menu {
                 ForEach(app.availableMacProfiles) { profile in
-                    Button { app.selectSavedMac(profile.id) } label: {
+                    Button { app.requestSavedMac(profile.id) } label: {
                         Label(profile.name + " · " + (profile.remoteMac.map { String($0.id.prefix(8)) } ?? profile.host),
                               systemImage: app.connectionMode == .mac && app.selectedMacProfileID == profile.id
                               ? "checkmark" : "desktopcomputer")

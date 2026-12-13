@@ -26,8 +26,7 @@ struct MacFeaturesView: View {
                 Text("Your cloud assistant is ready in Chat. Connect a Mac running LISA to manage its coding agents, local integrations, and activity notifications. Cloud and Mac conversations are stored separately.")
             } actions: {
                 Button("Set up my Mac") {
-                    app.setConnectionMode(.mac)
-                    app.openRoomSettings()
+                    app.requestSwitch(to: .mac)
                 }.buttonStyle(.borderedProminent)
             }
             .navigationTitle("My Mac")

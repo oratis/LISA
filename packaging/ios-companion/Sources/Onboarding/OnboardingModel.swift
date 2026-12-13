@@ -4,14 +4,13 @@ import Foundation
 // (docs/PLAN_IOS_ONBOARDING_v1.0.md). No SwiftUI / no side effects here, so the
 // copy strings + step logic are unit-testable off the main actor.
 
-/// Steps of the Mac-local wizard. The raw Int drives the progress dots; `.welcome`
-/// and `.mode` sit before the dotted sequence. The LISA Cloud branch reuses
-/// `.connect` directly after a paste, skipping install/start/pair/scan.
-enum OnboardingStep: Int, CaseIterable {
-    case welcome, mode, install, start, pair, scan, connect
+/// Only show the steps on the chosen path. Cloud sign-in does not use the Mac wizard.
+enum OnboardingStep: Int, CaseIterable, Identifiable {
+    case welcome, install, start, pair, scan, connect
+    var id: Int { rawValue }
 
-    /// The dotted sub-sequence (install → connect) — welcome/mode are pre-flow.
     static let dotted: [OnboardingStep] = [.install, .start, .pair, .scan, .connect]
+    static let direct: [OnboardingStep] = [.pair, .scan, .connect]
 }
 
 /// How the user installs LISA on their Mac (the "install" step). Commands are the

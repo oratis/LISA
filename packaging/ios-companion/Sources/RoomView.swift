@@ -49,7 +49,7 @@ struct RoomView: View {
     @State private var refreshVersion = 0
     @State private var briefing: RoomBriefing?
     @State private var selectedRequest: RoomRequest?
-    private var needsYou: [AgentSession] { (briefing?.sessions ?? []).filter { $0.activity?.pendingPermission != nil } }
+    @State private var showTodos = false
 
     private var online: Bool { ping?.online == true && !failed }
     private var status: String {
@@ -68,12 +68,6 @@ struct RoomView: View {
                     VStack(alignment: .leading, spacing: Theme.Space.l) {
                         roomHeader
                         if app.connectionMode == .mac { SavedMacPicker() }
-                        if app.config.remoteMac != nil {
-                            NavigationLink { FleetPocketView() } label: {
-                                Label("Shared Fleet tasks", systemImage: "list.bullet.rectangle")
-                            }
-                            .accessibilityIdentifier("room.fleet")
-                        }
                         if portraitSpread {
                             sceneColumn
                             HStack(alignment: .top, spacing: 24) {
@@ -99,6 +93,13 @@ struct RoomView: View {
             }
             .background(Theme.bgDeep.ignoresSafeArea()).foregroundStyle(Theme.text)
             .toolbar(.hidden, for: .navigationBar)
+            .navigationDestination(isPresented: $showTodos) {
+                RoomToDoView(briefing: briefing, retry: { await refresh() },
+                             showRequest: { selectedRequest = $0 }, showSession: { session in
+                    app.pendingSession = PendingNav(agent: session.agent, id: session.sessionId)
+                    app.selectedTab = 2
+                })
+            }
             .navigationDestination(for: RoomDestination.self) { destination in
                 detail(destination)
                     .navigationBarTitleDisplayMode(destination == .knowledge ? .inline : .large)
@@ -120,12 +121,46 @@ struct RoomView: View {
     }
 
     private var briefingSection: some View {
-        RoomBriefingView(briefing: briefing, configured: app.config.isConfigured,
-                         showMemory: { open(.memory) }, showRequest: { selectedRequest = $0 },
-                         showSession: { session in
-                             app.pendingSession = PendingNav(agent: session.agent, id: session.sessionId)
-                             app.selectedTab = 2
-                         })
+        RoomBriefingView(briefing: briefing, configured: app.config.isConfigured, showMemory: { open(.memory) })
+    }
+
+    private var roomActions: some View {
+        VStack(spacing: 0) {
+            Button { showTodos = true } label: {
+                actionRow("clock", title: briefing?.summary ?? "To do",
+                          detail: briefing?.summaryDetail ?? Text("Checking requests…"), warm: true)
+            }
+            .accessibilityIdentifier("room.todos")
+            Divider()
+            if app.config.remoteMac != nil {
+                NavigationLink { FleetPocketView().toolbar(.visible, for: .navigationBar) } label: {
+                    actionRow("laptopcomputer", title: "Shared Fleet tasks", detail: Text("Tasks shared with this iPhone"))
+                }
+                .accessibilityIdentifier("room.fleet")
+            } else {
+                NavigationLink { TasksView().toolbar(.visible, for: .navigationBar) } label: {
+                    actionRow("checklist", title: "Tasks & deliverables", detail: Text("Schedules, runs and files"))
+                }
+                .accessibilityIdentifier("room.tasks")
+            }
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, 14).consoleCard(padding: 0)
+    }
+
+    private func actionRow(_ symbol: String, title: LocalizedStringKey, detail: Text, warm: Bool = false) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: symbol).font(.title3).foregroundStyle(warm ? Theme.gold : Theme.accent)
+                .frame(width: 39, height: 39)
+                .background(warm ? Theme.clay : Theme.sage, in: RoundedRectangle(cornerRadius: 12))
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).font(.headline).foregroundStyle(Theme.text)
+                detail.font(.footnote).foregroundStyle(Theme.secondary).lineLimit(2)
+            }
+            Spacer(minLength: 0)
+            Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(Theme.tertiary)
+        }
+        .frame(minHeight: 44).padding(.vertical, 11).contentShape(Rectangle())
     }
 
     private var isRoomVisible: Bool {
@@ -165,14 +200,8 @@ struct RoomView: View {
                 .background(Color(hex: 0x224437))
             }
             .clipShape(RoundedRectangle(cornerRadius: Theme.cardRadius))
-            if let first = needsYou.first, online {
-                Button {
-                    if needsYou.count == 1 { app.pendingSession = PendingNav(agent: first.agent, id: first.sessionId) }
-                    app.selectedTab = 2
-                } label: {
-                    Label("Needs you · \(needsYou.count)", systemImage: "hand.raised")
-                }.frame(minHeight: 44)
-            } else if ping?.has_unread_idle_message == true, online {
+            if app.config.isConfigured { roomActions }
+            if ping?.has_unread_idle_message == true, online {
                 Button { app.roomPath.append(.reve) } label: {
                     Label("A note from Lisa", systemImage: "envelope")
                 }.frame(minHeight: 44)

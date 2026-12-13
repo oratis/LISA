@@ -33,7 +33,7 @@ targets:
       - path: Sources
       - path: Shared
       - path: ../../src/web/assets/visuals/soft-ink-v1
-        includes: ["sunroom.webp", "room.webp", "poses.webp", "stickers/lisa-make-a-plan.png"]
+        includes: ["sunroom.webp", "room.webp", "poses.webp", "stickers/lisa-make-a-plan.png", "stickers/lisa-thinking.png"]
         buildPhase: resources
       - path: ../../src/web/assets/visuals/soft-ink-room-v2
         includes: ["read.webp", "work.webp", "tea.webp", "sleep.webp"]

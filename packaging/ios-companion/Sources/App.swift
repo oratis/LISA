@@ -28,9 +28,9 @@ struct RootView: View {
             }
             .tabItem { Label("My Mac", systemImage: "desktopcomputer") }.tag(2)
         }
-        // Recreate view state when the endpoint OR credential changes. A cached
+        // Recreate view state when the mode, endpoint or credential changes. A cached
         // transcript, account sheet or session must never cross that boundary.
-        .id(app.config)
+        .id(app.config).id(app.connectionMode)
         .tint(Theme.accent)
         // New installs follow the system; an explicit Settings choice persists.
         // Theme.* colors are trait-aware.
@@ -61,6 +61,9 @@ struct RootView: View {
                     .accessibilityAddTraits(.updatesFrequently)
             }
         }
+        .sheet(item: $app.pendingSwitch) { change in
+            ConnectionSwitchSheet(change: change)
+        }
         .fullScreenCover(isPresented: $app.showOnboarding) {
             OnboardingFlow().environmentObject(app)
         }
@@ -77,9 +80,9 @@ struct RootView: View {
                     SessionExpiredBanner { app.beginSignInAgain() }
                 }
                 // Left the Mac's Wi-Fi (LAN pairing + on cellular) → the Mac is
-                // unreachable; offer the one-tap escape to LISA Cloud (R3/R4).
+                // unreachable. Offer a reconnect before leaving the current draft.
                 if app.lanUnreachableOnCellular && !app.showOnboarding {
-                    ReachabilityBanner { app.switchToCloud() }
+                    ReachabilityBanner()
                 }
             }
         }
@@ -131,29 +134,80 @@ struct ToastView: View {
     }
 }
 
-/// Top banner shown when paired to a home-Wi-Fi address but on cellular — the Mac
-/// is unreachable. Offers the one-tap escape to LISA Cloud (Tailscale is the other
-/// path, but that needs a Mac-side re-pair). See docs/PLAN_IOS_REACHABILITY R3/R4.
 struct ReachabilityBanner: View {
-    let onUseCloud: () -> Void
+    @EnvironmentObject private var app: AppState
     var body: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "wifi.exclamationmark").foregroundStyle(.orange)
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 10) { message; Spacer(minLength: 0); actions.fixedSize() }
+            VStack(alignment: .leading, spacing: 4) { message; actions }
+        }
+        .padding(.horizontal, 12).padding(.vertical, 6)
+        .background(Theme.clay, in: RoundedRectangle(cornerRadius: 16))
+        .padding(.horizontal, 14)
+    }
+    private var message: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "wifi.exclamationmark").foregroundStyle(Theme.gold)
             VStack(alignment: .leading, spacing: 1) {
                 Text("You've left your Mac's Wi-Fi")
-                    .font(.subheadline.weight(.semibold)).foregroundStyle(Theme.text)
-                Text("Reach it over Tailscale, or use LISA Cloud.")
-                    .font(.caption).foregroundStyle(Theme.secondary)
+                    .font(.subheadline.weight(.semibold)).foregroundStyle(Theme.gold)
+                if !app.chatDraft.trimmed.isEmpty {
+                    Text("Draft not sent").font(.caption).foregroundStyle(Theme.secondary)
+                }
             }
-            Spacer(minLength: 8)
-            Button("Use Cloud", action: onUseCloud)
-                .font(.caption.weight(.semibold))
-                .buttonStyle(.borderedProminent).tint(Theme.accent)
         }
-        .padding(.horizontal, 16).padding(.vertical, 9)
-        .background(Theme.card)
-        .overlay(alignment: .bottom) { Rectangle().fill(Theme.border).frame(height: 1) }
-        .accessibilityElement(children: .combine)
+    }
+    private var actions: some View {
+        HStack(spacing: 8) {
+            Button("Switch") { app.switchToCloud() }
+                .frame(minWidth: 44, minHeight: 44).accessibilityIdentifier("connection.switch")
+            Button {
+                Task { await app.reconnectLAN() }
+            } label: {
+                if app.checkingLAN { ProgressView() } else { Text("Reconnect") }
+            }
+            .frame(minWidth: 44, minHeight: 44).disabled(app.checkingLAN)
+            .accessibilityIdentifier("connection.retry")
+        }.font(.subheadline.weight(.semibold))
+    }
+}
+
+struct ConnectionSwitchSheet: View {
+    @EnvironmentObject private var app: AppState
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
+    let change: ConnectionSwitch
+
+    var body: some View {
+        ScrollableCenter {
+            VStack(spacing: 16) {
+                Image(systemName: change.destination == .cloud ? "icloud" : "laptopcomputer")
+                    .font(.title).frame(width: 64, height: 64)
+                    .foregroundStyle(Theme.accent).background(Theme.sage, in: Circle())
+                Text(change.destination == .cloud ? "Switch to LISA Cloud?" : "Switch to this Mac?")
+                    .font(Theme.title(.title2)).foregroundStyle(Theme.text)
+                Text(change.hasDraft
+                     ? "Chats and memory stay separate. Switching will discard your unsent draft."
+                     : "Your conversations and memory won’t be copied to the other connection.")
+                    .foregroundStyle(Theme.secondary)
+                Button { dismiss() } label: {
+                    Text(change.hasDraft ? "Stay and keep draft" : "Stay here")
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                }
+                .buttonStyle(.borderedProminent).accessibilityIdentifier("connection.stay")
+                Button { app.confirmSwitch(change) } label: {
+                    Text(change.hasDraft ? "Discard draft and switch" : "Switch")
+                        .foregroundStyle(change.hasDraft ? Theme.danger : Theme.accent)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                }
+                .buttonStyle(.bordered).accessibilityIdentifier("connection.confirm")
+            }
+            .multilineTextAlignment(.center).padding(22)
+        }
+        .tint(Theme.accent)
+        .presentationBackground(Theme.bgDeep)
+        .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.medium, .large])
+        .presentationDragIndicator(.visible)
     }
 }
 

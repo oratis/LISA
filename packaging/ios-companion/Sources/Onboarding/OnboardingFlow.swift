@@ -11,7 +11,9 @@ struct OnboardingFlow: View {
     @EnvironmentObject var app: AppState
 
     @State private var step: OnboardingStep = .welcome
-    @State private var method: InstallMethod = .homebrew
+    @State private var method: InstallMethod = .app
+    @State private var installing = false
+    private var steps: [OnboardingStep] { installing ? OnboardingStep.dotted : OnboardingStep.direct }
     // The presented item owns its mode; a separate Boolean sheet can capture
     // the old default mode when selection and presentation change together.
     @State private var manualMode: ConnectionMode?
@@ -39,7 +41,6 @@ struct OnboardingFlow: View {
     @ViewBuilder private var content: some View {
         switch step {
         case .welcome: welcomeScreen
-        case .mode:    modeScreen
         case .install: installScreen
         case .start:   startScreen
         case .pair:    pairScreen
@@ -58,54 +59,34 @@ struct OnboardingFlow: View {
         VStack(spacing: 0) {
             OnboardingTopBar(step: nil, onSkip: skip)
             ScrollableCenter {
-                VStack(spacing: 22) {
-                    RoomScene(interior: .sunroom, mood: "idle")
-                        .aspectRatio(1.5, contentMode: .fit)
-                        .clipShape(RoundedRectangle(cornerRadius: Theme.cardRadius))
-                        .padding(.horizontal, 24)
-                    VStack(spacing: 10) {
-                        Text("Meet Lisa")
-                            .font(Theme.title(.largeTitle)).foregroundStyle(Theme.text)
-                        Text("Your personal AI assistant for plans, writing, and everyday questions. Use LISA Cloud anywhere, or connect your own Mac.")
-                            .font(.body).foregroundStyle(Theme.secondary)
-                            .multilineTextAlignment(.center)
-                            .padding(.horizontal, 32)
-                    }
-                }
-                .padding(.vertical, 24)
-            }
-        }
-        .safeAreaInset(edge: .bottom) {
-            VStack(spacing: 8) {
-                OnboardingPrimaryButton(title: "Continue with LISA Cloud") { app.setConnectionMode(.cloud); openManual(.cloud) }
-                OnboardingSecondaryButton(title: "Connect my Mac") { app.setConnectionMode(.mac); go(.mode) }
-            }
-            .padding(.bottom, 24)
-        }
-    }
-
-    // ── 1 · Where Lisa lives (mode fork) ────────────────────────
-    private var modeScreen: some View {
-        VStack(spacing: 0) {
-            OnboardingTopBar(step: nil, onSkip: skip)
-            ScrollView {
                 VStack(spacing: 18) {
-                    OnboardingTitle(title: "Where does Lisa live?",
-                                    subtitle: "Sign in and go — or connect your own Mac for the fully local edition.")
-                    // Primary flow (PLAN_ACCOUNTS_BILLING B1): the hosted cloud with a
-                    // LISA account. The Mac path stays one tap away — never hidden.
-                    OnboardingChoiceCard(systemImage: "cloud",
-                                         title: "LISA Cloud", subtitle: "Sign in with Apple or email — no Mac, no API key. Free daily allowance included.",
-                                         badge: "Recommended", selected: app.connectionMode == .cloud) {
-                        app.setConnectionMode(.cloud); openManual(.cloud)
+                    RoomScene(interior: .sunroom, mood: "idle")
+                        .aspectRatio(1.44, contentMode: .fit)
+                        .clipShape(RoundedRectangle(cornerRadius: Theme.cardRadius))
+                    Text("Hi, I’m Lisa").font(Theme.title(.largeTitle)).foregroundStyle(Theme.text)
+                    Text("Plan your day, draft a reply or turn an idea into a plan.")
+                        .font(.body).foregroundStyle(Theme.secondary).multilineTextAlignment(.center)
+                    VStack(spacing: 0) {
+                        OnboardingChoice(symbol: "icloud", title: "Use LISA Cloud",
+                                         subtitle: "Sign in. Chats stay in the cloud.") {
+                            openManual(.cloud)
+                        }.accessibilityIdentifier("setup.cloud")
+                        Divider()
+                        OnboardingChoice(symbol: "laptopcomputer", title: "Connect my Mac",
+                                         subtitle: "Scan a code. Chats stay on that Mac.") {
+                            method = .app
+                            installing = false
+                            go(.pair)
+                        }.accessibilityIdentifier("setup.mac")
                     }
-                    OnboardingChoiceCard(systemImage: "desktopcomputer",
-                                         title: "My Mac", subtitle: "Run Lisa on your own Mac. AI processing follows your chosen model provider.",
-                                         selected: app.connectionMode == .mac) {
-                        app.setConnectionMode(.mac); go(.install)
-                    }
+                    .padding(.horizontal, 16).consoleCard(padding: 0)
+                    Label("Chats stay separate. Your AI provider may receive messages. You’ll be asked before the first send.",
+                          systemImage: "checkmark.shield")
+                        .font(.footnote).foregroundStyle(Theme.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                .padding(.vertical, 24)
+                .padding(.horizontal, 22).padding(.vertical, 18)
+                .frame(maxWidth: 440)
             }
         }
     }
@@ -113,13 +94,13 @@ struct OnboardingFlow: View {
     // ── 2 · Install on your Mac ─────────────────────────────────
     private var installScreen: some View {
         VStack(spacing: 0) {
-            OnboardingTopBar(step: .install, onSkip: skip)
+            OnboardingTopBar(step: .install, back: { installing = false; method = .app; go(.pair) }, onSkip: skip)
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     OnboardingTitle(title: "Install LISA on your Mac",
                                     subtitle: "Pick whichever you prefer — you only do this once.")
                     Picker("Install method", selection: $method) {
-                        ForEach(InstallMethod.allCases) { m in Text(m.label).tag(m) }
+                        ForEach(InstallMethod.allCases) { m in Text(LocalizedStringKey(m.label)).tag(m) }
                     }
                     .pickerStyle(.segmented)
                     .padding(.horizontal, 24)
@@ -154,7 +135,7 @@ struct OnboardingFlow: View {
     // ── 3 · Start LISA (reachably) ──────────────────────────────
     private var startScreen: some View {
         VStack(spacing: 0) {
-            OnboardingTopBar(step: .start, onSkip: skip)
+            OnboardingTopBar(step: .start, back: { go(.install) }, onSkip: skip)
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     OnboardingTitle(title: "Start Lisa", subtitle: method.startHint)
@@ -179,34 +160,47 @@ struct OnboardingFlow: View {
     // ── 4 · Show the pairing QR ─────────────────────────────────
     private var pairScreen: some View {
         VStack(spacing: 0) {
-            OnboardingTopBar(step: .pair, onSkip: skip)
+            OnboardingTopBar(step: .pair, steps: steps, back: { go(installing ? .start : .welcome) }, onSkip: skip)
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
+                    VStack(spacing: 12) {
+                        Image(systemName: "qrcode.viewfinder").font(.system(size: 96, weight: .light))
+                            .foregroundStyle(Theme.accent)
+                        Text("Only scan a code from your own Mac.")
+                            .font(.footnote).foregroundStyle(Theme.secondary)
+                    }
+                    .padding(.vertical, 28).padding(.horizontal, 12).frame(maxWidth: .infinity)
+                    .background(Theme.sage, in: RoundedRectangle(cornerRadius: Theme.cardRadius))
+                    .padding(.horizontal, 24)
                     if method == .app {
-                        // Mac-app users have no terminal — lead with the menu-bar
-                        // pairing window (review B4), CLI shown only as a fallback.
-                        OnboardingTitle(title: "Pair this iPhone",
-                                        subtitle: "LISA is in your Mac's menu bar. Click the Lisa icon → “Pair iPhone…” — it shows a QR code to scan.")
-                        Label("No terminal needed.", systemImage: "menubar.rectangle")
-                            .font(.subheadline).foregroundStyle(Theme.accent).padding(.horizontal, 24)
+                        OnboardingTitle(title: "Open the pairing code on your Mac",
+                            subtitle: "In Lisa’s menu bar, choose Pair iPhone. Use the same Wi-Fi or Tailscale network on both devices.")
                         DisclosureGroup {
                             CopyCommandRow(command: pairCommand)
-                        } label: {
-                            Text("Prefer the terminal?").font(.caption).foregroundStyle(Theme.secondary)
-                        }
+                        } label: { Text("Using the terminal?") }
                         .padding(.horizontal, 24)
                     } else {
                         OnboardingTitle(title: "Pair this iPhone",
-                                        subtitle: "Keep LISA running on your Mac. Then, in a new terminal window, run this — it prints a QR code there.")
+                                        subtitle: "Keep Lisa running. Run this command in a new terminal window on your Mac to show the QR code.")
                         CopyCommandRow(command: pairCommand)
-                        Text("Only someone with this code can connect — and only over your Wi-Fi or tailnet.")
-                            .font(.caption).foregroundStyle(Theme.tertiary).padding(.horizontal, 24)
                     }
+                    Button {
+                        installing = true
+                        go(.install)
+                    } label: {
+                        HStack {
+                            Text("Need to install Lisa?")
+                            Spacer()
+                            Image(systemName: "chevron.right").font(.caption.bold())
+                        }.frame(minHeight: 44).consoleCard(padding: 10)
+                    }.buttonStyle(.plain).foregroundStyle(Theme.accent)
+                        .padding(.horizontal, 24).accessibilityIdentifier("setup.install")
                 }
-                .padding(.vertical, 24)
+                .padding(.vertical, 14)
             }
             VStack(spacing: 8) {
-                OnboardingPrimaryButton(title: "Scan the QR") { go(.scan) }
+                OnboardingPrimaryButton(title: "Scan the QR") { scanNote = nil; go(.scan) }
+                    .accessibilityIdentifier("setup.scan")
                 OnboardingSecondaryButton(title: "Paste link / enter manually") { openManual(.mac) }
             }
             .padding(.bottom, 24)
@@ -222,7 +216,7 @@ struct OnboardingFlow: View {
                     if app.applyPairing(value) { go(.connect) }
                     // Stay on the scanner and let them re-aim instead of yanking
                     // them into a form for a momentary mis-scan (A10/A11).
-                    else { scanNote = "That isn't a LISA pairing code — line it up and try again."; rescanToken += 1 }
+                    else { scanNote = String(localized: "That isn't a LISA pairing code — line it up and try again."); rescanToken += 1 }
                 },
                 onError: { reason in scanNote = reason; openManual(.mac) },
                 rescanToken: rescanToken
@@ -236,7 +230,7 @@ struct OnboardingFlow: View {
             .accessibilityHint("Scanning happens automatically. Use Paste link to type the code instead.")
             .accessibilityAddTraits(.updatesFrequently)
             VStack {
-                OnboardingTopBar(step: .scan, onSkip: skip)
+                OnboardingTopBar(step: .scan, steps: steps, back: { go(.pair) }, onSkip: skip)
                     .background(
                         LinearGradient(colors: [.black.opacity(0.55), .clear], startPoint: .top, endPoint: .bottom)
                             .ignoresSafeArea(edges: .top)
@@ -267,7 +261,7 @@ struct OnboardingFlow: View {
     // ── 6 · Connecting → Connected ──────────────────────────────
     private var connectScreen: some View {
         VStack(spacing: 0) {
-            OnboardingTopBar(step: .connect, onSkip: skip)
+            OnboardingTopBar(step: app.connectionMode == .cloud ? nil : .connect, steps: steps, onSkip: skip)
             ScrollableCenter {
               Group {
                 if verifying {
@@ -309,7 +303,7 @@ struct OnboardingFlow: View {
                     OnboardingSecondaryButton(title: action.label) { perform(action) }
                 }
                 // A cloud sign-in never went through the Mac pairing screens.
-                OnboardingSecondaryButton(title: "Back") { go(cloud ? .mode : .pair) }
+                OnboardingSecondaryButton(title: "Back") { go(cloud ? .welcome : .pair) }
             }
         }
     }
@@ -333,7 +327,7 @@ struct OnboardingFlow: View {
                             "LISA Cloud rejected the new session. Sign in again.")
                 case .serverError(let code):
                     return ("exclamationmark.triangle", "LISA Cloud returned an error",
-                            "LISA Cloud answered with HTTP \(code). Try again in a moment.")
+                            String(localized: "LISA Cloud answered with HTTP \(code). Try again in a moment."))
                 case .unreachable, .ok:
                     return ("wifi.exclamationmark", "Can't reach LISA Cloud",
                             "Check that this iPhone is online, then try again.")
@@ -343,21 +337,21 @@ struct OnboardingFlow: View {
             case .unauthorized:
                 return ("lock.trianglebadge.exclamationmark",
                         "Pairing was rejected",
-                        "That code may have expired or been revoked. Run `lisa pair` on your Mac again for a fresh QR, then re-scan.")
+                        "That code may have expired or been revoked. Reopen Pair iPhone on your Mac or run `lisa pair` again, then scan the new code.")
             case .serverError(let code):
                 return ("exclamationmark.triangle",
                         "Your Mac returned an error",
-                        "LISA answered with HTTP \(code). Make sure it's up to date, then try again.")
+                        String(localized: "LISA answered with HTTP \(code). Make sure it's up to date, then try again."))
             case .unreachable, .ok:
                 return ("wifi.exclamationmark",
                         "Can't reach your Mac",
-                        "• Is this iPhone on the same Wi-Fi as your Mac?\n• For a terminal install, did you start it with `--host 0.0.0.0`?\n• If macOS asked to allow incoming connections, choose Allow.\n• A Tailscale tailnet name works too.")
+                        "Rejoin the same Wi-Fi or Tailscale network as your Mac. Check that Lisa is running and permits incoming connections.")
             }
         }()
         VStack(spacing: 14) {
             Image(systemName: icon).font(.system(size: 52)).foregroundStyle(Theme.waiting)
-            Text(title).font(.title3.weight(.bold)).foregroundStyle(Theme.text)
-            Text(desc).font(.subheadline).foregroundStyle(Theme.secondary)
+            Text(LocalizedStringKey(title)).font(.title3.weight(.bold)).foregroundStyle(Theme.text)
+            Text(LocalizedStringKey(desc)).font(.subheadline).foregroundStyle(Theme.secondary)
                 .multilineTextAlignment(.center).padding(.horizontal, 28)
                 .fixedSize(horizontal: false, vertical: true)
         }

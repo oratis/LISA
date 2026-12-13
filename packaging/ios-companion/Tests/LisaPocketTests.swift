@@ -601,9 +601,30 @@ final class LisaPocketTests: XCTestCase {
         XCTAssertEqual(statusPhrase(session("mystery")), "idle")
     }
 
+    func testRoomSummaryNeverCountsAnUnavailableSourceAsEmpty() {
+        let inbox = RoomInbox(approvals: [], canApprove: true)
+        XCTAssertTrue(RoomBriefing(understanding: nil, inbox: inbox, sessions: []).caughtUp)
+        for snapshot in [
+            RoomBriefing(understanding: [], inbox: nil, sessions: []),
+            RoomBriefing(understanding: [], inbox: inbox, sessions: nil),
+            RoomBriefing(understanding: [], inbox: nil, sessions: [session("waiting")])
+        ] {
+            XCTAssertTrue(snapshot.partial)
+            XCTAssertFalse(snapshot.caughtUp)
+        }
+        let item = RoomRequest(id: "1", kind: "handoff", tool: "read", preview: "Verify", reason: "",
+                               purpose: nil, targets: [])
+        let result = RoomBriefing(understanding: nil, inbox: RoomInbox(approvals: [item], canApprove: false),
+                                  sessions: [session("waiting"), session("error")])
+        XCTAssertEqual(result.knownCount, 3)
+        XCTAssertFalse(result.partial)
+        XCTAssertFalse(result.caughtUp)
+    }
+
     func testOnboardingDottedSequence() {
         XCTAssertEqual(OnboardingStep.dotted, [.install, .start, .pair, .scan, .connect])
-        XCTAssertEqual(OnboardingStep.welcome.rawValue, 0)        // welcome/mode are pre-flow
+        XCTAssertEqual(OnboardingStep.direct, [.pair, .scan, .connect])
+        XCTAssertEqual(OnboardingStep.welcome.rawValue, 0)
         XCTAssertLessThan(OnboardingStep.install.rawValue, OnboardingStep.connect.rawValue)
     }
 

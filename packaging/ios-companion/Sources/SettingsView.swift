@@ -37,7 +37,7 @@ struct SettingsView: View {
                 Section {
                     Picker("Connect to", selection: Binding(
                         get: { app.connectionMode },
-                        set: { app.setConnectionMode($0) })) {
+                        set: { app.requestSwitch(to: $0) })) {
                         ForEach(ConnectionMode.allCases) { m in Text(LocalizedStringKey(m.label)).tag(m) }
                     }
                     .pickerStyle(.segmented)
