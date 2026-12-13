@@ -3,6 +3,9 @@ const githubCards = new Map();
 const githubSelections = new Map();
 let githubRefreshing = null;
 let githubRefreshQueued = null;
+// Card rendering can lag behind history and a just-finished turn. Only a
+// complete read from both APIs can rule out pending requests in this log.
+let connectorSnapshot = null;
 let githubHistoryDirty = false;
 let githubLastSession = '';
 const workspaceCards = new Map();
@@ -533,8 +536,9 @@ function githubRender(request, provider) {
 let connectorRetry;
 async function githubRefresh(attempt = 0) {
   const sid = window.lisaActiveSessionId;
-  if (!sid || !historyFetched) return;
+  if (!sid || !historyFetched || !browseConnectors) return;
   const generation = chatGeneration;
+  connectorSnapshot = null;
   // A status event can arrive during the initial catalog read, before
   // there is a waiting card to trigger polling. Coalesce it into one reread.
   if (githubRefreshing === generation) { githubRefreshQueued = generation; return; }
@@ -548,6 +552,8 @@ async function githubRefresh(attempt = 0) {
     ]);
     retry = catalog.status >= 500 || github.status >= 500;
     const data = catalog.ok ? await catalog.json() : {connectors:[], requests:[]};
+    const complete = github.ok && catalog.ok && Array.isArray(data.requests) && !data.unavailableProviders?.length;
+    if (!complete && catalog.ok && github.ok) retry = true;
     const entries = github.ok ? (await github.json()).requests.map(request => ({request,provider:'github'})) : [];
     entries.push(...(data.requests || []));
     if (sid !== window.lisaActiveSessionId || generation !== chatGeneration) return;
@@ -572,6 +578,8 @@ async function githubRefresh(attempt = 0) {
       }
       githubCards.set(key, { status: request.status, fingerprint });
     }
+    const pending = entries.some(({ request }) => !['completed', 'cancelled', 'expired'].includes(request.status));
+    if (complete || pending) connectorSnapshot = { generation, pending };
     if (githubHistoryDirty && !sendBtn.disabled) {
       githubHistoryDirty = false;
       window.lisaResetChatLog();
@@ -607,12 +615,11 @@ function updateCalendarStarter(apps) {
   renderChatEmpty();
 }
 
-function hasPendingConnection(message, files) {
+function needsConnectionConfirmation(message, files) {
   // /connectors [filter] is a side-effect-free lookup. Like browsing the
   // catalog, it does not supersede a waiting request (connectorCatalogReply).
   if (!files?.length && /^\/connectors(?:[ \t]+[^\r\n]{1,100})?$/i.test(message.trim())) return false;
-  return githubLastSession === activeSessionId && [...githubCards.values()].some(
-    card => ['waiting', 'authorizing', 'selecting', 'ready', 'resuming', 'failed'].includes(card.status));
+  return !!browseConnectors && (connectorSnapshot?.generation !== chatGeneration || connectorSnapshot.pending);
 }
 
 // The server cancels unfinished requests on a new turn. Confirm before the
@@ -643,6 +650,10 @@ function connectorDialog(title, contents, cancel, accept) {
   });
 }
 function confirmReplacingConnection() {
+  if (connectorSnapshot?.generation !== chatGeneration) {
+    return connectorDialog(tr('connector.statusUnknown'), [githubNode('p', tr('connector.supersede'))],
+      tr('connector.cancelPreview'), tr('connector.sendAnyway'));
+  }
   return connectorDialog(tr('connector.changeQuestion'), [githubNode('p', tr('connector.supersede'))],
     tr('connector.keep'), tr('connector.replace'));
 }

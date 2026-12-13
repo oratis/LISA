@@ -81,14 +81,18 @@ function stringList(v: unknown, field: string): Result<string[] | undefined> {
   return { ok: true, value: out };
 }
 
-export function parseScheduleSpec(v: unknown, ctx: ValidateContext): Result<ScheduleSpec> {
+export function parseScheduleSpec(
+  v: unknown,
+  ctx: ValidateContext,
+  kind?: Task["kind"],
+): Result<ScheduleSpec> {
   // A bare string is accepted as shorthand for { expr }.
   const spec = typeof v === "string" ? { expr: v } : v;
   if (!isObject(spec) || typeof spec.expr !== "string") return fail("schedule.expr is required");
   if (spec.tz !== undefined && typeof spec.tz !== "string")
     return fail("schedule.tz must be a string");
   const value: ScheduleSpec = { expr: spec.expr.trim(), ...(spec.tz ? { tz: spec.tz } : {}) };
-  const problem = validateSchedule(value, { cloud: ctx.cloud });
+  const problem = validateSchedule(value, { cloud: ctx.cloud, kind });
   return problem ? fail(problem) : { ok: true, value };
 }
 
@@ -382,7 +386,7 @@ export function parseNewTask(
     value.notify = body.notify as Task["notify"];
   }
   if (body.schedule !== undefined) {
-    const schedule = parseScheduleSpec(body.schedule, ctx);
+    const schedule = parseScheduleSpec(body.schedule, ctx, value.kind);
     if (!schedule.ok) return schedule;
     value.schedule = schedule.value;
   }
@@ -466,10 +470,15 @@ export function applyTaskEdit(task: Task, body: unknown, ctx: ValidateContext): 
   if (body.schedule !== undefined) {
     if (body.schedule === null) delete next.schedule;
     else {
-      const schedule = parseScheduleSpec(body.schedule, ctx);
+      const schedule = parseScheduleSpec(body.schedule, ctx, next.kind);
       if (!schedule.ok) return schedule.error;
       next.schedule = schedule.value;
     }
+  } else if (body.enabled === true && next.schedule) {
+    // A legacy or hand-edited schedule must pass the same checks on enable.
+    // Leaving a task switched off is always allowed.
+    const issue = validateSchedule(next.schedule, { cloud: ctx.cloud, kind: next.kind });
+    if (issue) return issue;
   }
   if (body.trigger !== undefined) {
     const trigger = parseTriggerSpec(body.trigger, ctx);

@@ -112,12 +112,32 @@ test("session and history share an opaque cache-free scope that changes with the
     assert.equal(history.headers.get("X-Lisa-Account-Scope"), scope);
     assert.equal(history.headers.get("cache-control"), "no-store");
     await history.text();
-    return scope;
+    return { scope: scope!, headers };
   }
-  assert.notEqual(
-    await readScope("scope-first@example.com"),
-    await readScope("scope-second@example.com"),
-  );
+  const first = await readScope("scope-first@example.com");
+  const second = await readScope("scope-second@example.com");
+  assert.notEqual(first.scope, second.scope);
+
+  // Simulate a cookie replaced in another tab after both history reads succeeded.
+  // Invalid JSON would give 400 if the request reached either body parser.
+  for (const route of ["/chat", "/api/voice/transcribe"]) {
+    const post = (scope: string) =>
+      fetch(base + route, {
+        method: "POST",
+        headers: {
+          ...second.headers,
+          "content-type": "application/json",
+          "X-Lisa-Account-Scope": scope,
+        },
+        body: "{",
+      });
+    for (const scope of [first.scope, "unscoped"]) {
+      const stale = await post(scope);
+      assert.equal(stale.status, 409);
+      assert.equal(((await stale.json()) as { error: string }).error, "account_changed");
+    }
+    assert.equal((await post(second.scope)).status, 400);
+  }
 });
 
 describe("sliding renewal (#484)", () => {

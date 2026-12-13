@@ -32,7 +32,14 @@ import { envelopeProblem } from "../tasks/envelope.js";
 import { disableTask, enableTask } from "../tasks/lifecycle.js";
 import type { TaskEngineEvent, TaskRunner } from "../tasks/runner.js";
 import { removeTask } from "../tasks/removal.js";
-import { createTask, getTask, listRuns, listTasks, loadRun, updateTask } from "../tasks/store.js";
+import {
+  createTask,
+  getTask,
+  listRuns,
+  listTasksWithStatus,
+  loadRun,
+  updateTask,
+} from "../tasks/store.js";
 import { isSafeId, type Task, type TaskRun } from "../tasks/types.js";
 import { defaultTimeZone, firstRun, isOneShot } from "../tasks/schedule.js";
 import { applyTaskEdit, parseNewTask, parseScheduleSpec } from "../tasks/validate.js";
@@ -178,7 +185,11 @@ export async function handleTasksApi(
     // ── collection ──
     if (parts.length === 0) {
       if (method === "GET") {
-        json(res, 200, { tasks: await listTasks() });
+        // Clients use this snapshot to reconcile writes with lost responses.
+        // A partial read cannot establish that a task was never created.
+        const { tasks, incomplete } = await listTasksWithStatus();
+        if (incomplete) json(res, 503, { error: "task_list_incomplete" });
+        else json(res, 200, { tasks });
         return true;
       }
       if (method === "POST") {
@@ -196,7 +207,12 @@ export async function handleTasksApi(
           json(res, 400, { error: "invalid_task", message: parsed.error });
           return true;
         }
-        if ((await listTasks()).length >= MAX_TASKS) {
+        const { tasks, incomplete } = await listTasksWithStatus();
+        if (incomplete) {
+          json(res, 503, { error: "task_list_incomplete" });
+          return true;
+        }
+        if (tasks.length >= MAX_TASKS) {
           json(res, 409, { error: "task_limit", message: `at most ${MAX_TASKS} tasks` });
           return true;
         }
@@ -371,7 +387,11 @@ export async function handleTasksApi(
         return true;
       }
       if (runId === undefined) {
-        json(res, 200, { runs: (await listRuns(task)).map(publicRun) });
+        // listRuns is best effort. Every retained id must have a readable
+        // checkpoint before we can report a complete (possibly empty) history.
+        const runs = await listRuns(task);
+        if (runs.length !== task.runs.length) json(res, 503, { error: "task_runs_incomplete" });
+        else json(res, 200, { runs: runs.map(publicRun) });
         return true;
       }
       // Only runs the task itself lists: a guessed id cannot read another file.

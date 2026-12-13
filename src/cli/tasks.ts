@@ -39,6 +39,7 @@ import { envelopeProblem } from "../tasks/envelope.js";
 import { disableTask, enableTask } from "../tasks/lifecycle.js";
 import type { TaskRunner } from "../tasks/runner.js";
 import { removeTask } from "../tasks/removal.js";
+import { validateSchedule } from "../tasks/schedule.js";
 import { getTask, listRuns, listTasks, loadRun, updateTask } from "../tasks/store.js";
 import {
   DEFAULT_APPROVAL_WAIT_MS,
@@ -263,6 +264,13 @@ export async function runTasksCommand(args: string[], io: TasksCommandIo = {}): 
   if (sub === "enable") {
     const task = await resolve(id, err);
     if (!task) return 2;
+    if (task.schedule) {
+      const issue = validateSchedule(task.schedule, { kind: task.kind, cloud: isCloud() });
+      if (issue) {
+        err(visible(issue));
+        return 2;
+      }
+    }
     // An envelope that cannot be shown as it is cannot be confirmed — or
     // switched on (#422 review NEW-1).
     const envelopeIssue = envelopeProblem(task.envelope);

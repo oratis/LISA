@@ -173,7 +173,7 @@ export function parseTask(raw: unknown, expectedId?: string): Parsed {
   // a newer build) must never reach the scheduler as a live task: it loads
   // switched off, saying why. Nothing is written until the user fixes it.
   if (task.schedule) {
-    const problem = validateSchedule(task.schedule);
+    const problem = validateSchedule(task.schedule, { kind: task.kind });
     if (problem && !task.activeRunId) {
       task.enabled = false;
       task.state = "paused";
@@ -277,7 +277,7 @@ export async function listTasks(): Promise<Task[]> {
   return (await listTasksWithStatus()).tasks;
 }
 
-/** Surfaces partial reads to the owner queue without changing listTasks callers. */
+/** Surfaces partial reads to the owner queue and API without changing listTasks callers. */
 export async function listTasksWithStatus(): Promise<{ tasks: Task[]; incomplete: boolean }> {
   let incomplete = false;
   let names: string[];
@@ -332,6 +332,10 @@ export async function createTask(input: NewTask, now = Date.now()): Promise<Task
   const envelope = input.envelope === undefined ? undefined : withKnownCategories(input.envelope);
   const envelopeIssue = envelopeProblem(envelope);
   if (envelopeIssue) throw new Error(envelopeIssue);
+  if (input.schedule) {
+    const issue = validateSchedule(input.schedule, { kind: input.kind });
+    if (issue) throw new Error(issue);
+  }
   const enabled = input.enabled ?? false;
   const task: Task = {
     id,

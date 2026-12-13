@@ -3026,6 +3026,36 @@ export async function startWebServer(opts: WebServerOptions): Promise<http.Serve
       }
     }
 
+    // A second tab can replace the session cookie while this page holds a
+    // draft. Check its opaque scope before reading or processing any uploads.
+    // Native and older clients that omit this precondition remain supported.
+    const readsChat =
+      req.method === "GET" && (url === "/session" || url.startsWith("/api/history"));
+    const writesChat =
+      req.method === "POST" && (url === "/chat" || url === "/api/voice/transcribe");
+    if (readsChat || writesChat) {
+      const scope =
+        accountUid && sessionSecret
+          ? crypto
+              .createHmac("sha256", sessionSecret)
+              .update("lisa-chat-scope:")
+              .update(accountUid)
+              .digest("hex")
+              .slice(0, 24)
+          : "unscoped";
+      if (readsChat) {
+        res.setHeader("Cache-Control", "no-store");
+        if (accountUid) res.setHeader("X-Lisa-Account-Scope", scope);
+      } else {
+        const expected = req.headers["x-lisa-account-scope"];
+        if (expected !== undefined && expected !== scope) {
+          res.writeHead(409, { "content-type": "application/json", "cache-control": "no-store" });
+          res.end(JSON.stringify({ error: "account_changed" }));
+          return;
+        }
+      }
+    }
+
     // Operator feature switches (cloud console). After the gate on purpose, so
     // only a caller that already authenticated reaches the admin policy. The
     // "paused" switch is enforced at inference admission, for every path.
@@ -5442,22 +5472,6 @@ self.addEventListener('fetch', (event) => {
 });
 `);
       return;
-    }
-
-    // A browser can change accounts in another tab while this page still
-    // holds an in-memory draft. Compare opaque, host-specific scopes on
-    // session/history responses without disclosing a uid or token.
-    if (req.method === "GET" && (url === "/session" || url.startsWith("/api/history"))) {
-      res.setHeader("Cache-Control", "no-store");
-      if (accountUid && sessionSecret) {
-        const scope = crypto
-          .createHmac("sha256", sessionSecret)
-          .update("lisa-chat-scope:")
-          .update(accountUid)
-          .digest("hex")
-          .slice(0, 24);
-        res.setHeader("X-Lisa-Account-Scope", scope);
-      }
     }
 
     if (req.method === "GET" && url === "/session") {

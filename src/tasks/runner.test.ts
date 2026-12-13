@@ -1399,10 +1399,18 @@ test("an invalid LISA_TZ is reported once, when the runner is built — not at i
 
 test("a schedule with no next occurrence pauses the task after its run, with a visible reason — it does not stay due", async () => {
   await withHome(async () => {
-    // 30 February: parses, never fires.
-    const task = await dueRoutine({ schedule: { expr: "cron:0 0 30 2 *", tz: "UTC" } });
+    // New tasks reject 30 February. Simulate a legacy schedule found on
+    // disk during a run, when the store must let the runner settle it.
+    const task = await dueRoutine();
     let clock = NOW;
-    const { provider, calls } = scripted([say("Ran once.")]);
+    const { provider, calls } = scripted([
+      async () => {
+        await updateTask(task.id, (t) => {
+          t.schedule = { expr: "cron:0 0 30 2 *", tz: "UTC" };
+        });
+        return say("Ran once.");
+      },
+    ]);
     const { notices, deliver } = collector();
     const runner = makeRunner({ provider, deliver, now: () => clock });
     for (let i = 0; i < 5; i++) {
@@ -1414,7 +1422,8 @@ test("a schedule with no next occurrence pauses the task after its run, with a v
     const t = (await getTask(task.id))!;
     assert.equal(t.state, "paused");
     assert.equal(t.enabled, false);
-    assert.match(t.pausedReason!, /never fires again/);
+    assert.match(t.pausedReason!, /No matching time/);
+    assert.match(notices.find((n) => n.kind === "task_needs_you")!.summary, /never fires again/);
     assert.equal(t.nextRunAt, undefined);
     assert.deepEqual(notices.map((n) => n.kind).sort(), ["task_needs_you", "task_result"]);
   });

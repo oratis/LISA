@@ -774,6 +774,7 @@ const LISA_STRINGS = {
     'tasks.queuedOnEnable': 'Queued immediately on enable.',
     'tasks.calculating': 'Checking time…',
     'tasks.mustRepeat': 'Routines must repeat.',
+    'tasks.onceOnly': 'For a one-off task, leave the schedule blank or use at: followed by a date and time.',
     'tasks.previewError': 'Could not calculate a time. Check the schedule and time zone.',
     'tasks.required': 'Enter a name and instructions.',
     'tasks.invalidUrl': 'Use an HTTP(S) URL with no credentials.',
@@ -871,6 +872,8 @@ const LISA_STRINGS = {
     'connector.exampleInfo': 'This only adds text to your draft. Sending may prompt you to choose what to share.',
     'connector.exampleAuthorized': 'Sending may use the access you already granted.',
     'connector.changeQuestion': 'Cancel the pending request?',
+    'connector.statusUnknown': 'Connection status is unavailable',
+    'connector.sendAnyway': 'Send anyway',
     'connector.supersede': 'Sending this message cancels unfinished connection requests in this conversation.',
     'connector.keep': 'Keep connecting',
     'connector.replace': 'Cancel request and send',
@@ -1623,6 +1626,7 @@ const LISA_STRINGS = {
     'tasks.queuedOnEnable': '启用后立即排队。',
     'tasks.calculating': '正在计算时间…',
     'tasks.mustRepeat': '定时任务需要重复计划。',
+    'tasks.onceOnly': '一次性任务的计划请留空，或用 at: 指定日期和时间。',
     'tasks.previewError': '无法计算运行时间，请检查计划和时区。',
     'tasks.required': '请填写任务名称和要求。',
     'tasks.invalidUrl': '请使用不包含账号或密码的 HTTP(S) 网页地址。',
@@ -1720,6 +1724,8 @@ const LISA_STRINGS = {
     'connector.exampleInfo': '这里只会追加草稿。发送后，按提示确认访问范围。',
     'connector.exampleAuthorized': '发送后可使用已授权的资源。',
     'connector.changeQuestion': '取消等待连接的问题？',
+    'connector.statusUnknown': '暂时无法确认连接状态',
+    'connector.sendAnyway': '仍然发送',
     'connector.supersede': '发送新消息会取消这段对话中尚未完成的连接请求。',
     'connector.keep': '继续连接',
     'connector.replace': '取消请求并发送',
@@ -1833,7 +1839,11 @@ document.querySelectorAll('#navList [data-view]').forEach(function (item) {
 
 
 // ── Attached files state ──────────────────────────────────────────
-let pendingFiles = []; // Array of {name, mediaType, data (base64)}
+// The active text lives in the textarea. Keep a stable draft object when
+// switching sessions so late captures can still update the original draft.
+// Sending or forgetting a draft replaces the object and retires its callbacks.
+function newChatDraft() { return { text: '', files: [] }; }
+let composerDraft = newChatDraft();
 
 function readFileAsBase64(file) {
   return new Promise((resolve, reject) => {
@@ -1863,14 +1873,15 @@ function inferMediaType(file) {
 // lisaAttachImage adds an already-encoded {name,mediaType,data} object to
 // the pending attachments — used by both the in-page 📷 button and the
 // native global hotkey (Lisa.app calls lisaCaptureAndAttach via JS bridge).
-window.lisaAttachImage = function (file) {
+window.lisaAttachImage = function (file, draft = composerDraft) {
   if (!file || !file.data) return;
-  pendingFiles.push({
+  draft.files.push({
     name: file.name || 'screenshot.png',
     mediaType: file.mediaType || 'image/png',
     data: file.data,
     ...(file.context ? { context: file.context, includeContext: false } : {}),
   });
+  if (draft !== composerDraft) return;
   renderAttachPreview();
   try { input.focus(); } catch (_) {}
 };
@@ -1922,6 +1933,8 @@ let capturing = false;
 window.lisaCaptureAndAttach = async function (mode, includeContext) {
   if (capturing) return false;
   capturing = true;
+  const draft = composerDraft;
+  const sid = activeSessionId;
   const btn = document.getElementById('plusBtn');
   if (btn) btn.classList.add('flash');
   try {
@@ -1936,7 +1949,8 @@ window.lisaCaptureAndAttach = async function (mode, includeContext) {
     }
     const data = await res.json();
     if (data.cancelled || !data.file) return false;
-    window.lisaAttachImage(data.file);
+    if (draft !== composerDraft && sessionDrafts.get(sid) !== draft) return false;
+    window.lisaAttachImage(data.file, draft);
     return true;
   } catch (err) {
     console.warn('[vision] capture error:', err);
@@ -1970,7 +1984,7 @@ function attachmentPreviewUrl(f) {
 }
 function releaseAttachmentPreviews() {
   for (const [f, url] of attachmentUrls) {
-    if (pendingFiles.includes(f)) continue;
+    if (composerDraft.files.includes(f)) continue;
     URL.revokeObjectURL(url);
     attachmentUrls.delete(f);
   }
@@ -1978,7 +1992,7 @@ function releaseAttachmentPreviews() {
 function renderAttachPreview() {
   releaseAttachmentPreviews();
   attachPreview.innerHTML = '';
-  pendingFiles.forEach((f, i) => {
+  composerDraft.files.forEach((f, i) => {
     const chip = document.createElement('span');
     chip.className = 'attach-chip';
     chip.title = f.name;
@@ -2016,7 +2030,7 @@ function renderAttachPreview() {
     rm.setAttribute('aria-label', tr('attachment.remove', { name: f.name }));
     rm.title = tr('attachment.remove', { name: f.name });
     rm.onclick = () => {
-      pendingFiles.splice(i, 1);
+      composerDraft.files.splice(i, 1);
       renderAttachPreview();
       const buttons = attachPreview.querySelectorAll('.attach-rm');
       if (buttons.length) buttons[Math.min(i, buttons.length - 1)].focus();
@@ -2092,7 +2106,7 @@ function showAttachmentImage(file) {
 }
 
 fileInput.addEventListener('change', async () => {
-  const files = pendingFiles;
+  const files = composerDraft.files;
   for (const file of fileInput.files) {
     const data = await readFileAsBase64(file);
     files.push({ name: file.name, mediaType: inferMediaType(file), data });
@@ -2142,11 +2156,7 @@ if (pmShotEl) {
 // permission (browser-native).
 const recordBtnEl = document.getElementById('recordBtn');
 let mediaRecorder = null;
-let recordedChunks = [];
-let recordStream = null;
-// 'dictation' (default): polish speech → composer for you to edit + send.
-// 'summary' (long-press 🎙): the original record→Lisa-summarizes flow.
-let recordMode = 'dictation';
+let requestingMic = false;
 
 function pickAudioMime() {
   const prefs = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg'];
@@ -2156,76 +2166,76 @@ function pickAudioMime() {
   return '';
 }
 
-async function startRecording() {
+async function startRecording(mode) {
+  if (requestingMic || mediaRecorder) return;
   if (!navigator.mediaDevices || !window.MediaRecorder) {
     el('div', 'err', '[voice] recording not supported in this browser');
     return;
   }
+  // Pin the draft before the browser's permission prompt can yield.
+  const draft = composerDraft;
+  const generation = chatGeneration;
+  const sid = activeSessionId;
+  requestingMic = true;
+  let stream;
   try {
-    recordStream = await navigator.mediaDevices.getUserMedia({ audio: true });
-  } catch (err) {
-    el('div', 'err', '[voice] microphone access denied or unavailable');
+    stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+  } catch {
+    if (draft === composerDraft) el('div', 'err', '[voice] microphone access denied or unavailable');
     return;
+  } finally {
+    requestingMic = false;
   }
+  const stopTracks = () => stream.getTracks().forEach(t => t.stop());
+  if (draft !== composerDraft || generation !== chatGeneration) { stopTracks(); return; }
   const mimeType = pickAudioMime();
-  recordedChunks = [];
-  mediaRecorder = mimeType ? new MediaRecorder(recordStream, { mimeType }) : new MediaRecorder(recordStream);
-  mediaRecorder.addEventListener('dataavailable', (e) => { if (e.data && e.data.size > 0) recordedChunks.push(e.data); });
-  mediaRecorder.addEventListener('stop', () => { void finishRecording(); });
-  mediaRecorder.start();
+  const chunks = [];
+  const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+  recorder.addEventListener('dataavailable', e => { if (e.data?.size) chunks.push(e.data); });
+  recorder.addEventListener('stop', () => {
+    stopTracks();
+    mediaRecorder = null;
+    if (recordBtnEl) { recordBtnEl.classList.remove('recording'); recordBtnEl.textContent = '🎙'; recordBtnEl.title = 'Dictate — speak and Lisa drops polished text in the box (hold to record a summary)'; }
+    const blob = new Blob(chunks, { type: recorder.mimeType || 'audio/webm' });
+    if (blob.size) void finishRecording(blob, mode, draft, sid, generation);
+  });
+  recorder.start();
+  mediaRecorder = recorder;
   if (recordBtnEl) { recordBtnEl.classList.add('recording'); recordBtnEl.textContent = '⏹'; recordBtnEl.title = 'Stop recording'; }
 }
 
-function stopRecordingTracks() {
-  if (recordStream) { recordStream.getTracks().forEach((t) => t.stop()); recordStream = null; }
-  if (recordBtnEl) { recordBtnEl.classList.remove('recording'); recordBtnEl.textContent = '🎙'; recordBtnEl.title = 'Dictate — speak and Lisa drops polished text in the box (hold to record a summary)'; }
-}
-
-async function finishRecording() {
-  const mime = (mediaRecorder && mediaRecorder.mimeType) || 'audio/webm';
-  stopRecordingTracks();
-  const mode = recordMode;
-  const blob = new Blob(recordedChunks, { type: mime });
-  recordedChunks = [];
-  if (blob.size === 0) return;
-  // Transient status line: dictation polishes; summary transcribes.
-  const pending = el('div', 'thinking', mode === 'dictation' ? '⋯ transcribing + polishing' : '⋯ transcribing recording');
+async function finishRecording(blob, mode, draft, sid, generation) {
+  const available = () => draft === composerDraft || sessionDrafts.get(sid) === draft;
+  if (!available()) return;
+  const pending = draft === composerDraft && el('div', 'thinking', mode === 'dictation' ? '⋯ transcribing + polishing' : '⋯ transcribing recording');
   try {
     const data = await blobToBase64(blob);
-    const res = await fetch('/api/voice/transcribe', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ data, mediaType: mime, mode }),
-    });
+    if (!available()) return;
+    const res = await postComposer('/api/voice/transcribe', { data, mediaType: blob.type, mode });
+    if (!res) return;
     const out = await res.json();
-    if (pending) pending.remove();
-    if (!res.ok || out.error) {
-      el('div', 'err', '[voice] ' + (out.error || ('HTTP ' + res.status)));
-      return;
-    }
-    if (mode === 'dictation') {
-      // Typeless-style: drop the polished text into the composer (cursor at end)
-      // for you to review and send. Never auto-sends. Appends if you'd already
-      // started typing.
-      const text = (out.text || out.transcript || '').trim();
-      if (!text) { el('div', 'err', '[voice] (nothing dictated)'); return; }
-      const existing = input.value.trimEnd();
-      input.value = existing ? existing + '\n' + text : text;
-      try { input.dispatchEvent(new Event('input', { bubbles: true })); } catch (_) {}
-      try { input.focus(); input.setSelectionRange(input.value.length, input.value.length); } catch (_) {}
-      return;
-    }
-    // summary mode: hand the transcript to Lisa with a summarize framing.
-    const transcript = (out.transcript || '').trim();
-    if (!transcript) { el('div', 'err', '[voice] (empty transcript)'); return; }
-    const framed =
+    if (!available()) return;
+    if (!res.ok || out.error) throw new Error(out.error || ('HTTP ' + res.status));
+    const summary = mode === 'summary';
+    const text = (summary ? out.transcript || '' : out.text || out.transcript || '').trim();
+    if (!text) throw new Error(summary ? '(empty transcript)' : '(nothing dictated)');
+    const message = summary ?
       "I just recorded some audio. Here's the transcript — please give me a clear, " +
       "useful summary (key points, decisions, action items if any), then I might ask follow-ups.\n\n" +
-      "--- transcript ---\n" + transcript;
-    send(framed);
+      "--- transcript ---\n" + text : text;
+    // Preserve pending work in its own session. Auto-send a summary only
+    // while that same empty composer has remained open throughout.
+    const active = draft === composerDraft;
+    const existing = (active ? input.value : draft.text).trimEnd();
+    const combined = existing ? existing + '\n' + message : message;
+    if (!active) { draft.text = combined; return; }
+    window.lisaPrefillComposer(combined);
+    if (summary && generation === chatGeneration && !existing && !draft.files.length &&
+        !window.LisaExpressions.selected() && historyFetched && !sendBtn.disabled) void send(message);
   } catch (err) {
+    if (draft === composerDraft) el('div', 'err', '[voice] ' + (err && err.message ? err.message : 'transcription failed'));
+  } finally {
     if (pending) pending.remove();
-    el('div', 'err', '[voice] ' + (err && err.message ? err.message : 'transcription failed'));
   }
 }
 
@@ -2259,10 +2269,9 @@ if (recordBtnEl) {
       longPress = false;
       return;
     }
-    recordMode = longPress ? 'summary' : 'dictation';
+    const mode = longPress ? 'summary' : 'dictation';
     longPress = false;
-    if (recordBtnEl) recordBtnEl.title = recordMode === 'summary' ? 'Recording for summary — click to stop' : 'Dictating — click to stop';
-    void startRecording();
+    void startRecording(mode);
   });
 }
 
@@ -2270,7 +2279,7 @@ if (recordBtnEl) {
 
 // Paste-to-attach: when the user has copied an image (screenshot,
 // image from a webpage, etc.) and presses ⌘V, pull the image off the
-// clipboard and add it to pendingFiles — same path the file picker
+// clipboard and add it to composerDraft.files — same path the file picker
 // uses. Plain-text paste falls through to default behavior.
 //
 // We listen at the DOCUMENT level so paste works whether the textarea
@@ -2311,7 +2320,7 @@ async function handlePastedClipboard(ev) {
   // Keep focus on the textarea so the user can keep typing right after.
   try { input.focus(); } catch (_) {}
 
-  const files = pendingFiles;
+  const files = composerDraft.files;
   for (const [file, mediaType] of fileMap) {
     try {
       const data = await readFileAsBase64(file);
@@ -2458,7 +2467,7 @@ if (composerControls) void composerControls.refresh().catch(e => lisaBanner(e.me
 const sessionDrafts = new Map();
 function forgetChatDrafts() {
   sessionDrafts.clear();
-  pendingFiles = [];
+  composerDraft = newChatDraft();
   input.value = '';
   renderAttachPreview();
 }
@@ -2471,11 +2480,11 @@ function appendComposerExample(message) {
 }
 function setActiveSessionUI(id) {
   if (activeSessionId && activeSessionId !== id) {
-    sessionDrafts.set(activeSessionId, { text: input.value, files: pendingFiles });
-    const draft = sessionDrafts.get(id);
+    composerDraft.text = input.value;
+    sessionDrafts.set(activeSessionId, composerDraft);
+    composerDraft = sessionDrafts.get(id) || newChatDraft();
     sessionDrafts.delete(id);
-    input.value = draft?.text || '';
-    pendingFiles = draft?.files || [];
+    input.value = composerDraft.text;
     input.dispatchEvent(new Event('input'));
     renderAttachPreview();
   }
@@ -3357,6 +3366,31 @@ function showHistoryStatus(loading) {
   if (!historyFetched) populateHistorySwitch();
 }
 
+function reloadChatAccount() {
+  // Invalidate callbacks before navigating. Even a stale stream must not
+  // unlock a composer belonging to an account that is no longer signed in.
+  chatGeneration++;
+  historyFetched = false;
+  historyRequest = null;
+  sendBtn.disabled = true;
+  forgetChatDrafts();
+  log.replaceChildren();
+  location.reload();
+}
+
+async function postComposer(url, payload) {
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'X-Lisa-Account-Scope': historyAccountScope ?? 'unscoped' },
+    body: JSON.stringify(payload),
+  });
+  if (res.status === 401 || (res.status === 409 && (await res.clone().json().catch(() => null))?.error === 'account_changed')) {
+    reloadChatAccount();
+    return null;
+  }
+  return res;
+}
+
 async function loadHistoryPage() {
   if (historyRequest || historyExhausted) return;
   const request = { sid: activeSessionId, generation: chatGeneration, page: historyPage };
@@ -3373,10 +3407,7 @@ async function loadHistoryPage() {
     if (historyAccountScope !== undefined && (res.ok || scope) && scope !== historyAccountScope) {
       // Rebuild the authenticated document instead of mixing the old account's
       // drafts, open tools and selections with the new account's history.
-      forgetChatDrafts();
-      sendBtn.disabled = true;
-      historyRequest = null;
-      location.reload();
+      reloadChatAccount();
       throw new Error('Account changed');
     }
     if (!res.ok) throw new Error('History unavailable');
@@ -4368,10 +4399,14 @@ function previewInput(name, input) {
 async function send(message) {
   // Voice summaries can also reach this path while history is unavailable.
   if (sendBtn.disabled || !historyFetched) { appendComposerExample(message); return; }
-  if (hasPendingConnection(message, pendingFiles)) {
+  if (needsConnectionConfirmation(message, composerDraft.files)) {
     const generation = chatGeneration;
-    const draft = input.value;
-    if (!await confirmReplacingConnection() || generation !== chatGeneration || sendBtn.disabled || draft !== input.value) return;
+    const draft = composerDraft;
+    const text = input.value;
+    const files = draft.files.slice();
+    if (!await confirmReplacingConnection() || generation !== chatGeneration || sendBtn.disabled ||
+        draft !== composerDraft || text !== input.value || files.length !== draft.files.length ||
+        files.some((file, i) => file !== draft.files[i])) return;
   }
   const expression = window.LisaExpressions.take();
   input.value = '';
@@ -4379,12 +4414,12 @@ async function send(message) {
   el('div', 'role you', 'YOU');
   if (message || !expression) el('span', 'msg', message || '(attachment)');
   if (expression) log.append(window.LisaExpressions.create(expression, true, 'user'));
-  if (pendingFiles.length) {
-    const names = pendingFiles.map(f => f.name).join(', ');
+  if (composerDraft.files.length) {
+    const names = composerDraft.files.map(f => f.name).join(', ');
     el('span', 'msg attach-label', '📎 ' + names);
   }
-  const filesToSend = filesForSend(pendingFiles);
-  pendingFiles = [];
+  const filesToSend = filesForSend(composerDraft.files);
+  composerDraft = newChatDraft();
   renderAttachPreview();
   maybeOfferKbIngest(message);
   await runChat(message, filesToSend, expression);
@@ -4445,7 +4480,7 @@ function showError(detail, message, filesToSend, expression) {
   retry.textContent = tr('err.retry');
   retry.addEventListener('click', async () => {
     if (sendBtn.disabled) return;
-    if (hasPendingConnection(message, filesToSend) && !await confirmReplacingConnection()) return;
+    if (needsConnectionConfirmation(message, filesToSend) && !await confirmReplacingConnection()) return;
     if (sendBtn.disabled || !block.isConnected) return;
     block.remove();
     runChat(message, filesToSend, expression);
@@ -4509,11 +4544,10 @@ async function runChat(message, filesToSend, expression) {
     showError(detail, message, filesToSend, expression);
   };
   try {
-    const res = await fetch('/chat', {
-      method: 'POST',
-      headers: {'content-type': 'application/json'},
-      body: JSON.stringify({message, files: filesToSend, sessionId: sid, expressions: true, expression, controls: await composerControls?.forTurn(sid)}),
+    const res = await postComposer('/chat', {
+      message, files: filesToSend, sessionId: sid, expressions: true, expression, controls: await composerControls?.forTurn(sid),
     });
+    if (!res) return;
     if (!res.ok) throw new Error(await res.text() || ('HTTP ' + res.status));
     const reader = res.body.getReader();
     const decoder = new TextDecoder();
@@ -4621,7 +4655,7 @@ async function runChat(message, filesToSend, expression) {
 form.addEventListener('submit', (ev) => {
   ev.preventDefault();
   const msg = input.value.trim();
-  if (!sendBtn.disabled && (msg || pendingFiles.length || window.LisaExpressions.selected())) send(msg);
+  if (!sendBtn.disabled && (msg || composerDraft.files.length || window.LisaExpressions.selected())) send(msg);
 });
 
 input.addEventListener('keydown', (ev) => {

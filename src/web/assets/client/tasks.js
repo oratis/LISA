@@ -10,6 +10,7 @@
   let runsGeneration = 0;
   let previewTimer;
   let previewGeneration = 0;
+  let previewRejected = false;
   let dialog;
   let form;
   let needsRefresh = false;
@@ -97,7 +98,7 @@
     const result = await request(taskPath(id) + '/runs');
     if (generation !== runsGeneration || state.selectedId !== id) return;
     const runs = result.data?.runs;
-    if (!result.ok || !Array.isArray(runs) || !runs.every(run =>
+    if (!result.ok || result.data?.incomplete || !Array.isArray(runs) || !runs.every(run =>
       run && typeof run.id === 'string' && typeof run.state === 'string' &&
       (!run.taskId || run.taskId === id))) {
       state.runsError = true;
@@ -127,7 +128,7 @@
         const response = await request('/api/tasks');
         if (generation !== listGeneration) return;
         const tasks = response.data?.tasks;
-        if (response.ok && Array.isArray(tasks) && tasks.every(task => task &&
+        if (response.ok && !response.data?.incomplete && Array.isArray(tasks) && tasks.every(task => task &&
             typeof task.id === 'string' && typeof task.title === 'string' && typeof task.state === 'string')) {
           state.tasks = tasks;
           state.uncertain = false;
@@ -216,7 +217,7 @@
       <div id="taskSchedule" class="task-fields">
         <label>${tr('tasks.repeat')}<select id="taskRepeatInput">${options(repeat)}</select></label>
         <label>${tr('tasks.time')}<input id="taskTimeInput" type="time" value="09:00" required></label>
-        <label><span id="taskExprLabel"></span><input id="taskScheduleInput" placeholder="weekdays:09:00 / every:1h"></label>
+        <label><span id="taskExprLabel"></span><input id="taskScheduleInput"></label>
         <label>${tr('tasks.zone')}
           <input id="taskTzInput" value="${esc(zone)}" list="taskZones" placeholder="${tr('tasks.hostZone')}">
           <datalist id="taskZones">${['Asia/Shanghai', 'Asia/Tokyo', 'Europe/London', 'America/New_York', 'America/Los_Angeles', 'UTC'].map(z => `<option value="${z}"></option>`).join('')}</datalist>
@@ -266,6 +267,8 @@
     show('#taskScheduleInput', !watcher && custom);
     show('#taskTzInput', !watcher);
     form.querySelector('#taskScheduleInput').required = routine;
+    form.querySelector('#taskScheduleInput').placeholder = kind === 'oneoff'
+      ? 'at:2030-01-01T09:00:00Z' : 'weekdays:09:00 / every:1h';
     form.querySelector('#taskExprLabel').textContent = routine ?
       tr('tasks.repeating') : tr('tasks.optionalSchedule');
     form.querySelector('#tasksFormErr').textContent = '';
@@ -292,8 +295,15 @@
     return data.dueNow ? tr('tasks.dueNow')
       : formatTime(data.nextRunAt, data.timeZone) + ' · ' + data.timeZone;
   }
+  function scheduleKindError(kind, schedule) {
+    const once = schedule && /^at:/i.test(schedule.expr);
+    if (kind === 'routine' && (!schedule || once)) return tr('tasks.mustRepeat');
+    if (kind === 'oneoff' && schedule && !once) return tr('tasks.onceOnly');
+    return '';
+  }
   function updateSchedulePreview() {
     clearTimeout(previewTimer);
+    previewRejected = false;
     const generation = ++previewGeneration;
     const target = form.querySelector('#taskPreview');
     const label = form.querySelector('#taskPreviewLabel');
@@ -307,13 +317,19 @@
         : tr('tasks.queuedOnEnable');
       return;
     }
+    const problem = scheduleKindError(kind, schedule);
+    if (problem) {
+      target.textContent = problem;
+      return;
+    }
     target.textContent = tr('tasks.calculating');
     previewTimer = setTimeout(async () => {
-      const { data, ok } = await request('/api/tasks/schedule-preview', 'POST', schedule);
+      const { data, ok, status } = await request('/api/tasks/schedule-preview', 'POST', schedule);
       if (generation !== previewGeneration || !target.isConnected) return;
-      target.textContent = ok && Number.isFinite(data?.nextRunAt)
-        ? kind === 'routine' && data.oneShot ? tr('tasks.mustRepeat') : previewText(data)
-        : tr('tasks.previewError');
+      // Only a validation rejection rules out saving. Create also validates
+      // the schedule if the preview is pending or the network failed.
+      previewRejected = status === 400;
+      target.textContent = ok && Number.isFinite(data?.nextRunAt) ? previewText(data) : tr('tasks.previewError');
     }, 180);
   }
 
@@ -324,9 +340,9 @@
     if (!title || !instruction) throw new Error(tr('tasks.required'));
     const body = { title, kind, instruction };
     const schedule = scheduleForForm();
-    if (kind === 'routine' && (!schedule || /^at:/i.test(schedule.expr))) {
-      throw new Error(tr('tasks.mustRepeat'));
-    }
+    const problem = scheduleKindError(kind, schedule);
+    if (problem) throw new Error(problem);
+    if (previewRejected) throw new Error(tr('tasks.previewError'));
     if (schedule) body.schedule = schedule;
     if (kind === 'watcher') {
       const url = new URL(value('#taskUrlInput'));

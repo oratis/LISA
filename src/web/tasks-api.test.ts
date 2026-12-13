@@ -8,7 +8,7 @@ import { homeForUid, homeScope } from "../paths.js";
 import type { Provider } from "../providers/types.js";
 import { pauseTask } from "../tasks/lifecycle.js";
 import { TaskRunner, type TaskEngineEvent } from "../tasks/runner.js";
-import { updateTask } from "../tasks/store.js";
+import { createRun, updateTask } from "../tasks/store.js";
 import { handleTasksApi, MAX_TASKS, TASK_BODY_LIMIT } from "./tasks-api.js";
 
 // One server, three "editions" selected per request by header:
@@ -155,6 +155,7 @@ test("schedule previews use the host clock and tenant limits without creating or
   assert.equal(new Date(next.body.nextRunAt).getUTCHours(), 8);
   assert.equal(next.body.oneShot, false);
   assert.equal((await api("POST", path, { expr, tz: "Not/AZone" })).status, 400);
+  assert.equal((await api("POST", path, { expr: "cron:0 9 31 2 *" })).status, 400);
   assert.equal((await api("POST", path, { expr: "every:5m" }, cloudUser("preview"))).status, 400);
   assert.equal((await api("POST", path, { expr }, cloudUser("preview", false))).status, 403);
   assert.deepEqual(await api("GET", "/api/tasks"), before);
@@ -163,6 +164,40 @@ test("schedule previews use the host clock and tenant limits without creating or
 });
 
 describe("tasks API — CRUD", () => {
+  test("partial task and run reads fail until the disk snapshot is complete", async () => {
+    const { task } = (await api("POST", "/api/tasks", routine)).body;
+    const endpoint = `/api/tasks/${task.id}`;
+    const badFile = path.join(home, "tasks", "t_unreadable.json");
+    fs.mkdirSync(badFile);
+    try {
+      const list = await api("GET", "/api/tasks");
+      assert.deepEqual(list, { status: 503, body: { error: "task_list_incomplete" } });
+      assert.equal((await api("POST", "/api/tasks", routine)).status, 503);
+    } finally {
+      fs.rmdirSync(badFile);
+    }
+    assert.equal((await api("GET", "/api/tasks")).status, 200);
+    assert.deepEqual((await api("GET", endpoint + "/runs")).body, { runs: [] });
+    const run = await createRun(task.id);
+    const log = path.join(home, "tasks", "runs", task.id, run.id + ".jsonl");
+    const bytes = fs.readFileSync(log);
+    fs.unlinkSync(log);
+    try {
+      const incomplete = { status: 503, body: { error: "task_runs_incomplete" } };
+      assert.deepEqual(await api("GET", endpoint + "/runs"), incomplete);
+      await createRun(task.id);
+      fs.mkdirSync(log);
+      assert.deepEqual(await api("GET", endpoint + "/runs"), incomplete);
+      fs.rmdirSync(log);
+      fs.writeFileSync(log, "{torn");
+      assert.deepEqual(await api("GET", endpoint + "/runs"), incomplete);
+      fs.writeFileSync(log, bytes);
+      assert.equal((await api("GET", endpoint + "/runs")).body.runs.length, 2);
+    } finally {
+      await api("DELETE", endpoint);
+    }
+  });
+
   test("create → list → get → edit → enable → disable → delete", async () => {
     const created = await api("POST", "/api/tasks", routine);
     assert.equal(created.status, 201);
@@ -318,6 +353,8 @@ describe("tasks API — validation and limits", () => {
       /needs a schedule/,
     ],
     ["bad schedule", { ...routine, schedule: "hourly" }, /unrecognised schedule/],
+    ["impossible date", { ...routine, schedule: "cron:0 9 31 2 *" }, /No matching time/],
+    ["recurring one-off", { ...routine, kind: "oneoff", schedule: "every:1h" }, /one-off/],
     ["too frequent", { ...routine, schedule: "every:1m" }, /at least 5 minutes/],
     ["bad tz", { ...routine, schedule: { expr: "daily:09:00", tz: "Mars/Olympus" } }, /time zone/],
     ["routine with at:", { ...routine, schedule: "at:2030-01-01T00:00:00Z" }, /use kind "oneoff"/],
@@ -382,6 +419,7 @@ describe("tasks API — validation and limits", () => {
     const id = body.task.id as string;
     for (const [patch, pattern] of [
       [{ schedule: "every:10s" }, /unrecognised/],
+      [{ schedule: "cron:0 9 31 2 *", enabled: true }, /No matching time/],
       [{ id: "t_somethingelse" }, /not an editable field/],
       [{ state: "succeeded" }, /not an editable field/],
       [{ runs: [] }, /not an editable field/],
@@ -395,6 +433,30 @@ describe("tasks API — validation and limits", () => {
     assert.deepEqual((await api("GET", `/api/tasks/${id}`)).body.task, body.task);
     assert.equal((await api("PATCH", "/api/tasks/t_doesnotexist", { title: "x" })).status, 404);
     await api("DELETE", `/api/tasks/${id}`);
+  });
+
+  test("legacy impossible schedules and recurring one-offs stay off until corrected", async () => {
+    for (const [kind, expr, fix] of [
+      ["routine", "cron:0 9 31 2 *", "every:1h"],
+      ["oneoff", "every:1h", "at:2030-01-01T09:00:00Z"],
+    ]) {
+      const bad = { ...routine, kind, schedule: { expr }, enabled: true };
+      assert.equal((await api("POST", "/api/tasks", bad)).status, 400);
+      const { task } = (await api("POST", "/api/tasks", routine)).body;
+      const file = path.join(home, "tasks", task.id + ".json");
+      const legacy = JSON.stringify({ ...task, ...bad });
+      fs.writeFileSync(file, legacy);
+      const endpoint = `/api/tasks/${task.id}`;
+      assert.equal((await api("GET", endpoint)).body.task.enabled, false);
+      assert.equal((await api("PATCH", endpoint, { enabled: true })).status, 400);
+      assert.equal(fs.readFileSync(file, "utf8"), legacy);
+      assert.equal((await api("PATCH", endpoint, { enabled: false })).status, 200);
+      const fixed = await api("PATCH", endpoint, { enabled: true, schedule: fix });
+      assert.equal(fixed.status, 200);
+      assert.equal(fixed.body.task.enabled, true);
+      assert.ok(Number.isFinite(fixed.body.task.nextRunAt));
+      await api("DELETE", endpoint);
+    }
   });
 
   test("state-changing requests must be application/json (CSRF guard), body or not", async () => {

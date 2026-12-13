@@ -129,6 +129,178 @@ test("an account change during recovery clears drafts and opens a fresh authenti
   await expect(page.locator("#input")).toHaveValue("");
 });
 
+test("a cookie change after successful history rejects a stale draft and files before processing", async ({
+  page,
+}) => {
+  const calls = lisa.stub!.requestCount;
+  // The first document sees a signed-in account. For the POST and the reload
+  // the real test server sees its normal, unscoped local session.
+  for (const route of ["**/session", "**/api/history?*"]) {
+    await page.route(
+      route,
+      async (request) => {
+        const response = await request.fetch();
+        await request.fulfill({
+          response,
+          headers: { ...response.headers(), "x-lisa-account-scope": "old-account" },
+        });
+      },
+      { times: 1 },
+    );
+  }
+  await page.goto(lisa.baseURL);
+  await expect(page.locator('[data-starter="calendar"]')).toBeVisible();
+  await page.locator("#input").fill("旧账号的草稿");
+  await page.locator("#fileInput").setInputFiles({
+    name: "private.txt",
+    mimeType: "text/plain",
+    buffer: Buffer.from("old account"),
+  });
+  await expect(page.locator(".attach-chip")).toHaveCount(1);
+  const post = page.waitForResponse((res) => res.url().endsWith("/chat"));
+  const reload = page.waitForEvent("domcontentloaded");
+  await page.locator("#sendBtn").click();
+  const res = await post;
+  expect(res.request().headers()["x-lisa-account-scope"]).toBe("old-account");
+  expect(res.status()).toBe(409);
+  await reload;
+  await expect(page.locator("#sendBtn")).toBeEnabled();
+  await expect(page.locator("#input")).toHaveValue("");
+  await expect(page.locator("#attachPreview")).toBeEmpty();
+  await expect(page.locator("#log")).not.toContainText("旧账号的草稿");
+  await expect(page.locator(".err-retry")).toHaveCount(0);
+  expect(lisa.stub!.requestCount).toBe(calls);
+});
+
+test("a late screenshot, dictation and voice summary stay with the original draft", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "mediaDevices", {
+      value: { getUserMedia: async () => ({ getTracks: () => [] }) },
+    });
+    class Recorder extends EventTarget {
+      static isTypeSupported() {
+        return true;
+      }
+      state = "inactive";
+      start() {
+        this.state = "recording";
+      }
+      stop() {
+        this.state = "inactive";
+        this.dispatchEvent(
+          Object.assign(new Event("dataavailable"), { data: new Blob(["audio"]) }),
+        );
+        this.dispatchEvent(new Event("stop"));
+      }
+    }
+    Object.defineProperty(window, "MediaRecorder", { value: Recorder });
+  });
+  const speech: Route[] = [];
+  const shots: Route[] = [];
+  let sends = 0;
+  await page.route("**/api/voice/transcribe", (route) => {
+    speech.push(route);
+  });
+  await page.route("**/api/vision/capture", (route) => {
+    shots.push(route);
+  });
+  page.on("request", (req) => {
+    if (req.url().endsWith("/chat")) sends++;
+  });
+  await page.goto(lisa.baseURL);
+  await expect(page.locator("#sendBtn")).toBeEnabled();
+  const first = await page.locator(".tleaf.active").getAttribute("data-lisa-id");
+  const mic = page.locator("#recordBtn");
+  for (const delay of [0, 600]) {
+    await mic.click({ delay });
+    await expect(mic).toHaveClass(/recording/);
+    await mic.click();
+  }
+  await expect.poll(() => speech.length).toBe(2);
+  expect(speech.map((route) => route.request().postDataJSON().mode)).toEqual([
+    "dictation",
+    "summary",
+  ]);
+  await page.locator("#plusBtn").click();
+  await page.locator("#pmShot").click();
+  await expect.poll(() => shots.length).toBe(1);
+
+  await page.locator("#sbNewSession").click();
+  await expect(page.locator(".tleaf.active")).not.toHaveAttribute("data-lisa-id", first!);
+  await expect(page.locator("#sendBtn")).toBeEnabled();
+  await page.locator("#input").fill("B 的草稿");
+  await page.locator("#fileInput").setInputFiles({
+    name: "B.txt",
+    mimeType: "text/plain",
+    buffer: Buffer.from("B"),
+  });
+  await expect(page.locator(".attach-chip")).toHaveCount(1);
+  await speech[0]!.fulfill({ json: { text: "A 的听写" } });
+  await speech[1]!.fulfill({ json: { transcript: "A 的录音" } });
+  await shots[0]!.fulfill({ json: { file: { name: "A.png", data: "YQ==" } } });
+  await page.evaluate(
+    () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+  );
+  await expect(page.locator("#input")).toHaveValue("B 的草稿");
+  await expect(page.locator(".attach-chip")).toHaveCount(1);
+  await expect(page.locator(".attach-chip")).toContainText("B.txt");
+  await page.locator('.tleaf[data-lisa-id="' + first + '"]').click();
+  await expect(page.locator("#input")).toHaveValue(/A 的听写/);
+  await expect(page.locator("#input")).toHaveValue(/A 的录音/);
+  await expect(page.locator(".attach-chip")).toHaveCount(1);
+  await expect(page.locator(".attach-chip")).toContainText("A.png");
+  expect(sends).toBe(0);
+});
+
+test("an unresolved catalog and a partial refresh after a reply both require confirmation", async ({
+  page,
+}) => {
+  const pending: Route[] = [];
+  const posts: string[] = [];
+  await page.route("**/api/connectors?sessionId=*", (route) => {
+    pending.push(route);
+  });
+  await page.route("**/chat", async (route) => {
+    posts.push(route.request().postDataJSON().message);
+    await route.fulfill({
+      contentType: "text/event-stream",
+      body: 'data: {"type":"done"}\n\n',
+    });
+  });
+  await page.goto(lisa.baseURL);
+  await expect.poll(() => pending.length).toBe(1);
+  const composer = page.locator("#input");
+  const unknown = page.getByRole("dialog", { name: "暂时无法确认连接状态" });
+  await composer.fill("草稿");
+  await composer.press("Enter");
+  await expect(unknown).toContainText("取消这段对话中尚未完成的连接请求");
+  await page.keyboard.press("Escape");
+  await expect(composer).toHaveValue("草稿");
+  expect(posts).toEqual([]);
+
+  await pending[0]!.fulfill({ status: 503, json: { error: "offline" } });
+  await expect.poll(() => pending.length).toBe(2);
+  await page.locator("#sendBtn").click();
+  await unknown.getByRole("button", { name: "仍然发送" }).click();
+  await expect.poll(() => posts).toEqual(["草稿"]);
+  await expect(page.locator("#sendBtn")).toBeEnabled();
+  // The retry already in flight predates this turn and cannot clear the
+  // confirmation requirement while the queued, post-turn read is pending.
+  await pending[1]!.fulfill({ json: { connectors: [], requests: [] } });
+  await expect.poll(() => pending.length).toBe(3);
+  await pending[2]!.fulfill({
+    json: { connectors: [], requests: [], unavailableProviders: ["google-calendar"] },
+  });
+  await composer.fill("第二条");
+  await composer.press("Enter");
+  await expect(unknown).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(composer).toHaveValue("第二条");
+  expect(posts).toEqual(["草稿"]);
+});
+
 test("connector preview is reversible, a waiting request requires confirmation before replacing it", async ({
   page,
 }) => {
@@ -199,6 +371,17 @@ test("draft fields follow server capabilities, schedule previews are side effect
   await page.locator("#taskMilestonesInput").fill("这不属于观察任务");
   await page.locator('[data-task-kind="oneoff"]').click();
   await expect(page.locator("#taskPreview")).toHaveText("启用后立即排队。");
+  await page.locator("#taskScheduleInput").fill("every:1h");
+  await expect(page.locator("#taskPreview")).toContainText("一次性任务");
+  await page.locator("#tasksCreateForm button[type=submit]").click();
+  await expect(page.locator("#tasksFormErr")).toContainText("at:");
+  await page.locator('[data-task-kind="routine"]').click();
+  await page.locator("#taskRepeatInput").selectOption("custom");
+  await page.locator("#taskScheduleInput").fill("cron:0 9 31 2 *");
+  await expect(page.locator("#taskPreview")).toContainText("无法计算运行时间");
+  await page.locator("#tasksCreateForm button[type=submit]").click();
+  await expect(page.locator("#tasksFormErr")).toContainText("无法计算运行时间");
+  expect(writes).toHaveLength(0);
   await page.locator('[data-task-kind="watcher"]').click();
   await expect(page.locator("#taskMilestonesInput")).toBeHidden();
   await expect(page.locator("#taskSchedule")).toBeHidden();
@@ -266,7 +449,7 @@ test("task links select exactly one task. Run retry, preview, write reconciliati
     deletes = 0;
   await page.route(url + "/runs", (route) =>
     ++reads === 1
-      ? route.fulfill({ status: 503, json: { error: "offline" } })
+      ? route.fulfill({ json: { runs: [], incomplete: true } })
       : route.fulfill({
           json: {
             runs: [
@@ -288,6 +471,11 @@ test("task links select exactly one task. Run retry, preview, write reconciliati
           },
         }),
   );
+  await page.route(
+    url + "/runs",
+    (route) => route.fulfill({ status: 503, json: { error: "task_runs_incomplete" } }),
+    { times: 1 },
+  );
   await page.route(lisa.baseURL + artifact, (route) =>
     route.fulfill({ contentType: "text/plain", body: "太湖游记 <script>" }),
   );
@@ -300,9 +488,12 @@ test("task links select exactly one task. Run retry, preview, write reconciliati
   await page.goto(lisa.baseURL + "/#tasks/" + id);
   const detail = page.locator("#tasksDetailPane");
   await expect(page.locator(".task-card.selected")).toHaveAttribute("data-task-select", id);
-  await expect(detail).toContainText("无法加载运行记录");
-  await expect(detail).not.toContainText("还没有运行记录");
-  await page.locator("#taskRetryRuns").click();
+  // Neither an unavailable history nor a partial response is an empty history.
+  for (let i = 0; i < 2; i++) {
+    await expect(detail).toContainText("无法加载运行记录");
+    await expect(detail).not.toContainText("还没有运行记录");
+    await page.locator("#taskRetryRuns").click();
+  }
   await page.locator("[data-art-id]").click();
   await expect(page.locator(".tasks-preview-body")).toHaveText("太湖游记 <script>");
   await expect(page.locator("#tasksPreviewModal a")).toHaveAttribute(
@@ -390,6 +581,7 @@ test("a lost draft response requires a fresh list before permitting another writ
     }
     if (submissions && ++checks === 1)
       return route.fulfill({ status: 503, json: { error: "offline" } });
+    if (checks === 2) return route.fulfill({ json: { tasks: [], incomplete: true } });
     return route.continue();
   });
   await page.goto(lisa.baseURL + "/#tasks");
@@ -409,6 +601,10 @@ test("a lost draft response requires a fresh list before permitting another writ
   await expect(page.locator("#viewTasks")).toContainText("暂时无法加载任务");
   await expect(save).toBeDisabled();
   await expect(page.locator("#taskTitleInput")).toHaveValue("唯一的定时草稿");
+  await page.locator("#tasksRecheck").click();
+  await expect(page.locator("#viewTasks")).toContainText("暂时无法加载任务");
+  await expect(page.locator("#viewTasks")).not.toContainText("状态已重新核对");
+  await expect(save).toBeDisabled();
   await page.locator("#tasksRecheck").click();
   await expect(page.locator("#viewTasks")).toContainText("列表中同名任务数为 1");
   await expect(save).toBeEnabled();
