@@ -1,8 +1,8 @@
 # 三端体验更新与验收记录
 
-2026-12-13 · 已确认 19 项 · 本地实现 · 尚未发布
+2026-12-13 · 已确认 19 项 · [Lisa 0.36.0 与 Pocket 1.6](../../RELEASE_v0.36.0.md) · [PR #568](https://github.com/oratis/LISA/pull/568)
 
-[逐项查看实测界面](index.html?view=implemented) · [交互原型](index.html) · [基线评审](../../REVIEW_UX_v0.35.0.zh-CN.md) · [验收条件和回退点](../../PLAN_UX_2026-12-13.zh-CN.md) · [文档索引](../../README.md)
+[逐项查看实测界面](index.html?view=implemented) · [交互原型](index.html) · [基线评审](../../REVIEW_UX_v0.35.0.zh-CN.md) · [验收条件和回退点](../../archive/plans/PLAN_UX_2026-12-13.zh-CN.md) · [文档索引](../../README.md)
 
 本次按用户在对话中对全部建议的确认实施。分支为 `codex/ux-review-20261213`。原评审中的源码行号按 [275d36ac](https://github.com/oratis/LISA/tree/275d36acc12af6b00f7a4cc954a8ecd8547f6fb4) 解读。下表链接打开对应的分支实测画面，点击「原型」可以试用同一流程，点击「基线」可以回看改动前的界面。复核记录仅写入浏览器本地存储。
 
@@ -81,4 +81,4 @@
 
 在高并发测试中曾出现一次 T3 连接卡等待超时及一次 Node 测试临时目录清理失败。没有证据能确认两者的唯一原因。T3 的授权与取消用例连续单独复跑三轮均通过。连接卡增加仅针对读取失败的有限重试，用模拟 503 验证不重发消息。Node 与浏览器测试分别全量复跑通过，未放宽超时、删除测试或忽略失败。
 
-仍需验证实体相机扫码、蜂窝切网、已授权的异机 Fleet、真实 Cloud 登录与 OAuth、VoiceOver 及发行签名环境。本地构建没有安装到应用程序目录，没有上传 TestFlight 或发布。发布前按[计划](../../PLAN_UX_2026-12-13.zh-CN.md)复核，再归档计划。
+仍需验证实体相机扫码、蜂窝切网、已授权的异机 Fleet、真实 Cloud 登录与 OAuth、VoiceOver 。本地测试只覆盖上述环境。签名、公证、TestFlight 及各渠道实际发布结果以[发布工作流](https://github.com/oratis/LISA/actions)和商店记录为准。

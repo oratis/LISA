@@ -39,7 +39,6 @@ Open work. Each plan carries its own status line — trust that over this table.
 |---|---|
 | [ROADMAP_v1.0.md](./ROADMAP_v1.0.md) | The 1.0 roadmap: four pillars (Sense · Dispatch · Reve · Model) and what "1.0" means. Never archived — it is the map. |
 | [PLAN_ALWAYS_ON_UPGRADE_2026-09-30.md](./PLAN_ALWAYS_ON_UPGRADE_2026-09-30.md) | Approved 2026-10-02, in progress: the upgrade after the always-on agent wave — Task Engine, Warden, Home + Relay, one portable Lisa; re-prioritizes the pillars and redefines 1.0. |
-| [Web, Mac and Pocket UX plan (中文)](./PLAN_UX_2026-12-13.zh-CN.md) | All 19 changes approved and implemented locally, pending release checks. See [implementation and verification](./design/2026-12-13-ux/implementation.md). |
 | [PLAN_PRODUCT_ALIGNMENT_2026-10-24.md](./PLAN_PRODUCT_ALIGNMENT_2026-10-24.md) | Proposed App, Mac and Web workflows, dependencies and acceptance criteria. |
 | [PLAN_PLUGINS_CONNECTORS_2026-11-07.md](./PLAN_PLUGINS_CONNECTORS_2026-11-07.md) | GitHub read-only connection preview with durable chat continuation; roadmap for a shared plugin and connector system. |
 | [PLAN_CONNECTOR_EXPANSION_2026-11-07.md](./PLAN_CONNECTOR_EXPANSION_2026-11-07.md) | Other connector research, provider-specific authorization limits, and phased Calendar / Gmail / Linear integration plan. |
@@ -103,6 +102,7 @@ several are cited by name from source comments.
 
 | Plan | Shipped as |
 |---|---|
+| [Web, Mac and Pocket UX plan (中文)](./archive/plans/PLAN_UX_2026-12-13.zh-CN.md) | [Lisa 0.36.0 and Pocket 1.6](./RELEASE_v0.36.0.md) · [Implementation, 19 comparisons and verification](./design/2026-12-13-ux/implementation.md). |
 | [PLAN_AUTH_OTP_GOOGLE_v1.0.md](./archive/plans/PLAN_AUTH_OTP_GOOGLE_v1.0.md) | Email-OTP + Google Sign-In (status: IMPLEMENTED, 2026-07-24). |
 | [PLAN_KNOWLEDGE_BASE_v1.0.md](./archive/plans/PLAN_KNOWLEDGE_BASE_v1.0.md) | The 3-layer personal knowledge base (PRs #235–#242). |
 | [PLAN_KNOWLEDGE_BASE_v2.0.md](./archive/plans/PLAN_KNOWLEDGE_BASE_v2.0.md) | Knowledge base v2: URL ingest, the daily brief, the link graph. |

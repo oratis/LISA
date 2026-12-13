@@ -2,7 +2,7 @@
 
 **2026-12-13 · v0.35.0 基线记录**　基线为 `origin/main` 的 `275d36ac`，对应 [v0.35.0](RELEASE_v0.35.0.md) 和仓库内 [Lisa Pocket 1.5](../packaging/ios-companion/project.yml#L17)。
 
-[交互评审](design/2026-12-13-ux/index.html) · [19 项实施顺序与验收](PLAN_UX_2026-12-13.zh-CN.md) · [取证方法与原型使用说明](design/2026-12-13-ux/README.md)
+[交互评审](design/2026-12-13-ux/index.html) · [19 项实施顺序与验收](archive/plans/PLAN_UX_2026-12-13.zh-CN.md) · [取证方法与原型使用说明](design/2026-12-13-ux/README.md)
 
 ## 先修复会让用户做错决定的界面
 

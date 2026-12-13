@@ -47,13 +47,14 @@ try {
     await page.goto(url + "#" + id);
     await ready(id, "light");
     await click("#implemented");
-    await page.waitForFunction(
-      (id) => {
-        const image = document.querySelector("#baseline");
-        return image.src.endsWith("/implemented/" + id + ".webp") && image.complete && image.naturalWidth > 0;
-      },
-      id,
-    );
+    await page.waitForFunction((id) => {
+      const image = document.querySelector("#baseline");
+      return (
+        image.src.endsWith("/implemented/" + id + ".webp") &&
+        image.complete &&
+        image.naturalWidth > 0
+      );
+    }, id);
     await click("#current");
     await page.waitForFunction(() => document.querySelector("#baseline").naturalWidth > 0);
     await click("#proposal");
