@@ -3793,7 +3793,10 @@ export async function startWebServer(opts: WebServerOptions): Promise<http.Serve
           if (incomplete) unavailableSources.push("task");
           return tasks;
         }),
-        readSource("fleet", () => fleet?.host.needsMeRuns() ?? []),
+        readSource("fleet", async () => {
+          if (!fleet && !existsSync(path.join(lisaGlobalHome(), "fleet", "runs.sqlite"))) return [];
+          return (await openFleet()).host.needsMeRuns();
+        }),
         readSource("session", () => hub.list()),
         readSource("warden", () => warden.inbox.list(null, lisaHome())),
       ]);

@@ -583,10 +583,11 @@ ${studio ? "" : '<path d="M2 94h148q-3 7-15 7H17Q4 101 2 94"/><rect x="63" y="94
       make("p", ft("每个任务完成后用「标为已验证完成」核对证据；全部核对后目标才算验收。")));
   }
   let runRequest = 0;
-  async function refreshRuns(v = version) {
+  async function refreshRuns(v = version, target = null) {
     if (!host || !cap || v !== version) return;
     const request = ++runRequest;
-    const stale = () => v !== version || request !== runRequest;
+    const stale = () => v !== version || request !== runRequest ||
+      (target && target.request !== openRequest);
     const d = await remote(host.id, scope, "/runs");
     if (stale()) return;
     if (typeof d.operationGeneration === "string" && d.operationGeneration !== cap.operationGeneration) {
@@ -598,15 +599,15 @@ ${studio ? "" : '<path d="M2 94h148q-3 7-15 7H17Q4 101 2 94"/><rect x="63" y="94
     }
     // The normal feed has a bounded page. An older queue target stays pinned
     // only while its own endpoint continues to return that exact run.
-    const pin = pinnedRun;
+    const pin = target?.id || pinnedRun;
     if (pin && !d.runs.some((r) => r.id === pin)) {
       try {
         const { run } = await remote(host.id, scope, "/runs/" + encodeURIComponent(pin));
-        if (stale() || pin !== pinnedRun) return;
+        if (stale() || (!target && pin !== pinnedRun)) return;
         if (run?.id !== pin || (run.hostId && run.hostId !== host.id)) throw Error(ft("未找到原任务。"));
         d.runs.unshift(run);
       } catch (err) {
-        if (stale() || pin !== pinnedRun) return;
+        if (stale() || (!target && pin !== pinnedRun)) return;
         clearWork();
         throw err;
       }
@@ -615,6 +616,17 @@ ${studio ? "" : '<path d="M2 94h148q-3 7-15 7H17Q4 101 2 94"/><rect x="63" y="94
       const fresh = await remote(host.id, scope, "/capabilities");
       if (stale()) return;
       cap.workspaces = fresh.workspaces;
+    }
+    // Commit the selection and its controls together. Until the feed returns,
+    // a cached row is not evidence that its actions have been rendered.
+    if (target) {
+      const row = d.runs.find((r) => r.id === target.id);
+      if (!row || (row.hostId && row.hostId !== host.id) ||
+          (row.workspaceId !== target.wid && row.sourceWorkspaceId !== target.wid))
+        throw Error(ft("未找到原任务。"));
+      $("workspace").value = target.wid;
+      selectRun(target.id);
+      pinnedRun = target.id;
     }
     runs = d.runs;
     observations = d.observations || [];
@@ -625,6 +637,7 @@ ${studio ? "" : '<path d="M2 94h148q-3 7-15 7H17Q4 101 2 94"/><rect x="63" y="94
     await syncTimeline(v);
     await syncChanges(v);
     await syncReview(v);
+    return !stale();
   }
   async function syncChanges(v = version) {
     const run = runs.find((r) => r.id === runId);
@@ -1149,7 +1162,16 @@ ${studio ? "" : '<path d="M2 94h148q-3 7-15 7H17Q4 101 2 94"/><rect x="63" y="94
           return;
         }
       }
-      if (!reply) reply = await remote(op.id, op.account, op.path, "POST", op.payload);
+      if (!reply) {
+        reply = await remote(op.id, op.account, op.path, "POST", op.payload);
+        // launchDraft is idempotent and returns only the resulting run. It
+        // has no operation ledger entry. Never infer success for other writes.
+        if (reply?.status === undefined && reply?.run?.id &&
+            op.path === "/runs/" + reply.run.id + "/launch" &&
+            reply.run.hostId === op.id && reply.run.workspaceId === op.payload.workspaceId &&
+            reply.run.state !== "draft" && Object.hasOwn(phase, reply.run.state))
+          reply = { ...reply, status: "accepted" };
+      }
       // An incomplete response is a transport failure, not a receipt.
       if (!reply?.run?.id || !["unknown", "accepted"].includes(reply.status) ||
           (reply.operationId && reply.operationId !== op.payload.operationId) ||
@@ -1845,10 +1867,10 @@ ${studio ? "" : '<path d="M2 94h148q-3 7-15 7H17Q4 101 2 94"/><rect x="63" y="94
     }
   }, 4000);
   setInterval(() => {
-    if (visible && !document.hidden && !busy) guard(discover);
+    if (visible && !document.hidden && !busy && !opening) guard(discover);
   }, 20000);
   setInterval(async () => {
-    if (!visible || document.hidden || polling || busy || !cap) return;
+    if (!visible || document.hidden || polling || busy || opening || !cap) return;
     polling = true;
     try {
       await refreshRuns();
@@ -1871,7 +1893,7 @@ ${studio ? "" : '<path d="M2 94h148q-3 7-15 7H17Q4 101 2 94"/><rect x="63" y="94
   };
   // ── Needs me: one queue across Fleet, Warden, tasks and sessions ─────────
   const sourceNames = { fleet: "Fleet", warden: "Warden", task: ft("任务"), session: ft("本机会话") };
-  let recent = false, snapshot = null, queueRequest = 0, queueError = "", openRequest = 0;
+  let recent = false, snapshot = null, queueRequest = 0, queueError = "", openRequest = 0, opening = 0;
   function emit(data) {
     if (window.parent !== window) window.parent.postMessage(data, location.origin);
   }
@@ -1902,12 +1924,15 @@ ${studio ? "" : '<path d="M2 94h148q-3 7-15 7H17Q4 101 2 94"/><rect x="63" y="94
     if (request !== openRequest || account !== scope || host?.id !== local.id || !cap) return;
     const wid = run.sourceWorkspaceId || cap.workspaces.find((w) => w.id === run.workspaceId)?.sourceId || run.workspaceId;
     if (![...$("workspace").options].some((o) => o.value === wid)) throw Error(ft("未找到原任务。"));
-    $("workspace").value = wid;
-    selectRun(id);
-    pinnedRun = id;
-    await refreshRuns();
-    if (request !== openRequest) return;
-    if (!cap || currentRun()?.id !== id || !host?.local) throw Error(ft("未找到原任务。"));
+    opening = request;
+    try {
+      const rendered = await refreshRuns(version, { request, id, wid });
+      if (request !== openRequest) return;
+      if (!rendered || !cap || currentRun()?.id !== id || !host?.local || scope !== account)
+        throw Error(ft("未找到原任务。"));
+    } finally {
+      if (opening === request) opening = 0;
+    }
     showQueue(false);
     $("runs").scrollIntoView({ block: "start" });
     $("runs").querySelector("select")?.focus({ preventScroll: true });

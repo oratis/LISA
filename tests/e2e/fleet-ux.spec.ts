@@ -1,3 +1,5 @@
+import { mkdir, writeFile } from "node:fs/promises";
+import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { startLisa, type LisaInstance } from "./helpers/lisa-server.js";
 
@@ -327,4 +329,103 @@ test("F2 a session link requires both agent and session id", async ({ page }) =>
   await page.goto(lisa.baseURL + "/#control/session/codex/s-deleted");
   await expect(page.locator(".sd-note")).toBeVisible();
   await expect(page.locator(".sd-id")).toHaveCount(0);
+});
+
+test("F2 a broken existing ledger cannot report an empty Fleet queue", async () => {
+  const broken = await startLisa({ label: "broken-ledger", stub: "none" });
+  try {
+    const queue = async () => (await fetch(broken.baseURL + "/api/needs-me")).json();
+    expect((await queue()).unavailableSources).not.toContain("fleet");
+    await mkdir(path.join(broken.home, "fleet"), { recursive: true });
+    await writeFile(path.join(broken.home, "fleet", "runs.sqlite"), "unreadable ledger");
+    expect((await queue()).unavailableSources).toContain("fleet");
+  } finally {
+    await broken.stop();
+  }
+});
+
+test("F1 legacy draft launch unlocks only on a matching run with a post-launch state", async ({
+  page,
+}) => {
+  await fixture(page);
+  let posts = 0;
+  const draft = {
+    id: runId,
+    workspaceId: "lisa",
+    hostId: local.id,
+    createdAt: Date.now(),
+    state: "draft",
+    capabilities: { launch: true },
+  };
+  await page.route("**/api/fleet/request", async (route) => {
+    const { path } = route.request().postDataJSON();
+    if (path === "/runs") return route.fulfill({ json: { runs: [draft] } });
+    if (path === "/runs/" + runId + "/launch") {
+      posts++;
+      if (posts === 1)
+        return route.fulfill({
+          json: { run: { ...draft, workspaceId: "elsewhere", state: "running" } },
+        });
+      draft.state = "running";
+      draft.capabilities.launch = false;
+      return route.fulfill({ json: { run: draft } });
+    }
+    return route.fallback();
+  });
+  await page.goto(lisa.baseURL + "/fleet");
+  await page.locator("#prompt").fill("下一项");
+  await page.getByText("启动这个草稿").click();
+  await expect(page.locator("#retry")).toBeEnabled();
+  await expect(page.locator("#start")).toBeDisabled();
+  await page.locator("#retry").click();
+  await expect(page.locator("#runs article")).toHaveAttribute("data-state", "running");
+  await expect(page.locator("#start")).toBeEnabled();
+  await expect(page.locator("#retry")).toBeHidden();
+  expect(posts).toBe(2);
+});
+
+test("F2 a poll during an explicit open cannot expose another task's actions", async ({ page }) => {
+  const state = await fixture(page);
+  await page.clock.install();
+  const target = {
+    id: runId,
+    hostId: local.id,
+    workspaceId: "lisa",
+    createdAt: Date.now(),
+    state: "running",
+    capabilities: { cancel: true },
+    result: "target B",
+  };
+  const first = { ...target, id: "previous", result: "previous A" };
+  let resolveFeed!: () => void;
+  const held = new Promise<void>((resolve) => {
+    resolveFeed = resolve;
+  });
+  let opening = false,
+    requests = 0;
+  await page.route("**/api/fleet/request", async (route) => {
+    const { path } = route.request().postDataJSON();
+    if (path === "/runs/" + runId) {
+      opening = true;
+      return route.fulfill({ json: { run: target } });
+    }
+    if (path !== "/runs") return route.fallback();
+    if (opening) {
+      requests++;
+      await held;
+    }
+    return route.fulfill({ json: { runs: [first, target] } });
+  });
+  await page.goto(lisa.baseURL + "/fleet");
+  await expect(page.locator("#runs article")).toContainText("previous A");
+  await page.locator("#queue-tab").click();
+  await page.getByText("修复移动端导航").click();
+  await expect.poll(() => requests).toBe(1);
+  await page.clock.fastForward(4100);
+  await expect(page.locator("#bench")).toBeHidden();
+  resolveFeed();
+  await expect(page.locator("#runs article")).toContainText("target B");
+  await page.getByText("取消此任务").click();
+  await expect.poll(() => state.posted[0]?.path).toBe("/runs/" + runId + "/cancel");
+  expect(requests).toBeLessThanOrEqual(2);
 });
