@@ -13,7 +13,7 @@
 
 **开源 AI Personal Assistant（个人 AI 助手），帮助你规划、写作和整理个人知识。** 用 Lisa 规划一天、起草消息、整理个人知识库，或在 Mac 上协调编程 agent。可以使用托管的 LISA Cloud 聊天，也可以自行运行、选择模型。
 
-[官网](https://meetlisa.ai) · [使用指南](docs/GUIDE.zh-CN.md) · [0.35.0 更新内容](docs/RELEASE_v0.35.0.md) · [最新版本](https://github.com/oratis/LISA/releases/latest) · [路线图](docs/PLAN_ALWAYS_ON_UPGRADE_2026-09-30.md)
+[官网](https://meetlisa.ai) · [使用指南](docs/GUIDE.zh-CN.md) · [0.36.0 更新内容](docs/RELEASE_v0.36.0.md) · [最新版本](https://github.com/oratis/LISA/releases/latest) · [路线图](docs/PLAN_ALWAYS_ON_UPGRADE_2026-09-30.md)
 
 <p align="center">
   <a href="https://www.youtube.com/watch?v=QggT1pvKpBU"><img src="assets/demo-thumbnail.png" alt="在 YouTube 观看 LISA 0.32 影片" width="860"></a><br>
@@ -88,11 +88,11 @@ Warden 尚未覆盖全部执行入口，也不能替代操作系统沙箱。凭�
 
 ## 开发状态
 
-**v0.35.0** 把 Fleet 做成编程 agent 工作台：本机任务、多任务并行且各有 worktree、仓库准备脚本、沙箱内的命令档、审查评论、拉取请求与 CI 自动修复、终端与实时预览、“需要我”队列，以及由 Lisa、命令行和 MCP 驱动。详见[发布说明](docs/RELEASE_v0.35.0.md)及[更新日志](CHANGELOG.md)。
+**v0.36.0** 按会话保留草稿，将 Fleet 新建与追加分开，并让「需要我」直达原请求。Mac 用户可以在操作前核对工作区、助手可用性和配对状态。详见[发布说明](docs/RELEASE_v0.36.0.md)及[更新日志](CHANGELOG.md)。
 
 | 方向 | 当前状态 |
 | --- | --- |
-| Mac app、CLI 与自托管 Web | 0.35.0 新增 Fleet 工作台：本机并行任务、worktree 脚本、审查与拉取请求、终端、预览、“需要我”队列、`lisa fleet` 与 MCP 控制 |
+| Mac app、CLI 与自托管 Web | 0.36.0 增加调度预览、待办直达、审批上下文和独立的 Fleet 草稿 |
 | Fleet：时间线、每轮 diff、交接、文件恢复、确认合并、清理与配额 | 已随 Mac/CLI 0.32.0 发布。使用真实 Claude 供应商的第二台 Mac 验收已通过；新建文件 Write 与远程 Codex 实测不在该验收范围内。在 Pocket 查看被分享的任务需要包含该功能的 Pocket 版本 |
 | Mac 连接与账号会话 | 已实现局域网/中继恢复、会话续期和撤销；真机 iPhone 网络切换验收仍待完成 |
 | Lisa Pocket（iOS） | **1.4 已在美区 App Store 上架**（2026 年 11 月 15 日发布），包含 Room 与 iPad 更新。增加多 Mac 切换和任务审批的完整扩展构建仍在内部 TestFlight |

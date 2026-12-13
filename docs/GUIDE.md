@@ -215,7 +215,7 @@ The current session shell — three columns, Nebula and Calm themes — is pictu
 
 ### Chats, workspaces and tasks
 
-These instructions cover the [unreleased updates to Web, Mac and Pocket](design/2026-12-13-ux/implementation.md). On Mac, LISA Cloud and My Mac have separate conversations and memories. Check the workspace before switching. The menu reports the local service and the agent list separately. If updates stop, check the snapshot time. Check assistant availability before delegating, refresh a stale pairing request before granting access, and retry a failed Room load in the same window.
+These instructions cover the [0.36.0 updates and the separate Pocket 1.6 build](design/2026-12-13-ux/implementation.md). On Mac, LISA Cloud and My Mac have separate conversations and memories. Check the workspace before switching. The menu reports the local service and the agent list separately. If updates stop, check the snapshot time. Check assistant availability before delegating, refresh a stale pairing request before granting access, and retry a failed Room load in the same window.
 
 - **Chat and apps** — Choose a suggestion or preview a connector request, then edit the draft before sending. Review the resources and access scope when prompted. Retry a failed history load. Switching conversations keeps their drafts separate within the page.
 - **Tasks and artifacts** — Choose the task type first. Check the estimated first run in your time zone or specify a URL and interval for a watcher. Enable a saved draft separately. Open recent runs to preview or download available artifacts. Refresh an uncertain status before trying the action again.

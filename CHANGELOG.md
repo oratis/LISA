@@ -7,6 +7,17 @@ Entries from 0.13.0 onward are generated from `docs/RELEASE_v*.md` by
 `npm run changelog` — edit the release note, not this file. See
 [docs/RELEASING.md](docs/RELEASING.md).
 
+## [0.36.0] — 2026-12-13
+
+Lisa 0.36.0 brings local and paired Macs together in Fleet, puts pending requests in their own queue, and keeps drafts tied to the right conversation or task. The Mac app also makes workspace selection, delegation, and pairing easier to check before you act.
+
+- Web chat and tasks
+- Fleet and Control
+- Mac app
+- Lisa Pocket
+
+[Release notes](docs/RELEASE_v0.36.0.md) · [GitHub release](https://github.com/oratis/LISA/releases/tag/v0.36.0)
+
 ## [0.35.0] — 2026-12-12
 
 Lisa 0.35.0 brings the selling points of the parallel coding-agent workspaces (Orca, Mira, T3 Code, Conductor and their peers) to Fleet, following the [six-phase plan](docs/PLAN_T4_AGENT_WORKSPACES_2026-12-11.md) drawn from the [research](docs/RESEARCH_T4_AGENT_WORKSPACES_2026-12-11.md). Fleet now runs on this Mac as well as paired ones, several tasks at a time, each in its own worktree and branch; it carries a task from setup through review, pull request, CI and merge; and Lisa, scripts, other agents and the phone can drive it. Agents stay inside an OS sandbox with each file edit and command approved, which none of the compared products do by default.

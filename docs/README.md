@@ -122,6 +122,7 @@ several are cited by name from source comments.
 
 ## Releases
 
+- [v0.36.0 — Chat, task workflows and Fleet approvals](./RELEASE_v0.36.0.md)
 - [v0.35.0 — Fleet coding-agent workbench](./RELEASE_v0.35.0.md)
 - [v0.34.0 — Always-on Tasks, Hardened Warden, Portable MCP, and Improve LISA](./RELEASE_v0.34.0.md)
 - [v0.33.0 — Game libraries and app connectors](./RELEASE_v0.33.0.md)

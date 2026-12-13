@@ -314,7 +314,7 @@ function draw() {
   $("#summary b").textContent = count() + " / " + items.length;
   $("#doc").href = platforms[k][1] + ".md";
   $("#topic").textContent = id + " · " + title;
-  $("#intro").innerHTML = $("#context").innerHTML + "<p>19 项已确认 · 本地实现 · 未发布</p>";
+  $("#intro").innerHTML = $("#context").innerHTML + "<p>19 项已确认 · 0.36.0 / Pocket 1.6</p>";
   $("#feedback").innerHTML =
     ico("comment") + '<span class="helpText">' + (state.note ? "已写意见" : "写意见") + "</span>";
   all("[data-v]").forEach((el) => pressed(el, state.vote === el.dataset.v));
