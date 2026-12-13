@@ -24,7 +24,8 @@ test("Tasks UI creates a goal with schedule/timezone/milestones and inspects cap
     // Create a Goal task with schedule, IANA timezone, and milestones.
     await page.locator("#tasksNewToggle").click();
     await page.locator("#taskTitleInput").fill("Weekly architecture brief");
-    await page.locator("#taskKindInput").selectOption("goal");
+    await page.locator('[data-task-kind="goal"]').click();
+    await expect(page.locator('[data-task-kind="goal"]')).toHaveAttribute("aria-pressed", "true");
     await page.locator("#taskScheduleInput").fill("weekdays:09:00");
     await page.locator("#taskTzInput").fill("America/Los_Angeles");
     await page.locator("#taskInstructionInput").fill("Review open PRs and write brief.");

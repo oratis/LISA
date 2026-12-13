@@ -136,6 +136,32 @@ const routine = {
   schedule: { expr: "weekdays:08:00", tz: "UTC" },
 };
 
+test("schedule previews use the host clock and tenant limits without creating or enabling a task", async () => {
+  const path = "/api/tasks/schedule-preview";
+  const before = await api("GET", "/api/tasks");
+  const calls = modelCalls;
+  const expr = "at:2020-01-01T09:00:00Z";
+  const result = await api("POST", path, { expr, tz: "Asia/Shanghai" });
+  assert.equal(result.status, 200);
+  conforms("TaskSchedulePreview", result.body);
+  assert.deepEqual(result.body, {
+    nextRunAt: Date.parse(expr.slice(3)),
+    dueNow: true,
+    timeZone: "Asia/Shanghai",
+    oneShot: true,
+  });
+  const next = await api("POST", path, routine.schedule);
+  assert.equal(next.status, 200);
+  assert.equal(new Date(next.body.nextRunAt).getUTCHours(), 8);
+  assert.equal(next.body.oneShot, false);
+  assert.equal((await api("POST", path, { expr, tz: "Not/AZone" })).status, 400);
+  assert.equal((await api("POST", path, { expr: "every:5m" }, cloudUser("preview"))).status, 400);
+  assert.equal((await api("POST", path, { expr }, cloudUser("preview", false))).status, 403);
+  assert.deepEqual(await api("GET", "/api/tasks"), before);
+  assert.equal(emitted.length, 0);
+  assert.equal(modelCalls, calls);
+});
+
 describe("tasks API — CRUD", () => {
   test("create → list → get → edit → enable → disable → delete", async () => {
     const created = await api("POST", "/api/tasks", routine);
@@ -700,6 +726,7 @@ describe("tasks API — contract", () => {
   test("every task route is in the OpenAPI document", () => {
     for (const route of [
       "/api/tasks",
+      "/api/tasks/schedule-preview",
       "/api/tasks/{id}",
       "/api/tasks/{id}/run",
       "/api/tasks/{id}/cancel",

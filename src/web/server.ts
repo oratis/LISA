@@ -355,7 +355,7 @@ import { setCurrentFleet } from "../remote/fleet/current.js";
 import { createRequire } from "node:module";
 import { cloudTasksEnabled } from "./tasks-api.js";
 import { cloudModelGate, sweepUserTasks } from "../tasks/cloud.js";
-import { listTasks } from "../tasks/store.js";
+import { listTasksWithStatus } from "../tasks/store.js";
 import {
   loadScreenAdvisorConfig,
   saveScreenAdvisorConfig,
@@ -3778,11 +3778,29 @@ export async function startWebServer(opts: WebServerOptions): Promise<http.Serve
         reply(403, { error: "loopback_owner_only" });
         return;
       }
-      const tasks = await listTasks().catch(() => []);
+      const unavailableSources: string[] = [];
+      async function readSource<T>(source: string, read: () => T[] | Promise<T[]>): Promise<T[]> {
+        try {
+          return await read();
+        } catch {
+          unavailableSources.push(source);
+          return [];
+        }
+      }
+      const [tasks, runs, sessions, approvals] = await Promise.all([
+        readSource("task", async () => {
+          const { tasks, incomplete } = await listTasksWithStatus();
+          if (incomplete) unavailableSources.push("task");
+          return tasks;
+        }),
+        readSource("fleet", () => fleet?.host.needsMeRuns() ?? []),
+        readSource("session", () => hub.list()),
+        readSource("warden", () => warden.inbox.list(null, lisaHome())),
+      ]);
       const items = collectNeedsMe({
-        fleet: fleet?.host.needsMeRuns() ?? [],
-        sessions: hub.list(),
-        warden: await warden.inbox.list(null, lisaHome()).catch(() => []),
+        fleet: runs,
+        sessions,
+        warden: approvals,
         tasks: tasks.map((t) => ({
           id: t.id,
           title: t.title,
@@ -3790,7 +3808,11 @@ export async function startWebServer(opts: WebServerOptions): Promise<http.Serve
           updatedAt: t.updatedAt,
         })),
       });
-      reply(200, { items, needsMe: items.filter((i) => i.rank === "needs-me").length });
+      reply(200, {
+        items,
+        unavailableSources,
+        needsMe: items.filter((i) => i.rank === "needs-me").length,
+      });
       return;
     }
     if (
@@ -5417,6 +5439,22 @@ self.addEventListener('fetch', (event) => {
 });
 `);
       return;
+    }
+
+    // A browser can change accounts in another tab while this page still
+    // holds an in-memory draft. Compare opaque, host-specific scopes on
+    // session/history responses without disclosing a uid or token.
+    if (req.method === "GET" && (url === "/session" || url.startsWith("/api/history"))) {
+      res.setHeader("Cache-Control", "no-store");
+      if (accountUid && sessionSecret) {
+        const scope = crypto
+          .createHmac("sha256", sessionSecret)
+          .update("lisa-chat-scope:")
+          .update(accountUid)
+          .digest("hex")
+          .slice(0, 24);
+        res.setHeader("X-Lisa-Account-Scope", scope);
+      }
     }
 
     if (req.method === "GET" && url === "/session") {

@@ -180,3 +180,20 @@
   .github-repo-option, .connector-footer button, .connector-text-button { min-height: 44px; }
   .connector-footer { gap: 6px; }
 }
+
+/* Keep previews inside a native focus boundary and usable with large text. */
+.connector-dialog {
+  width: min(456px, 100vw - 32px); max-height: min(88dvh, 720px); margin: auto;
+  color: var(--fg); background: var(--bg-2); border: 1px solid var(--border-strong);
+  border-radius: 22px; box-shadow: var(--shadow-elevated); padding: clamp(18px, 4vw, 26px);
+  overflow: auto; overflow-wrap: anywhere;
+}
+.connector-dialog::backdrop { background: rgba(13, 23, 43, .5); backdrop-filter: blur(5px); }
+.connector-dialog h2 { font-size: 21px; margin: 0; }
+.connector-dialog p { font-size: 14px; line-height: 1.65; margin: 12px 0; color: var(--fg-2); }
+.connector-dialog-app, .connector-dialog-actions { display: flex; align-items: center; gap: 10px; margin-top: 18px; }
+.connector-dialog-app strong { font-size: 16px; }
+.connector-dialog blockquote { background: var(--accent-soft); color: var(--fg); border-radius: 13px; margin: 14px 0; padding: 16px; line-height: 1.6; font-size: 15px; }
+.connector-dialog .connector-dialog-hint { font-size: 13px; }
+.connector-dialog-actions { flex-wrap: wrap; justify-content: flex-end; }
+.connector-dialog-actions button { min-height: 44px; }

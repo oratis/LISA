@@ -2107,62 +2107,67 @@
     scroll-behavior: smooth;
   }
 
-  /* ── Empty chat card (UX-4) ──────────────────────────────────────
-     The first screen after the birth ritual. Centred in the log, capped
-     so it doesn't read as a wall on a 1440px pane, and it never grows a
-     scrollbar of its own — if the log has content this card is gone. */
-  .chat-empty {
-    margin: auto;
-    max-width: 560px;
-    width: 100%;
-    padding: 22px 20px;
-    border: 1px solid var(--border-new);
-    border-radius: 16px;
-    background: var(--bg-card);
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
+  /* New conversations and history recovery share the log, not the composer. */
+  .chat-empty, .history-status {
+    margin: auto; flex: none; width: min(100%, 545px); text-align: center; color: var(--fg-2);
+    font-size: 14px; line-height: 1.6; overflow-wrap: anywhere;
   }
-  .chat-empty .ce-who {
-    font-size: 12px;
-    font-weight: 700;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    color: var(--accent);
+  .chat-empty .ce-portrait {
+    position: relative;
+    background: radial-gradient(ellipse at center bottom, var(--accent-soft), transparent 67%);
   }
-  .chat-empty .ce-lead { font-size: 22px; font-weight: 600; letter-spacing: -0.025em; line-height: 1.35; color: var(--fg); }
-  .chat-empty .ce-starters { display: flex; flex-direction: column; gap: 6px; }
+  .ce-portrait::before, .ce-portrait::after {
+    content: '✧'; color: var(--accent); font-size: 28px; position: absolute; top: 8%; left: calc(50% + 63px);
+  }
+  .ce-portrait::after { font-size: 18px; top: 35%; left: calc(50% - 78px); }
+  .ce-portrait .ce-art {
+    display: block; width: auto; height: clamp(90px, 16vh, 140px); margin: auto;
+    clip-path: inset(0 0 3.2%); object-fit: contain;
+  }
+  .chat-empty h2, .history-status strong {
+    display: block; margin: 14px 0 7px; font-weight: 650; font-size: clamp(21px, 3vw, 28px);
+    line-height: 1.3; letter-spacing: -.025em; color: var(--fg);
+  }
+  .chat-empty p, .history-status p { margin: 0; }
+  .chat-empty .ce-starters { display: grid; gap: 10px; margin-top: 22px; }
   .chat-empty .ce-starter {
-    text-align: left;
-    font-family: inherit;
-    font-size: 14px;
-    line-height: 1.45;
-    color: var(--fg);
-    background: var(--bg-3);
-    border: 1px solid var(--border-new);
-    border-radius: 10px;
-    padding: 9px 12px;
-    min-height: 44px;
-    cursor: pointer;
-    transition: border-color 140ms ease, background 140ms ease;
+    display: flex; align-items: center; gap: 15px; text-align: start; font: inherit;
+    font-size: 15px; color: var(--fg); cursor: pointer; font-weight: 550; line-height: 1.35;
+    background: var(--bg-card-strong); border-radius: 14px; padding: 13px 16px;
+    border: 1px solid var(--border-strong); box-shadow: 0 4px 12px rgba(30,48,82,.035);
+    transition: border-color .12s ease;
   }
-  .chat-empty .ce-starter:hover {
-    border-color: var(--accent-glow);
-    background: var(--accent-soft);
+  .ce-starter svg {
+    box-sizing: content-box; flex: none; padding: 8px; border-radius: 11px;
+    color: var(--accent); background: var(--accent-soft);
   }
-  .chat-empty .ce-can {
-    margin: 2px 0 0;
-    padding: 12px 0 0;
-    border-top: 1px solid var(--border-new);
-    list-style: none;
-    display: flex;
-    flex-direction: column;
-    gap: 5px;
-    font-size: 11.5px;
-    line-height: 1.5;
-    color: var(--fg-3);
+  .ce-starter[data-starter="memory"] svg { color: var(--proactive); background: var(--proactive-soft); }
+  .ce-starter[data-starter="calendar"] svg { color: var(--warm); background: var(--warm-soft); }
+  .chat-empty .ce-starter::after {
+    content: ''; flex: none; margin-left: auto; width: 7px; height: 7px; margin-right: 3px;
+    border: solid var(--fg-3); border-width: 1.5px 1.5px 0 0; transform: rotate(45deg);
   }
-  .chat-empty .ce-can b { color: var(--fg-2); font-weight: 700; }
+  .chat-empty .ce-starter:hover { border-color: var(--accent); }
+  .history-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px; margin-top: 18px; }
+  .history-actions button { min-height: 44px; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+  .history-actions [hidden] { display: none; }
+  .history-earlier, .history-marker { color: var(--fg-2); font-size: 13px; text-align: center; padding: 8px; }
+  .history-earlier .history-actions { margin-top: 8px; }
+  @media (max-height: 760px), (max-width: 720px) {
+    .ce-portrait .ce-art { height: 90px; }
+    .chat-empty h2, .history-status strong { font-size: 22px; margin: 10px 0 5px; }
+    .chat-empty .ce-starters { gap: 8px; margin-top: 14px; }
+    .chat-empty .ce-starter { padding: 9px 12px; gap: 11px; font-size: 14px; }
+    .history-status img { width: 104px; }
+  }
+  @media (max-height: 650px) {
+    .ce-portrait .ce-art { height: 66px; }
+    .chat-empty .ce-starter { padding: 7px 10px; }
+    .ce-starter svg { padding: 6px; }
+    .chat-empty .ce-starters { gap: 6px; margin-top: 10px; }
+    .chat-empty h2 { font-size: 20px; margin: 6px 0; }
+  }
+
 
   /* Chat author label (.role .you/.lisa) */
   .role {
@@ -2870,9 +2875,6 @@
     .role.lisa + .msg { border-top-left-radius: 5px; }
     .role.you + .msg { border-bottom-right-radius: 5px; }
     .msg.attach-label { font-size: 11.5px; }
-    .chat-empty { padding: 20px 16px; background: transparent; border: 0; }
-    .chat-empty .ce-lead { font-size: 15px; line-height: 1.6; }
-    .chat-empty .ce-starter { min-height: 48px; font-size: 14px; padding: 12px; border-radius: 14px; }
     #attachPreview { padding: 8px 12px 4px; max-height: 145px; }
     #attachPreview:empty { padding: 0; }
     #form {
@@ -3664,7 +3666,6 @@
 }
 .warden-pending-row .warden-actions { margin-top: 6px; }
 
-  .ce-art { display: block; width: 112px; height: 112px; object-fit: contain; margin: 0 0 16px; }
 
 /* Skill management shares the existing modal typography and controls. */
 .skills-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
@@ -3705,22 +3706,6 @@ html[data-motion="paused"] *, html[data-motion="paused"] *::before, html[data-mo
 .set-row .set-name { font-size: 14px; }
 .set-row .set-sub { font-size: 12.5px; line-height: 1.6; }
 .set-theme { width: auto; max-width: 48%; min-height: 40px; flex: none; font-family: inherit; cursor: pointer; }
-.chat-empty {
-  max-width: 620px; padding: clamp(20px, 4%, 32px); gap: 12px; border-radius: 20px; flex: none;
-  background: linear-gradient(145deg, var(--accent-soft), transparent 44%), var(--bg-card);
-}
-.chat-empty .ce-art { width: 80px; height: 80px; margin: 0; }
-.chat-empty .ce-starters { gap: 9px; }
-.chat-empty .ce-starter {
-  display: flex; align-items: center; justify-content: space-between; gap: 14px;
-  background: var(--bg-card-strong); padding: 12px 14px;
-}
-.chat-empty .ce-starter::after {
-  content: ''; flex: none; width: 7px; height: 7px; margin-right: 3px;
-  border: solid var(--fg-3); border-width: 1.5px 1.5px 0 0; transform: rotate(45deg);
-}
-.chat-empty .ce-starter:hover { border-color: var(--accent); }
-.chat-empty .ce-can { font-size: 12px; line-height: 1.7; }
 .md-table table { font-size: 14px; }
 .md-code .md-copy { min-height: 30px; }
 :is(.msg, .idle-block, .as-text) h2 { font-size: 19px; }
@@ -3737,7 +3722,6 @@ body[data-theme="calm"] .titlebar { background: #f5f6fa; }
 body[data-theme="calm"] .sidebar { background: #f0f2f7; border-color: transparent; box-shadow: none; }
 body[data-theme="calm"] .fnbar { background: rgba(252,252,254,.92); }
 body[data-theme="calm"] #form { background: #fcfcfe; border-top-color: transparent; }
-body[data-theme="calm"] .chat-empty { box-shadow: 0 8px 32px rgba(32,45,70,.04); }
 body[data-theme="calm"] #sendBtn { box-shadow: none; }
 body[data-theme="calm"] #sendBtn:hover:not(:disabled) { box-shadow: 0 4px 12px var(--accent-glow); }
 body[data-theme="calm"] .birth-final { background: var(--accent-soft); border-color: var(--accent-glow); }
@@ -3751,8 +3735,6 @@ body[data-theme="calm"] .modal-bg { background: rgba(32,45,70,.28); }
   .fnbar { padding-block: 12px; }
 }
 @media (max-width: 720px) {
-  .chat-empty { padding: 20px; gap: 12px; }
-  .chat-empty .ce-lead { font-size: 21px; }
   .view-head h2 { font-size: 22px; }
   .set-row { gap: 10px; }
   .set-theme { font-size: 13px; }
@@ -3894,8 +3876,12 @@ details.ctrl-policy { display: block; margin-bottom: 18px; padding: 12px 16px; b
 .view > .view-head { padding: 24px 28px 18px; }
 #ctrlScroll, #dashScroll { padding: 22px 28px 36px; }
 #ctrlScroll > *, #dashScroll > * { width: 100%; max-width: 1060px; margin-left: auto; margin-right: auto; }
-.control-tabs { align-self: center; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; width: min(360px, calc(100% - 56px)); padding: 4px; margin: 0 auto 18px; background: var(--bg-card); border: 1px solid var(--border-new); border-radius: 13px; }
-.control-tabs button { padding: 9px 16px; border-radius: 9px; min-height: 40px; }
+.control-tabs { align-self: center; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; width: min(520px, calc(100% - 24px)); padding: 4px; margin: 0 auto 18px; background: var(--bg-card); border: 1px solid var(--border-new); border-radius: 13px; }
+.control-tabs button { padding: 9px 6px; border-radius: 9px; min-height: 44px; }
+#ctrlQueueCount { font-variant-numeric: tabular-nums; color: var(--accent); }
+@media (max-width: 440px) {
+  .control-tabs button { font-size: 12px; line-height: 1.3; padding: 4px; }
+}
 .control-tabs [aria-selected="true"] { box-shadow: 0 2px 8px #0000000c; }
 #ctrlScroll .ctrl-section { border-radius: 16px; }
 .dc-section { border-top: 1px solid var(--border-new); margin-top: 32px; padding-top: 28px; }

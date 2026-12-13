@@ -1028,6 +1028,50 @@
         "description": "Requires Content-Type: application/json, also when the body is empty."
       }
     },
+    "/api/tasks/schedule-preview": {
+      "post": {
+        "operationId": "previewTaskSchedule",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TaskSchedule"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "First scheduled run if enabled now. No task is created or started.",
+            "headers": {
+              "X-Lisa-API-Version": {
+                "$ref": "#/components/headers/ApiVersion"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskSchedulePreview"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "415": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/api/tasks/{id}": {
       "get": {
         "operationId": "getTask",
@@ -7276,6 +7320,32 @@
           "tz": {
             "type": "string",
             "description": "IANA time zone; the host's zone when omitted."
+          }
+        },
+        "additionalProperties": true
+      },
+      "TaskSchedulePreview": {
+        "type": "object",
+        "required": [
+          "nextRunAt",
+          "dueNow",
+          "timeZone",
+          "oneShot"
+        ],
+        "properties": {
+          "nextRunAt": {
+            "type": "integer",
+            "description": "First run in Unix milliseconds."
+          },
+          "dueNow": {
+            "type": "boolean",
+            "description": "A past one-shot is due on the next scheduler tick."
+          },
+          "timeZone": {
+            "type": "string"
+          },
+          "oneShot": {
+            "type": "boolean"
           }
         },
         "additionalProperties": true

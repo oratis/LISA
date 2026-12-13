@@ -117,6 +117,12 @@ const LISA_STRINGS = {
     "approval.expired": "Expired — not run",
     "approval.dismissed": "Dismissed",
     "approval.deny": "Deny",
+    "approval.dismiss": "Dismiss",
+    "approval.recipient": "To · ",
+    "approval.purpose": "Purpose · ",
+    "approval.deadline": "Expires {time}. No response means denial.",
+    "approval.sending": "Sending decision…",
+    "approval.failed": "Could not send this decision. Check the request status.",
     "approval.handoff": "This needs you",
     "approval.request": "Lisa is asking to run: ",
     "approval.chat": "Chat · ",
@@ -197,14 +203,18 @@ const LISA_STRINGS = {
 
     "control.title": "Control",
     "control.subtitle": "Your agents, projects and Macs, in one place.",
-    "control.local": "This Mac",
-    "control.remote": "Remote Macs",
+    "control.local": "Local sessions",
+    "control.remote": "Fleet workbench",
+    "control.queue": "Needs me",
+    "control.requestClosed": "This request has expired or was already handled.",
+    "control.recheck": "Check request status",
+    "control.unavailable": "Could not verify this request. Try again.",
     "control.delegate": "+ New task",
     "control.tabs": "Task location",
     "control.loading": "Loading tasks…",
     "control.remoteLoading": "Connecting to your Macs…",
     "control.emptyTitle": "A little room for your next idea",
-    "control.emptyHelp": "Start a task here, or choose Remote Macs to work on another computer.",
+    "control.emptyHelp": "Open the Fleet workbench to start a task on this Mac or another Mac.",
     "control.emptyLocalHelp": "Start a task to see its progress and approvals here.",
     "control.policy": "Permissions on this Mac",
     "control.remoteOn": "Remote control allowed",
@@ -565,7 +575,7 @@ const LISA_STRINGS = {
     "connector.scope.gmail": "LISA can read message headers and short snippets in the selected labels until you disconnect.",
     "connector.scope.google-calendar": "LISA can read the selected calendars at the access level you granted until you disconnect.",
     "dashboard.connectors.title": "App connectors",
-    "dashboard.connectors.all.connectors.saved.authorization.status.read.only.access": "All connectors · saved authorization status · read-only access",
+    "dashboard.connectors.all.connectors.saved.authorization.status.read.only.access": "Preview a question before choosing access in chat. Previews do not read app data.",
     "dashboard.connectors.refresh.status": "Refresh status",
     "dashboard.connectors.available.integrations": "Included connectors",
     "dashboard.connectors.authorized": "Authorized",
@@ -711,17 +721,160 @@ const LISA_STRINGS = {
     'chat.done': 'Lisa finished replying',
     'chat.failed': 'The request failed',
     'idle.header': 'WHILE YOU WERE AWAY',
-    'empty.lead': 'Say anything — or start here:',
-    'empty.starter.desire': 'How is "{desire}" going?',
-    'empty.starter.open': 'What is on your mind right now?',
+    'tasks.routine': 'Routine',
+    'tasks.watcher': 'Watcher',
+    'tasks.goal': 'Goal',
+    'tasks.oneoff': 'One-off',
+    'tasks.all': 'All',
+    'tasks.draft': 'Draft',
+    'tasks.scheduled': 'Scheduled',
+    'tasks.queued': 'Queued',
+    'tasks.running': 'Running',
+    'tasks.paused': 'Paused',
+    'tasks.interrupted': 'Interrupted',
+    'tasks.succeeded': 'Completed',
+    'tasks.failed': 'Failed',
+    'tasks.cancelled': 'Cancelled',
+    'tasks.expired': 'Expired',
+    'tasks.awaitingApproval': 'Awaiting approval',
+    'tasks.awaitingInput': 'Awaiting input',
+    'tasks.checked': 'Status refreshed. No action was repeated.',
+    'tasks.sameNames': ' Matching names in the list: ',
+    'tasks.weekdays': 'Weekdays',
+    'tasks.daily': 'Daily',
+    'tasks.custom': 'Custom',
+    'tasks.kind': 'Task type',
+    'tasks.name': 'Task name',
+    'tasks.example': 'Morning briefing',
+    'tasks.instruction': 'What should Lisa do?',
+    'tasks.instructionHint': 'Describe the steps and the result you need.',
+    'tasks.milestonesLabel': 'Milestones (optional, one per line)',
+    'tasks.milestonesExample': 'Gather references&#10;Draft summary',
+    'tasks.webpage': 'Webpage to watch',
+    'tasks.whenChanged': 'Check for changes and run',
+    'tasks.interval': 'Check interval',
+    'tasks.minutes30': 'Every 30 minutes',
+    'tasks.hour': 'Every hour',
+    'tasks.hours6': 'Every 6 hours',
+    'tasks.day': 'Every 24 hours',
+    'tasks.repeat': 'Repeat',
+    'tasks.time': 'Time',
+    'tasks.zone': 'Time zone (IANA)',
+    'tasks.hostZone': 'Host default',
+    'tasks.draftHelp': 'Saving leaves this task disabled.',
+    'tasks.cancel': 'Cancel',
+    'tasks.save': 'Create draft',
+    'tasks.repeating': 'Repeating schedule',
+    'tasks.optionalSchedule': 'Custom schedule (optional)',
+    'tasks.dueNow': 'Due on the next check after enabling.',
+    'tasks.estimate': 'Estimated first run if enabled now',
+    'tasks.how': 'How it runs',
+    'tasks.checksOnEnable': 'Checks on enable, then repeats. Lisa runs only on change.',
+    'tasks.pickSchedule': 'Set a repeating schedule.',
+    'tasks.queuedOnEnable': 'Queued immediately on enable.',
+    'tasks.calculating': 'Checking time…',
+    'tasks.mustRepeat': 'Routines must repeat.',
+    'tasks.previewError': 'Could not calculate a time. Check the schedule and time zone.',
+    'tasks.required': 'Enter a name and instructions.',
+    'tasks.invalidUrl': 'Use an HTTP(S) URL with no credentials.',
+    'tasks.milestonesLimit': 'Use up to 50 milestones of 200 characters each.',
+    'tasks.title': 'Tasks & artifacts',
+    'tasks.dashboard': 'Dashboard',
+    'tasks.new': 'New task',
+    'tasks.retry': 'Retry',
+    'tasks.verifyFirst': 'Review the saved state before trying again.',
+    'tasks.checkStatus': 'Check status',
+    'tasks.listError': 'Could not refresh tasks. Displayed information may be stale.',
+    'tasks.loading': 'Loading tasks…',
+    'tasks.disabled': 'Tasks are not enabled here',
+    'tasks.notFound': 'Task not found. It may have been deleted or access may have changed.',
+    'tasks.filter': 'Filter tasks',
+    'tasks.selectTask': 'Select a task to inspect runs and artifacts.',
+    'tasks.noTasks': 'No tasks yet',
+    'tasks.createHint': 'Create a task to see its runs and artifacts here.',
+    'tasks.noMatches': 'No tasks match this filter.',
+    'tasks.mac': 'This Mac',
+    'tasks.refresh': 'Refresh',
+    'tasks.nextCheck': 'Next check',
+    'tasks.nextRun': 'Next run',
+    'tasks.checkOnEnable': 'Checks on enable.',
+    'tasks.scheduledOnEnable': 'Waits for the first scheduled time after enabling.',
+    'tasks.pausedRuns': 'Future runs are paused.',
+    'tasks.homeMac': 'Home Mac',
+    'tasks.anyHost': 'Any host',
+    'tasks.pause': 'Pause',
+    'tasks.enable': 'Enable',
+    'tasks.stop': 'Stop this run',
+    'tasks.run': 'Run now',
+    'tasks.milestones': 'Milestones',
+    'tasks.delete': 'Delete',
+    'tasks.noPreapproval': 'Enabling does not pre-approve permissions.',
+    'tasks.summary': 'Latest summary',
+    'tasks.runs': 'Recent runs',
+    'tasks.download': 'Download',
+    'tasks.runsError': 'Could not load run history.',
+    'tasks.detailsAvailable': 'Task details remain available.',
+    'tasks.loadingRuns': 'Loading run history…',
+    'tasks.noRuns': 'No runs recorded yet.',
+    'tasks.preview': 'Preview',
+    'tasks.loadingPreview': 'Loading…',
+    'tasks.backRuns': 'Back to history',
+    'tasks.binary': 'Download this binary file to inspect it locally.',
+    'tasks.previewFailed': 'Could not load the preview. Return to the run and try again.',
+    'tasks.deleteImpact': 'This removes the task and its run history, revokes its grants and attempts to clean up its working directory. A running task will be asked to stop.',
+    'tasks.irreversible': 'This cannot be undone. Download any artifacts you need first.',
+    'tasks.keep': 'Keep task',
+    'tasks.confirmDelete': 'Confirm delete',
+    'tasks.uncertain': 'Could not verify the outcome. The last known state is shown.',
+    'tasks.rejected': 'The change was rejected.',
+    'tasks.saved': 'Saved as a draft. It has not started.',
+    'tasks.deleted': 'Task deleted.',
+    'tasks.pausedSuccess': 'Future runs paused. A current run can still finish.',
+    'tasks.enabledSuccess': 'Task enabled. No permissions were pre-approved.',
+    'tasks.runSuccess': 'Run submitted. Check history for results.',
+    'tasks.stopSuccess': 'Stop requested for this run.',
+    'tasks.noActiveRun': 'No active run to stop.',
+    'tasks.deleteTitle': 'Delete “{title}”?',
+    'tasks.weekly.mon': 'Every Monday',
+    'tasks.weekly.tue': 'Every Tuesday',
+    'tasks.weekly.wed': 'Every Wednesday',
+    'tasks.weekly.thu': 'Every Thursday',
+    'tasks.weekly.fri': 'Every Friday',
+    'tasks.weekly.sat': 'Every Saturday',
+    'tasks.weekly.sun': 'Every Sunday',
+    'chat.placeholder': 'Message Lisa…',
+    'chat.compact': 'Message…',
+    'chat.switching': 'Switching…',
+    'chat.submit': 'Send message',
+    'chat.send': 'Send',
+    'chat.hint': 'Enter to send · Shift+Enter for a new line',
+    'empty.who': 'What would you like to do today?',
+    'empty.lead': 'I’m Lisa. Pick a starting point and edit it before sending.',
+    'empty.today': 'Plan my day',
+    'empty.memory': 'See what you remember about me',
+    'empty.calendar': 'Find a time with Google Calendar',
+    'empty.starter.today': 'Help me plan today. Start by asking what I need to get done.',
     'empty.starter.memory': 'What do you remember about me?',
-    'empty.starter.today': 'What should we work on today?',
-    'empty.can.tools.k': 'Tools',
-    'empty.can.tools.v': 'ask her to read a file, run a command, or look something up on the web.',
-    'empty.can.kb.k': 'Knowledge',
-    'empty.can.kb.v': 'select any message and save it — she will recall it in later sessions.',
-    'empty.can.mail.k': 'Mail',
-    'empty.can.mail.v': 'connect a mailbox in the right rail and she triages it for you daily.',
+    'empty.starter.calendar': 'Find a free 30-minute slot tomorrow using only availability from my primary Google calendar.',
+    'history.loading': 'Loading conversation…',
+    'history.retrying': 'Reloading…',
+    'history.failed': 'Couldn’t load this conversation',
+    'history.older': 'Couldn’t load earlier messages.',
+    'history.help': 'Your draft stays on this page. You can edit it or switch conversations while you wait.',
+    'history.session': 'Couldn’t read “{name}”. ',
+    'history.switch': 'Switch to “{name}”',
+    'history.retry': 'Reload',
+    'history.end': 'Start of conversation',
+    'connector.preview': 'Preview question',
+    'connector.draft': 'Insert into chat draft',
+    'connector.cancelPreview': 'Cancel',
+    'connector.exampleInfo': 'This only adds text to your draft. Sending may prompt you to choose what to share.',
+    'connector.exampleAuthorized': 'Sending may use the access you already granted.',
+    'connector.changeQuestion': 'Cancel the pending request?',
+    'connector.supersede': 'Sending this message cancels unfinished connection requests in this conversation.',
+    'connector.keep': 'Keep connecting',
+    'connector.replace': 'Cancel request and send',
+    'connector.driveBadge': 'Lisa only reads',
     'rail.toggle': 'Collapse / expand the right panel',
     'rail.toggleAria': 'Toggle right panel',
     'rail.needs.one': '1 agent needs you',
@@ -813,6 +966,12 @@ const LISA_STRINGS = {
     "approval.expired": "已过期，操作未执行",
     "approval.dismissed": "已关闭",
     "approval.deny": "拒绝",
+    "approval.dismiss": "忽略",
+    "approval.recipient": "发往 · ",
+    "approval.purpose": "用途 · ",
+    "approval.deadline": "有效至 {time}，逾期未答复将拒绝执行。",
+    "approval.sending": "正在提交决定…",
+    "approval.failed": "未能提交决定，请核对请求状态。",
     "approval.handoff": "需要你来处理",
     "approval.request": "LISA 请求执行 ",
     "approval.chat": "会话 · ",
@@ -893,14 +1052,18 @@ const LISA_STRINGS = {
 
     "control.title": "控制中心",
     "control.subtitle": "在一处管理智能体、项目与 Mac。",
-    "control.local": "本机任务",
-    "control.remote": "远程 Mac",
+    "control.local": "本机会话",
+    "control.remote": "Fleet 工作台",
+    "control.queue": "需要我",
+    "control.requestClosed": "这项请求已过期或已在其他位置处理。",
+    "control.recheck": "重新核对请求状态",
+    "control.unavailable": "暂时无法核对请求，请重试。",
     "control.delegate": "＋ 新建任务",
     "control.tabs": "任务位置",
     "control.loading": "正在加载任务…",
     "control.remoteLoading": "正在连接你的 Mac…",
     "control.emptyTitle": "从一个任务开始",
-    "control.emptyHelp": "在本机发起任务，或切换到远程 Mac 使用另一台电脑。",
+    "control.emptyHelp": "前往 Fleet 工作台，在本机或另一台 Mac 上开始任务。",
     "control.emptyLocalHelp": "发起任务后，可在这里查看进度并处理审批。",
     "control.policy": "本机权限",
     "control.remoteOn": "允许远程控制",
@@ -1261,7 +1424,7 @@ const LISA_STRINGS = {
     "connector.scope.gmail": "LISA 可读取勾选标签内的邮件头和摘要，直到你断开连接。",
     "connector.scope.google-calendar": "LISA 将按你授予的权限读取勾选的日历，直到你断开连接。",
     "dashboard.connectors.title": "应用连接器",
-    "dashboard.connectors.all.connectors.saved.authorization.status.read.only.access": "全部连接器 · 已保存的授权状态 · 只读访问",
+    "dashboard.connectors.all.connectors.saved.authorization.status.read.only.access": "先在聊天里提问，再选择连接范围。预览不会读取应用数据。",
     "dashboard.connectors.refresh.status": "刷新状态",
     "dashboard.connectors.available.integrations": "收录的连接器",
     "dashboard.connectors.authorized": "已授权",
@@ -1407,17 +1570,160 @@ const LISA_STRINGS = {
     'chat.done': 'Lisa 回复完成',
     'chat.failed': '请求失败',
     'idle.header': '你不在的时候',
-    'empty.lead': '随便说点什么 —— 或者从这里开始：',
-    'empty.starter.desire': '“{desire}”进展如何？',
-    'empty.starter.open': '你现在在想什么？',
+    'tasks.routine': '定时任务',
+    'tasks.watcher': '观察变化',
+    'tasks.goal': '目标',
+    'tasks.oneoff': '单次任务',
+    'tasks.all': '全部',
+    'tasks.draft': '草稿',
+    'tasks.scheduled': '已启用',
+    'tasks.queued': '已排队',
+    'tasks.running': '运行中',
+    'tasks.paused': '已暂停',
+    'tasks.interrupted': '已中断',
+    'tasks.succeeded': '已完成',
+    'tasks.failed': '运行失败',
+    'tasks.cancelled': '已取消',
+    'tasks.expired': '已过期',
+    'tasks.awaitingApproval': '等待审批',
+    'tasks.awaitingInput': '等待输入',
+    'tasks.checked': '状态已重新核对，未重复提交操作。',
+    'tasks.sameNames': ' 列表中同名任务数为 ',
+    'tasks.weekdays': '周一至周五',
+    'tasks.daily': '每天',
+    'tasks.custom': '自定义表达式',
+    'tasks.kind': '任务类型',
+    'tasks.name': '任务名称',
+    'tasks.example': '例如，晨间简报',
+    'tasks.instruction': '让 Lisa 做什么？',
+    'tasks.instructionHint': '写下具体要求和想得到的结果。',
+    'tasks.milestonesLabel': '里程碑（每行一项，可选）',
+    'tasks.milestonesExample': '收集参考资料&#10;撰写摘要',
+    'tasks.webpage': '观察网页',
+    'tasks.whenChanged': '网页内容变化时按要求执行',
+    'tasks.interval': '检查频率',
+    'tasks.minutes30': '每 30 分钟',
+    'tasks.hour': '每小时',
+    'tasks.hours6': '每 6 小时',
+    'tasks.day': '每 24 小时',
+    'tasks.repeat': '重复',
+    'tasks.time': '时间',
+    'tasks.zone': '时区（IANA）',
+    'tasks.hostZone': '主机默认时区',
+    'tasks.draftHelp': '保存后仍需单独启用。',
+    'tasks.cancel': '取消',
+    'tasks.save': '保存草稿',
+    'tasks.repeating': '重复计划',
+    'tasks.optionalSchedule': '自定义计划（可选）',
+    'tasks.dueNow': '启用后将在下次调度时执行。',
+    'tasks.estimate': '现在启用，预计首次运行',
+    'tasks.how': '运行方式',
+    'tasks.checksOnEnable': '启用后立即检查，后续按所选频率检查，内容变化时执行。',
+    'tasks.pickSchedule': '请选择时间或输入重复计划。',
+    'tasks.queuedOnEnable': '启用后立即排队。',
+    'tasks.calculating': '正在计算时间…',
+    'tasks.mustRepeat': '定时任务需要重复计划。',
+    'tasks.previewError': '无法计算运行时间，请检查计划和时区。',
+    'tasks.required': '请填写任务名称和要求。',
+    'tasks.invalidUrl': '请使用不包含账号或密码的 HTTP(S) 网页地址。',
+    'tasks.milestonesLimit': '最多可设 50 项里程碑，每项不超过 200 字。',
+    'tasks.title': '任务与产物',
+    'tasks.dashboard': '概览',
+    'tasks.new': '新建任务',
+    'tasks.retry': '重试',
+    'tasks.verifyFirst': '请先核对实际状态，再决定是否重试。',
+    'tasks.checkStatus': '重新核对状态',
+    'tasks.listError': '暂时无法加载任务，已有信息可能过期。',
+    'tasks.loading': '正在加载任务…',
+    'tasks.disabled': '此处未启用任务',
+    'tasks.notFound': '找不到这项任务。任务可能已删除或访问权限已变更。',
+    'tasks.filter': '筛选任务',
+    'tasks.selectTask': '选择任务，查看运行记录和产物。',
+    'tasks.noTasks': '还没有任务',
+    'tasks.createHint': '新建任务后，可以在这里查看运行结果和产物。',
+    'tasks.noMatches': '没有匹配此筛选条件的任务。',
+    'tasks.mac': '这台 Mac',
+    'tasks.refresh': '刷新',
+    'tasks.nextCheck': '下次检查',
+    'tasks.nextRun': '下次运行',
+    'tasks.checkOnEnable': '启用后开始检查。',
+    'tasks.scheduledOnEnable': '启用后按计划运行。',
+    'tasks.pausedRuns': '已暂停后续运行。',
+    'tasks.homeMac': '主机 Mac',
+    'tasks.anyHost': '可用主机',
+    'tasks.pause': '暂停后续运行',
+    'tasks.enable': '启用',
+    'tasks.stop': '停止本次',
+    'tasks.run': '立即运行',
+    'tasks.milestones': '里程碑',
+    'tasks.delete': '删除',
+    'tasks.noPreapproval': '启用不会预先确认权限。',
+    'tasks.summary': '上次摘要',
+    'tasks.runs': '最近运行',
+    'tasks.download': '下载',
+    'tasks.runsError': '无法加载运行记录',
+    'tasks.detailsAvailable': '任务状态仍可查看。',
+    'tasks.loadingRuns': '正在加载运行记录…',
+    'tasks.noRuns': '还没有运行记录。',
+    'tasks.preview': '预览',
+    'tasks.loadingPreview': '正在加载…',
+    'tasks.backRuns': '返回记录',
+    'tasks.binary': '请下载此二进制文件，在本地查看。',
+    'tasks.previewFailed': '无法加载产物预览，请返回记录后重试。',
+    'tasks.deleteImpact': '这会删除任务和运行记录，撤销该任务的授权，并尝试清理任务工作目录。进行中的运行会被请求取消。',
+    'tasks.irreversible': '此操作无法撤销。请先下载需要保留的产物。',
+    'tasks.keep': '保留任务',
+    'tasks.confirmDelete': '确认删除',
+    'tasks.uncertain': '暂时无法确认操作结果，页面保留了上次读取的状态。',
+    'tasks.rejected': '服务未接受这次操作。',
+    'tasks.saved': '任务已保存为草稿，还没有开始运行。',
+    'tasks.deleted': '任务已删除。',
+    'tasks.pausedSuccess': '已暂停后续运行，不影响正在进行的这一次。',
+    'tasks.enabledSuccess': '任务已启用，未预先确认权限。',
+    'tasks.runSuccess': '已提交，请在运行记录中查看结果。',
+    'tasks.stopSuccess': '已请求停止本次运行。',
+    'tasks.noActiveRun': '没有可停止的运行。',
+    'tasks.deleteTitle': '删除「{title}」？',
+    'tasks.weekly.mon': '每周一',
+    'tasks.weekly.tue': '每周二',
+    'tasks.weekly.wed': '每周三',
+    'tasks.weekly.thu': '每周四',
+    'tasks.weekly.fri': '每周五',
+    'tasks.weekly.sat': '每周六',
+    'tasks.weekly.sun': '每周日',
+    'chat.placeholder': '和 Lisa 聊聊…',
+    'chat.compact': '聊聊…',
+    'chat.switching': '切换中…',
+    'chat.submit': '发送消息',
+    'chat.send': '发送',
+    'chat.hint': '按回车发送 · Shift+回车换行',
+    'empty.who': '今天想一起做点什么？',
+    'empty.lead': '我是 Lisa。挑一句开头，改好再发给我。',
+    'empty.today': '一起理清今天的安排',
+    'empty.memory': '看看你记住了什么',
+    'empty.calendar': '用 Google 日历找个空档',
+    'empty.starter.today': '帮我理清今天的安排，先问问我有哪些事情要做。',
     'empty.starter.memory': '你还记得我的什么？',
-    'empty.starter.today': '我们今天做点什么？',
-    'empty.can.tools.k': '工具',
-    'empty.can.tools.v': '可以让她读文件、执行命令，或者上网查东西。',
-    'empty.can.kb.k': '知识库',
-    'empty.can.kb.v': '选中任意消息存进去，之后的会话她还会记得。',
-    'empty.can.mail.k': '邮件',
-    'empty.can.mail.v': '在右栏连接一个邮箱，她每天帮你分拣。',
+    'empty.starter.calendar': '用 Google 日历帮我找出明天空闲的 30 分钟，只看主日历忙闲。',
+    'history.loading': '正在加载对话…',
+    'history.retrying': '正在重新加载…',
+    'history.failed': '暂时无法加载这段对话',
+    'history.older': '暂时无法加载更早的消息。',
+    'history.help': '草稿会留在本页。你可以继续编辑，也可以先打开其他会话。',
+    'history.session': '未能读取「{name}」。',
+    'history.switch': '切换到「{name}」',
+    'history.retry': '重新加载',
+    'history.end': '对话起点',
+    'connector.preview': '预览提问',
+    'connector.draft': '插入聊天草稿',
+    'connector.cancelPreview': '取消',
+    'connector.exampleInfo': '这里只会追加草稿。发送后，按提示确认访问范围。',
+    'connector.exampleAuthorized': '发送后可使用已授权的资源。',
+    'connector.changeQuestion': '取消等待连接的问题？',
+    'connector.supersede': '发送新消息会取消这段对话中尚未完成的连接请求。',
+    'connector.keep': '继续连接',
+    'connector.replace': '取消请求并发送',
+    'connector.driveBadge': 'Lisa 仅读取',
     'rail.toggle': '收起 / 展开右侧面板',
     'rail.toggleAria': '切换右侧面板',
     'rail.needs.one': '1 个 agent 在等你',
@@ -1786,9 +2092,10 @@ function showAttachmentImage(file) {
 }
 
 fileInput.addEventListener('change', async () => {
+  const files = pendingFiles;
   for (const file of fileInput.files) {
     const data = await readFileAsBase64(file);
-    pendingFiles.push({ name: file.name, mediaType: inferMediaType(file), data });
+    files.push({ name: file.name, mediaType: inferMediaType(file), data });
   }
   fileInput.value = '';
   renderAttachPreview();
@@ -2004,6 +2311,7 @@ async function handlePastedClipboard(ev) {
   // Keep focus on the textarea so the user can keep typing right after.
   try { input.focus(); } catch (_) {}
 
+  const files = pendingFiles;
   for (const [file, mediaType] of fileMap) {
     try {
       const data = await readFileAsBase64(file);
@@ -2012,7 +2320,7 @@ async function handlePastedClipboard(ev) {
       const name = file.name && file.name !== 'image.png'
         ? file.name
         : 'pasted-' + ts + '.' + ext;
-      pendingFiles.push({ name, mediaType, data });
+      files.push({ name, mediaType, data });
     } catch (err) {
       console.warn('[paste] failed to read image:', err);
     }
@@ -2145,14 +2453,38 @@ const composerControls = (() => {
 })();
 
 if (composerControls) void composerControls.refresh().catch(e => lisaBanner(e.message));
+// Keep drafts in this authenticated document only. Never write their text
+// or attachments to storage shared across accounts or browser tabs.
+const sessionDrafts = new Map();
+function forgetChatDrafts() {
+  sessionDrafts.clear();
+  pendingFiles = [];
+  input.value = '';
+  renderAttachPreview();
+}
+window.addEventListener('pagehide', forgetChatDrafts);
+window.addEventListener('pageshow', event => {
+  if (event.persisted) location.reload(); // Re-authenticate after a back/forward cache restore.
+});
+function appendComposerExample(message) {
+  window.lisaPrefillComposer(input.value ? input.value + '\n' + message : message);
+}
 function setActiveSessionUI(id) {
+  if (activeSessionId && activeSessionId !== id) {
+    sessionDrafts.set(activeSessionId, { text: input.value, files: pendingFiles });
+    const draft = sessionDrafts.get(id);
+    sessionDrafts.delete(id);
+    input.value = draft?.text || '';
+    pendingFiles = draft?.files || [];
+    input.dispatchEvent(new Event('input'));
+    renderAttachPreview();
+  }
   activeSessionId = id;
   window.lisaActiveSessionId = id;
   composerControls?.render();
   window.dispatchEvent(new Event('lisa-session-change'));
   sessionEl.textContent = id;
   updateTitlebarSession();
-  void githubRefresh();
 }
 // UX-4: the title bar used to read "Lisa · 20260905-220846-9f7d58". It shows
 // the session's human label now ("New session · just now" until the first
@@ -2166,6 +2498,7 @@ function updateTitlebarSession() {
   const label = (typeof window.lisaSessionLabel === 'function' && window.lisaSessionLabel(id)) || id;
   tag.textContent = '· ' + label;
   tag.title = id;
+  populateHistorySwitch();
 }
 window.lisaUpdateTitlebar = updateTitlebarSession;
 window.lisaSetActiveSession = function (id) {
@@ -2175,11 +2508,6 @@ window.lisaSetActiveSession = function (id) {
   if (typeof window.lisaResetChatLog === 'function') window.lisaResetChatLog();
   if (typeof window.lisaRenderSessionTree === 'function') window.lisaRenderSessionTree();
 };
-fetch('/session').then(r => r.json()).then(s => {
-  setActiveSessionUI(s.id);
-  if (typeof window.lisaRenderSessionTree === 'function') window.lisaRenderSessionTree();
-});
-
 // ── While-you-were-away idle note: shared card builder + localized label ──
 // Idle reflections render as a distinct card — never a plain Lisa bubble — so
 // they don't blend into her actual replies, both live (SSE) and on history
@@ -2928,13 +3256,20 @@ async function startupGate() {
 startupGate();
 
 // ── history load & infinite-scroll ──────────────────────────────────
+// Bumped by lisaResetChatLog on every session switch; runChat captures the
+// value at send time and stops rendering once it goes stale.
+let chatGeneration = 0;
+
+let calendarStarterAvailable = false;
 let historyPage = 0;
-let historyLoading = false;
+let historyRequest = null;
+let historyAccountScope;
 let historyExhausted = false;
 // The empty-state card may only be drawn once we KNOW the log is empty — i.e.
 // after the first /api/history answer. Before that an empty #log just means
 // the fetch is still in flight.
 let historyFetched = false;
+let historyEmpty = false;
 let needsHistoryRefresh = false;
 
 function textOfMessage(msg) {
@@ -2984,43 +3319,128 @@ function prependHistoryMessages(messages) {
   log.insertBefore(fragment, log.firstChild);
 }
 
+function populateHistorySwitch() {
+  const switchButton = document.getElementById('historySwitch');
+  if (!switchButton) return;
+  if (historyFetched) return;
+  const label = window.lisaSessionLabel?.(activeSessionId);
+  const help = document.querySelector('#historyStatus p');
+  if (help) help.textContent = (label ? tr('history.session', { name: label }) : '') + tr('history.help');
+  const other = window.lisaSessionsForSwitcher?.().find(s => !s.active);
+  switchButton.hidden = !other;
+  if (!other) return;
+  switchButton.textContent = tr('history.switch', { name: other.label });
+  switchButton.onclick = () => window.lisaSwitchSession(other.id);
+}
+
+function showHistoryStatus(loading) {
+  const note = document.getElementById('historyStatus') || document.createElement('section');
+  const initial = !historyFetched && !note.isConnected;
+  note.id = 'historyStatus';
+  note.className = historyFetched ? 'history-earlier' : 'history-status';
+  note.setAttribute('role', 'status');
+  if (initial && loading) {
+    note.textContent = tr('history.loading');
+  } else {
+    note.innerHTML = (historyFetched ? '' :
+      '<img width="140" alt="" src="/assets/visuals/soft-ink-v1/stickers/lisa-here-for-you.png">') +
+      '<strong></strong>' + (historyFetched ? '' : '<p></p>') +
+      '<div class="history-actions"><button type="button" class="btn-secondary" id="historySwitch" hidden></button>' +
+      '<button type="button" class="view-act" id="historyRetry"></button></div>';
+    note.querySelector('strong').textContent = tr(loading ? 'history.retrying' : historyFetched ? 'history.older' : 'history.failed');
+    const retry = note.querySelector('#historyRetry');
+    retry.textContent = tr('history.retry');
+    retry.disabled = loading;
+    retry.onclick = () => void loadHistoryPage();
+  }
+  if (!note.isConnected) log.prepend(note);
+  if (!historyFetched) populateHistorySwitch();
+}
+
 async function loadHistoryPage() {
-  if (historyLoading || historyExhausted) return;
-  historyLoading = true;
-  const prevScrollHeight = log.scrollHeight;
-  try {
-    // F6 — pin the read to the session this log is showing, so a reply
-    // streaming in another session's ctx can never bleed into this page.
-    const sidQ = window.lisaActiveSessionId
-      ? '&sessionId=' + encodeURIComponent(window.lisaActiveSessionId)
-      : '';
-    const res = await fetch('/api/history?page=' + historyPage + sidQ);
-    const data = await res.json();
-    if (data.messages && data.messages.length) {
-      prependHistoryMessages(data.messages);
-      log.scrollTop = log.scrollHeight - prevScrollHeight;
-      historyPage++;
+  if (historyRequest || historyExhausted) return;
+  const request = { sid: activeSessionId, generation: chatGeneration, page: historyPage };
+  historyRequest = request;
+  const current = () => historyRequest === request && request.generation === chatGeneration &&
+    request.sid === activeSessionId && request.page === historyPage;
+  const timeout = new AbortController();
+  const timer = setTimeout(() => timeout.abort(), 15000);
+  async function read(url) {
+    const res = await fetch(url, { cache: 'no-store', signal: timeout.signal });
+    if (!current()) throw new Error('Superseded history');
+    if (res.status === 401 || res.status === 403) forgetChatDrafts();
+    const scope = res.headers.get('X-Lisa-Account-Scope');
+    if (historyAccountScope !== undefined && (res.ok || scope) && scope !== historyAccountScope) {
+      // Rebuild the authenticated document instead of mixing the old account's
+      // drafts, open tools and selections with the new account's history.
+      forgetChatDrafts();
+      sendBtn.disabled = true;
+      historyRequest = null;
+      location.reload();
+      throw new Error('Account changed');
     }
-    if (!data.hasMore) {
-      historyExhausted = true;
-      if (historyPage > 1) {
-        const marker = document.createElement('div');
-        marker.style.cssText = 'text-align:center;color:var(--fg-3);font-size:11.5px;padding:8px 0;letter-spacing:0.06em;';
-        marker.textContent = '— end of history —';
-        log.insertBefore(marker, log.firstChild);
+    if (!res.ok) throw new Error('History unavailable');
+    historyAccountScope = scope;
+    return res.json();
+  }
+  if (!historyFetched) sendBtn.disabled = true;
+  if (!historyFetched || document.getElementById('historyStatus')) showHistoryStatus(true);
+  try {
+    if (!request.sid) {
+      const session = await read('/session');
+      if (!current()) return;
+      if (typeof session?.id !== 'string' || !/^[A-Za-z0-9_-]+$/.test(session.id)) throw new Error('Missing session');
+      request.sid = session.id;
+      setActiveSessionUI(session.id);
+      window.lisaRenderSessionTree?.();
+    }
+    const data = await read('/api/history?page=' + request.page + '&sessionId=' + encodeURIComponent(request.sid));
+    if (!current()) return;
+    if (!Array.isArray(data?.messages) || typeof data.hasMore !== 'boolean' ||
+        (data.page !== undefined && data.page !== request.page) ||
+        (data.hasMore && !data.messages.length) ||
+        !data.messages.every(msg => msg && ['user', 'assistant'].includes(msg.role) &&
+          (typeof msg.content === 'string' || (Array.isArray(msg.content) && msg.content.every(block =>
+            typeof block?.type === 'string' && (block.type !== 'text' || typeof block.text === 'string')))))) {
+      throw new Error('Invalid history page');
+    }
+    document.getElementById('historyStatus')?.remove();
+    const height = log.scrollHeight;
+    const top = log.scrollTop;
+    if (data.messages.length) prependHistoryMessages(data.messages);
+    if (!data.hasMore && request.page > 0) {
+      const marker = document.createElement('div');
+      marker.className = 'history-marker';
+      marker.textContent = tr('history.end');
+      log.prepend(marker);
+    }
+    if (data.messages.length) {
+      log.scrollTop = request.page ? top + log.scrollHeight - height : log.scrollHeight;
+    }
+    if (!historyFetched) sendBtn.disabled = input.disabled;
+    historyFetched = true;
+    historyEmpty = !request.page && !data.messages.length;
+    historyExhausted = !data.hasMore;
+    historyPage++;
+  } catch {
+    if (current()) showHistoryStatus(false);
+  } finally {
+    clearTimeout(timer);
+    // A superseded request must not unlock a newer A → B → A load.
+    if (historyRequest === request) {
+      historyRequest = null;
+      if (historyFetched) {
+        renderChatEmpty();
+        refreshChatWhenIdle();
+        void githubRefresh();
       }
     }
-  } finally {
-    historyLoading = false;
-    historyFetched = true;
-    renderChatEmpty();
-    void githubRefresh();
   }
 }
 
-loadHistoryPage();
+void loadHistoryPage();
 log.addEventListener('scroll', () => {
-  if (log.scrollTop < 80) loadHistoryPage();
+  if (log.scrollTop < 80 && !document.getElementById('historyStatus')) void loadHistoryPage();
 });
 
 // Session switch support: wipe the log and reload page 0 for the (new) active
@@ -3031,104 +3451,58 @@ window.lisaResetChatLog = function () {
   chatGeneration++;
   needsHistoryRefresh = false;
   historyPage = 0;
-  historyLoading = false;
+  historyRequest = null;
   historyExhausted = false;
   currentLisaSpan = null;
   pendingTools.clear();
   log.querySelectorAll('.reply-wait').forEach(hideReplyWait);
   setChatStatus('');
-  if (!input.disabled) sendBtn.disabled = false;
+  sendBtn.disabled = true;
+  calendarStarterAvailable = false;
   log.innerHTML = '';
   historyFetched = false;
   loadHistoryPage();
 };
 
-// ── Empty chat: who she is · three ways to start · three things she does ──
-// UX-4: straight out of the birth ritual #log had zero children and the only
-// hint was the composer placeholder "Talk to Lisa…". This card is the first
-// screen a new user actually sees. It reuses what the sidebar already
-// fetched (identity line, current desire) rather than issuing its own calls,
-// and it disappears the moment the log holds anything real.
-function chatLogHasContent() {
-  for (let i = 0; i < log.children.length; i++) {
-    if (log.children[i].id !== 'chatEmpty') return true;
-  }
-  return false;
-}
+// The catalog is only present for a local owner. Unknown or unavailable
+// connectors never appear as things this installation can do.
 function removeChatEmpty() {
-  const card = document.getElementById('chatEmpty');
-  if (card) card.remove();
+  document.getElementById('chatEmpty')?.remove();
 }
-// Three openers. The first one names what she is actually pursuing when the
-// soul has a desire, so the card is about THIS Lisa and not a generic tour.
-function chatStarters() {
-  let desire = '';
-  const d = document.getElementById('sbDesire');
-  if (d && d.title) desire = d.title.trim();
-  if (desire.length > 64) desire = desire.slice(0, 64).trim() + '…';
-  return [
-    desire ? tr('empty.starter.desire', { desire: desire }) : tr('empty.starter.open'),
-    tr('empty.starter.memory'),
-    tr('empty.starter.today'),
-  ];
-}
-const CHAT_ABILITY_KEYS = ['tools', 'kb', 'mail'];
 function renderChatEmpty() {
-  if (!historyFetched || chatLogHasContent()) { removeChatEmpty(); return; }
-  let card = document.getElementById('chatEmpty');
-  if (!card) {
-    card = document.createElement('div');
+  if (!historyFetched || !historyEmpty || Array.from(log.children).some(el => el.id !== 'chatEmpty')) {
+    removeChatEmpty();
+    return;
+  }
+  const icons = {
+    today: 'M4 6l2 2 3-4M4 14l2 2 3-4M13 6h7M13 14h7M4 21h16',
+    memory: 'M12 20V6a3 3 0 0 0-6 0 4 4 0 0 0-2 7 4 4 0 0 0 3 6 3 3 0 0 0 5 1 3 3 0 0 0 5-1 4 4 0 0 0 3-6 4 4 0 0 0-2-7 3 3 0 0 0-6 0M8 10q4 1 4 5m4-5q-4 1-4 5',
+    calendar: 'M5 5h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V7q0-2 2-2M7 3v4m10-4v4M3 10h18M8 15h2m4 0h2',
+  };
+  const card = document.getElementById('chatEmpty') || document.createElement('div');
+  if (!card.isConnected) {
     card.id = 'chatEmpty';
     card.className = 'chat-empty';
+    card.innerHTML = '<div class="ce-portrait"><img class="ce-art" src="/assets/visuals/soft-ink-v1/welcome.webp" alt=""></div>' +
+      '<h2></h2><p></p><div class="ce-starters"></div>';
+    card.querySelector('h2').textContent = tr('empty.who');
+    card.querySelector('p').textContent = tr('empty.lead');
+    log.append(card);
   }
-  card.innerHTML = '';
-  const art = document.createElement('img');
-  art.className = 'ce-art';
-  art.alt = '';
-  art.width = 112; art.height = 112;
-  art.src = '/assets/visuals/soft-ink-v1/welcome.webp';
-  card.appendChild(art);
-  const who = document.createElement('div');
-  who.className = 'ce-who';
-  const sub = document.getElementById('identitySub');
-  const subTxt = sub && sub.textContent && sub.textContent !== '—' ? sub.textContent : '';
-  who.textContent = subTxt ? 'Lisa · ' + subTxt : 'Lisa';
-  card.appendChild(who);
-  const lead = document.createElement('div');
-  lead.className = 'ce-lead';
-  lead.textContent = tr('empty.lead');
-  card.appendChild(lead);
-  const starters = document.createElement('div');
-  starters.className = 'ce-starters';
-  chatStarters().forEach(function (text) {
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.className = 'ce-starter';
-    b.textContent = text;
-    // Fill, don't send: the user still edits and presses Enter, so a
-    // mis-click never spends a model call.
-    b.addEventListener('click', function () {
-      input.value = text;
-      input.focus();
-      try { input.setSelectionRange(text.length, text.length); } catch (e) {}
-      // Let the composer's own 'input' listener re-measure its height.
-      input.dispatchEvent(new Event('input'));
-    });
-    starters.appendChild(b);
-  });
-  card.appendChild(starters);
-  const can = document.createElement('ul');
-  can.className = 'ce-can';
-  CHAT_ABILITY_KEYS.forEach(function (k) {
-    const li = document.createElement('li');
-    const b = document.createElement('b');
-    b.textContent = tr('empty.can.' + k + '.k');
-    li.appendChild(b);
-    li.appendChild(document.createTextNode(' — ' + tr('empty.can.' + k + '.v')));
-    can.appendChild(li);
-  });
-  card.appendChild(can);
-  if (!card.parentNode) log.appendChild(card);
+  const starters = card.querySelector('.ce-starters');
+  for (const [key, path] of Object.entries(icons)) {
+    const existing = starters.querySelector('[data-starter="' + key + '"]');
+    if (key === 'calendar' && !calendarStarterAvailable) { existing?.remove(); continue; }
+    if (existing) continue;
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'ce-starter';
+    button.dataset.starter = key;
+    button.innerHTML = '<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="' + path + '"/></svg>';
+    button.append(tr('empty.' + key));
+    button.onclick = () => appendComposerExample(tr('empty.starter.' + key));
+    starters.append(button);
+  }
 }
 window.lisaRenderChatEmpty = renderChatEmpty;
 
@@ -3857,10 +4231,6 @@ document.addEventListener('keydown', function (e) {
 
 let currentLisaSpan = null;
 let pendingTools = new Map();
-// Bumped by lisaResetChatLog on every session switch; runChat captures the
-// value at send time and stops rendering once it goes stale.
-let chatGeneration = 0;
-
 // UX-11: the inspector showed the full absolute cwd (90+ chars on this
 // machine), which ellipsised into uselessness in a 320px rail. No regex —
 // this file is a template literal and every backslash would need doubling.
@@ -3996,6 +4366,13 @@ function previewInput(name, input) {
 }
 
 async function send(message) {
+  // Voice summaries can also reach this path while history is unavailable.
+  if (sendBtn.disabled || !historyFetched) { appendComposerExample(message); return; }
+  if (hasPendingConnection(message, pendingFiles)) {
+    const generation = chatGeneration;
+    const draft = input.value;
+    if (!await confirmReplacingConnection() || generation !== chatGeneration || sendBtn.disabled || draft !== input.value) return;
+  }
   const expression = window.LisaExpressions.take();
   input.value = '';
   input.style.height = 'auto';
@@ -4066,8 +4443,10 @@ function showError(detail, message, filesToSend, expression) {
   retry.type = 'button';
   retry.className = 'err-retry';
   retry.textContent = tr('err.retry');
-  retry.addEventListener('click', () => {
+  retry.addEventListener('click', async () => {
     if (sendBtn.disabled) return;
+    if (hasPendingConnection(message, filesToSend) && !await confirmReplacingConnection()) return;
+    if (sendBtn.disabled || !block.isConnected) return;
     block.remove();
     runChat(message, filesToSend, expression);
   });
@@ -5276,20 +5655,25 @@ if ('serviceWorker' in navigator) {
   // wraps and gets clipped mid-word. The hint is also useless there — a soft
   // keyboard has no Shift+Enter. Narrow screens get the short form; the
   // matchMedia listener keeps it right across rotation and window resizes.
-  const composerNarrow = window.matchMedia('(max-width: 720px)');
+  const composerNarrow = window.matchMedia('(max-width: 350px)');
   function composerHint() {
-    return 'Message Lisa…';
+    return tr(composerNarrow.matches ? 'chat.compact' : 'chat.placeholder');
   }
   function setComposerLocked(on) {
     try {
       input.disabled = on;
-      sendBtn.disabled = on;
-      input.placeholder = on ? 'switching session…' : composerHint();
+      sendBtn.disabled = on || !historyFetched;
+      input.placeholder = on ? tr('chat.switching') : composerHint();
       if (!on) refreshChatWhenIdle();
     } catch (e) {}
   }
   try {
     input.placeholder = composerHint();
+    input.setAttribute('aria-label', tr('chat.placeholder'));
+    input.title = tr('chat.hint');
+    sendBtn.setAttribute('aria-label', tr('chat.submit'));
+    sendBtn.title = tr('chat.submit');
+    sendBtn.querySelector('span').textContent = tr('chat.send');
     composerNarrow.addEventListener('change', function () {
       if (!input.disabled) input.placeholder = composerHint();
     });
@@ -6435,7 +6819,7 @@ if ('serviceWorker' in navigator) {
     document.body.dataset.view = name;
     window.dispatchEvent(new CustomEvent('lisa-view-change', { detail: { view: name } }));
     syncRoomVisibility();
-    try { history.replaceState(null, '', name === 'chat' ? location.pathname + location.search : '#' + name + (name === 'control' && controlTab === 'remote' ? '/remote' : '')); } catch (e) {}
+    try { history.replaceState(null, '', name === 'chat' ? location.pathname + location.search : '#' + name + (name === 'control' && controlTab !== 'local' ? '/' + controlTab : '')); } catch (e) {}
   }
   navList.addEventListener('click', function (e) {
     var btn = e.target && e.target.closest ? e.target.closest('.nav-item') : null;
@@ -6613,7 +6997,7 @@ if ('serviceWorker' in navigator) {
     var badge = (s.agent && s.agent !== 'claude-code') ? '<span class="cr-badge">' + esc(s.agent) + '</span>' : '';
     var sub = ctrlProgress(s);
     var rowCls = 'ctrl-row' + (err ? ' problem' : (pend ? ' pending' : ''));
-    var h = '<div class="' + rowCls + '" data-sid="' + id + '" role="button" tabindex="0">';
+    var h = '<div class="' + rowCls + '" data-agent="' + esc(s.agent || '') + '" data-sid="' + id + '" role="button" tabindex="0">';
     h += '<div class="cr-pip ' + scls + '"></div>';
     h += '<div class="cr-name">' + badge + '<span class="cr-id" title="' + esc(label) + '">' + esc(label) + '</span></div>';
     h += '<span class="st-chip ' + scls + '">' + esc(statusLabel(s.state)) + '<span class="cr-arrow"> ›</span></span>';
@@ -6653,11 +7037,14 @@ if ('serviceWorker' in navigator) {
   }
   // Click a Control row → a rich per-session inspector (status + follow-up
   // actions + surfaced problem). Re-fetches on open so it always reflects truth.
-  function openSessionDetail(id) {
+  var detailRequest = 0;
+  function openSessionDetail(id, agent) {
+    var request = ++detailRequest, revision = modalRevision;
     getJSON('/api/agents/sessions').then(function (res) {
+      if (request !== detailRequest || modalRevision !== revision || (agent && (active !== 'control' || controlTab !== 'local'))) return;
       var sessions = (res && res.sessions) || [];
       var s = null;
-      for (var i = 0; i < sessions.length; i++) { if (sessions[i].sessionId === id) { s = sessions[i]; break; } }
+      for (var i = 0; i < sessions.length; i++) { if (sessions[i].sessionId === id && (!agent || sessions[i].agent === agent)) { s = sessions[i]; break; } }
       if (!s) { openModal(tr("control.ui.Session"), '<div class="sd"><div class="sd-note">' + escapeHtml(tr("control.ui.This session is no longer active.")) + '</div></div>'); return; }
       var a = s.activity || {};
       var fam = s.controllable;
@@ -6665,6 +7052,7 @@ if ('serviceWorker' in navigator) {
       var title = (s.agent && s.agent !== 'claude-code' ? s.agent + ' · ' : '') + (window.lisaAgentLabel(s) || 'agent');
       function rel(iso) {
         var seconds = Math.round((new Date(iso).getTime() - Date.now()) / 1000);
+        if (!Number.isFinite(seconds)) return '—';
         /** @type {Intl.RelativeTimeFormatUnit} */
         var unit = Math.abs(seconds) < 3600 ? 'minute' : Math.abs(seconds) < 86400 ? 'hour' : 'day';
         return Math.abs(seconds) < 60 ? tr('control.ui.just now') : new Intl.RelativeTimeFormat(LISA_LOCALE, { numeric: 'auto' }).format(Math.round(seconds / (unit === 'minute' ? 60 : unit === 'hour' ? 3600 : 86400)), unit);
@@ -6710,7 +7098,7 @@ if ('serviceWorker' in navigator) {
       var body = document.getElementById('modalBody');
       if (!body) return;
       function sdErr(err) { body.insertAdjacentHTML('afterbegin', '<div class="sd-banner err" style="margin-bottom:12px">✗ ' + esc(err && err.message ? err.message : tr("control.ui.action failed")) + '</div>'); }
-      function afterAct(p) { p.then(function () { if (window.refreshClaudeSessions) window.refreshClaudeSessions(); openSessionDetail(id); }).catch(sdErr); }
+      function afterAct(p) { p.then(function () { if (window.refreshClaudeSessions) window.refreshClaudeSessions(); openSessionDetail(id, s.agent); }).catch(sdErr); }
       function doSend() { var inp = document.getElementById('sdSend'); var t = inp && inp.value.trim(); if (t) afterAct(sdAction(fam, id, 'send', { text: t })); }
       var btns = body.querySelectorAll('[data-sd]');
       for (var j = 0; j < btns.length; j++) {
@@ -6735,16 +7123,24 @@ if ('serviceWorker' in navigator) {
   var controlTab = 'local';
   function syncFleetVisibility() {
     var frame = document.getElementById('controlFleet');
-    if (frame && frame.contentWindow) frame.contentWindow.postMessage({ type: 'lisa-fleet-visibility', visible: active === 'control' && controlTab === 'remote' && !document.hidden }, location.origin);
+    if (frame && frame.contentWindow) frame.contentWindow.postMessage({ type: 'lisa-fleet-visibility', queue: controlTab === 'needs-me', visible: active === 'control' && controlTab !== 'local' && !document.hidden }, location.origin);
   }
   document.addEventListener('visibilitychange', syncFleetVisibility);
   window.addEventListener('lisa-view-change', syncFleetVisibility);
   window.addEventListener('message', function (event) {
     var frame = document.getElementById('controlFleet');
-    if (frame && event.source === frame.contentWindow && event.origin === location.origin && event.data?.type === 'lisa-fleet-ready') syncFleetVisibility();
+    if (!frame || event.source !== frame.contentWindow || event.origin !== location.origin) return;
+    if (event.data?.type === 'lisa-fleet-ready') syncFleetVisibility();
+    if (event.data?.type === 'lisa-fleet-count') setQueueCount(event.data.count);
+    if (event.data?.type === 'lisa-fleet-tab' && active === 'control')
+      selectControlTab(event.data.queue ? 'needs-me' : 'remote');
   });
+  function setQueueCount(count) {
+    var badge = document.getElementById('ctrlQueueCount');
+    if (badge) badge.textContent = Number.isInteger(count) ? ' ' + count : ' …';
+  }
   function selectControlTab(tab, focus) {
-    controlTab = tab === 'remote' && views.control.dataset.remoteFleet === 'true' ? 'remote' : 'local';
+    controlTab = ['remote', 'needs-me'].includes(tab) && views.control.dataset.remoteFleet === 'true' ? tab : 'local';
     views.control.querySelectorAll('[data-control-tab]').forEach(function (button) {
       var selected = button.dataset.controlTab === controlTab;
       button.setAttribute('aria-selected', String(selected));
@@ -6755,8 +7151,9 @@ if ('serviceWorker' in navigator) {
     document.getElementById('ctrlDelegate').hidden = controlTab !== 'local';
     var remote = document.getElementById('ctrlRemote');
     if (remote) {
-      remote.hidden = controlTab !== 'remote';
-      if (controlTab === 'remote' && !document.getElementById('controlFleet')) {
+      remote.hidden = controlTab === 'local';
+      remote.setAttribute('aria-labelledby', controlTab === 'needs-me' ? 'ctrlQueueTab' : 'ctrlRemoteTab');
+      if (!remote.hidden && !document.getElementById('controlFleet')) {
         var frame = document.createElement('iframe');
         frame.id = 'controlFleet'; frame.title = tr('control.remote');
         frame.src = '/fleet#embedded';
@@ -6764,7 +7161,7 @@ if ('serviceWorker' in navigator) {
         remote.appendChild(frame);
       }
     }
-    if (active === 'control') history.replaceState(null, '', controlTab === 'remote' ? '#control/remote' : '#control');
+    if (active === 'control') history.replaceState(null, '', controlTab === 'local' ? '#control' : '#control/' + controlTab);
     syncFleetVisibility();
   }
   function loadControl() {
@@ -6774,7 +7171,8 @@ if ('serviceWorker' in navigator) {
       '<button class="view-act" id="ctrlDelegate">' + esc(tr('control.delegate')) + '</button></div>' +
       (hasFleet ? '<div class="control-tabs" role="tablist" aria-label="' + esc(tr('control.tabs')) + '">' +
       '<button id="ctrlLocalTab" role="tab" aria-controls="ctrlScroll" data-control-tab="local" aria-selected="true">' + esc(tr('control.local')) + '</button>' +
-      '<button id="ctrlRemoteTab" role="tab" aria-controls="ctrlRemote" data-control-tab="remote" aria-selected="false" tabindex="-1">' + esc(tr('control.remote')) + '</button></div>' : '') +
+      '<button id="ctrlRemoteTab" role="tab" aria-controls="ctrlRemote" data-control-tab="remote" aria-selected="false" tabindex="-1">' + esc(tr('control.remote')) + '</button>' +
+      '<button id="ctrlQueueTab" role="tab" aria-controls="ctrlRemote" data-control-tab="needs-me" aria-selected="false" tabindex="-1">' + esc(tr('control.queue')) + '<span id="ctrlQueueCount"></span></button></div>' : '') +
       '<div class="view-scroll" id="ctrlScroll"' + (hasFleet ? ' role="tabpanel" aria-labelledby="ctrlLocalTab"' : '') + '><div class="view-empty">' + esc(tr('control.loading')) + '</div></div>' +
       (hasFleet ? '<div id="ctrlRemote" role="tabpanel" aria-labelledby="ctrlRemoteTab" hidden><p id="ctrlRemoteLoading" role="status">' + esc(tr('control.remoteLoading')) + '</p></div>' : '');
     document.getElementById('ctrlDelegate').addEventListener('click', function () { if (typeof window.lisaOpenDelegate === 'function') window.lisaOpenDelegate(); });
@@ -6783,9 +7181,15 @@ if ('serviceWorker' in navigator) {
       button.addEventListener('keydown', function (event) {
         if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) {
           event.preventDefault();
-          selectControlTab(event.key === 'Home' ? 'local' : event.key === 'End' ? 'remote' : controlTab === 'local' ? 'remote' : 'local', true);
+          var tabs = ['local', 'remote', 'needs-me'];
+          var next = (tabs.indexOf(controlTab) + (event.key === 'ArrowLeft' ? 2 : 1)) % tabs.length;
+          selectControlTab(event.key === 'Home' ? tabs[0] : event.key === 'End' ? tabs[2] : tabs[next], true);
         }
       });
+    });
+    if (hasFleet) getJSON('/api/needs-me').then(function (data) {
+      if (!document.getElementById('controlFleet'))
+        setQueueCount(data?.unavailableSources?.length === 0 ? data.needsMe : null);
     });
     renderControl();
   }
@@ -6888,8 +7292,8 @@ if ('serviceWorker' in navigator) {
       // Row → detail inspector.
       var rows = scroll.querySelectorAll('.ctrl-row');
       for (var r = 0; r < rows.length; r++) {
-        rows[r].addEventListener('click', function (ev) { openSessionDetail(ev.currentTarget.getAttribute('data-sid')); });
-        rows[r].addEventListener('keydown', function (ev) { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); openSessionDetail(ev.currentTarget.getAttribute('data-sid')); } });
+        rows[r].addEventListener('click', function (ev) { openSessionDetail(ev.currentTarget.getAttribute('data-sid'), ev.currentTarget.dataset.agent); });
+        rows[r].addEventListener('keydown', function (ev) { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); openSessionDetail(ev.currentTarget.getAttribute('data-sid'), ev.currentTarget.dataset.agent); } });
       }
     });
   }
@@ -7519,14 +7923,30 @@ if ('serviceWorker' in navigator) {
   getJSON('/api/agents/sessions').then(function (d) { updateAgentCount((d && d.sessions) ? d.sessions.length : 0); });
 
   // ── init: honor a deep-link hash, else default to chat ──────────
-  var initial = (location.hash || '').replace('#', '');
-  showView(views[initial.split('/')[0]] ? initial.split('/')[0] : 'chat');
-  if (initial === 'control/remote') selectControlTab('remote');
-  window.addEventListener('hashchange', function () {
-    var h = (location.hash || '').replace('#', '');
-    var name = h.split('/')[0];
-    if (views[name]) { if (name !== active) showView(name); if (name === 'control') selectControlTab(h === 'control/remote' ? 'remote' : 'local'); }
-  });
+  function routeLink(initial) {
+    var parts = location.hash.slice(1).split('/');
+    var name = parts[0];
+    function decode(value) { try { return decodeURIComponent(value || ''); } catch { return ''; } }
+    var id = decode(parts[1]);
+    if (name === 'warden') {
+      if (active !== 'control' || initial) showView('control');
+      selectControlTab('needs-me');
+      if (id) queueMicrotask(function () {
+        window.dispatchEvent(new CustomEvent('lisa-open-approval', { detail: id }));
+      });
+      return;
+    }
+    if (!views[name]) { if (initial) showView('chat'); return; }
+    if (initial || name !== active) showView(name);
+    if (name === 'control') {
+      selectControlTab(id);
+      if (id === 'session' && parts[2] && parts[3])
+        openSessionDetail(decode(parts[3]), decode(parts[2]));
+    }
+    if (name === 'tasks' && id) window.lisaOpenTaskById?.(id);
+  }
+  routeLink(true);
+  window.addEventListener('hashchange', function () { routeLink(false); });
 })();
 
 // ── Warden approvals (W2a) ──────────────────────────────────────────────
@@ -7599,7 +8019,7 @@ if ('serviceWorker' in navigator) {
 
   function answer(id, action, body, buttons, status) {
     buttons.forEach(function (b) { b.disabled = true; });
-    status.textContent = action === 'approve' ? 'Approving…' : 'Sending…';
+    status.textContent = tr('approval.sending');
     fetch('/api/approvals/' + encodeURIComponent(id) + '/' + action, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -7614,11 +8034,11 @@ if ('serviceWorker' in navigator) {
           finish(id, 'expired');
           return;
         }
-        status.textContent = 'Could not ' + action + ': ' + (data.error || r.status);
+        status.textContent = tr('approval.failed') + ' (' + (data.error || r.status) + ')';
         buttons.forEach(function (b) { b.disabled = false; });
       });
     }).catch(function () {
-      status.textContent = 'Could not reach Lisa. Try again.';
+      status.textContent = tr('approval.failed');
       buttons.forEach(function (b) { b.disabled = false; });
     });
   }
@@ -7637,7 +8057,7 @@ if ('serviceWorker' in navigator) {
       wrap.appendChild(b);
     }
     if (item.kind === 'handoff') {
-      add('Dismiss', 'deny', 'deny', {});
+      add(tr('approval.dismiss'), 'deny', 'deny', {});
     } else {
       var scopes = Array.isArray(item.scopes) ? item.scopes : [];
       if (digest) {
@@ -7674,16 +8094,16 @@ if ('serviceWorker' in navigator) {
     payload.appendChild(el('div', 'warden-preview', item.preview));
     card.appendChild(payload);
     if (Array.isArray(item.targets) && item.targets.length) {
-      card.appendChild(el('div', 'warden-meta', 'To: ' + item.targets.join(', ')));
+      card.appendChild(el('div', 'warden-meta', tr('approval.recipient') + item.targets.join(', ')));
     }
-    if (item.purpose) card.appendChild(el('div', 'warden-meta', 'For: ' + item.purpose));
+    if (item.purpose) card.appendChild(el('div', 'warden-meta', tr('approval.purpose') + item.purpose));
     if (item.origin?.kind === 'chat' && item.origin.id) card.appendChild(el('div', 'warden-meta', (tr('approval.chat')) + item.origin.id));
     const reasonKey = own(reasons, item.reason);
     card.appendChild(el('div', 'warden-meta', reasonKey ? tr(reasonKey) : item.reason || ''));
     if (item.kind !== 'handoff' && item.expiresAt) {
       var when = new Date(item.expiresAt);
       if (!isNaN(when.getTime())) {
-        card.appendChild(el('div', 'warden-meta', 'Expires ' + when.toLocaleTimeString() + ' — unanswered means no.'));
+        card.appendChild(el('div', 'warden-meta', tr('approval.deadline', { time: when.toLocaleString(LISA_LOCALE) })));
       }
     }
     return { card: card, payload: payload };
@@ -7737,7 +8157,49 @@ if ('serviceWorker' in navigator) {
     });
   }
 
+  // Re-read the exact request. Never act on the redacted queue preview.
+  var focused = null;
+  function checkApproval(id) {
+    openModal('Warden', '');
+    var revision = modalRevision;
+    focused = { id: id, revision: revision };
+    var content = el('div', 'warden-focus', tr('control.loading'));
+    var check = el('button', 'warden-btn', tr('control.recheck'));
+    check.type = 'button';
+    check.onclick = function () { checkApproval(id); };
+    modalBody.append(content, check);
+    function current() { return focused?.revision === revision && modalRevision === revision; }
+    fetch('/api/approvals/' + encodeURIComponent(id), { cache: 'no-store' }).then(async function (response) {
+      if (!current()) return;
+      if (response.status === 404 || response.status === 410) { finish(id, 'expired'); return; }
+      if (!response.ok) throw Error();
+      var detail = await response.json();
+      if (!current()) return;
+      var item = detail.approval;
+      if (!item || item.id !== id || !Array.isArray(detail.fields)) throw Error();
+      var remaining = Date.parse(item.expiresAt) - Date.now();
+      if (!(remaining > 0)) { finish(id, 'expired'); return; }
+      var built = buildCard(item);
+      if (item.kind !== 'handoff') {
+        if (!item.digest) throw Error();
+        renderFields(built.payload, detail.fields);
+      }
+      built.card.appendChild(actions(item, item.digest, false));
+      content.replaceChildren(built.card);
+      if (remaining < 2147483647) setTimeout(function () { if (current()) finish(id, 'expired'); }, remaining);
+    }).catch(function () { if (current()) content.textContent = tr('control.unavailable'); });
+  }
+  window.addEventListener('lisa-open-approval', function (event) {
+    if (event instanceof CustomEvent && typeof event.detail === 'string') checkApproval(event.detail);
+  });
   function finish(id, verdict) {
+    if (focused?.id === id && focused.revision === modalRevision) {
+      focused = null;
+      modalBody.replaceChildren(el('div', 'warden-result', verdict === 'expired' ?
+        tr('control.requestClosed') : own(RESULT_WORDS, verdict) || tr('control.requestClosed')));
+      var frame = document.getElementById('controlFleet');
+      if (frame instanceof HTMLIFrameElement) frame.contentWindow?.postMessage({ type: 'lisa-refresh-queue' }, location.origin);
+    }
     var entry = own(pending, id);
     if (!entry) return;
     delete pending[id];

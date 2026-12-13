@@ -136,7 +136,7 @@ for (const locale of ["en-US", "zh-CN"]) {
       await expect(page.locator('.sidebar a[href="/fleet"]')).toHaveCount(0);
       await expect(page.locator("#controlFleet")).toHaveCount(0);
       await page
-        .getByRole("tab", { name: locale === "zh-CN" ? "远程 Mac" : "Remote Macs" })
+        .getByRole("tab", { name: locale === "zh-CN" ? "Fleet 工作台" : "Fleet workbench" })
         .click();
       await expect(page).toHaveURL(/#control\/remote$/);
       const fleet = page.frameLocator("#controlFleet");
@@ -190,6 +190,9 @@ test.describe("Chinese layouts", () => {
     await expect(page.locator("#ctrlLocalTab")).toBeFocused();
     await expect(page.locator("#ctrlScroll")).toBeVisible();
     await page.keyboard.press("End");
+    await expect(page.locator("#ctrlQueueTab")).toBeFocused();
+    await expect(fleet.locator("#needs-me")).toBeVisible();
+    await page.keyboard.press("ArrowLeft");
     await expect(page.locator("#ctrlRemoteTab")).toBeFocused();
     await expect(page.locator("#ctrlRemote")).toBeVisible();
     state.empty = false;

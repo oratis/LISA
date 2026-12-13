@@ -4,9 +4,12 @@
   window.LisaFleetLocale.apply(document);
   let visible = window.parent === window;
   window.addEventListener("message", (event) => {
-    if (event.source === window.parent && event.origin === location.origin && event.data?.type === "lisa-fleet-visibility") {
+    if (event.source !== window.parent || event.origin !== location.origin) return;
+    if (event.data?.type === "lisa-refresh-queue") syncNeedsMe();
+    if (event.data?.type === "lisa-fleet-visibility") {
       visible = event.data.visible === true;
-      if (visible && !busy) guard(async () => { await discover(); await refreshRuns(); });
+      if (visible) showQueue(event.data.queue === true, false);
+      if (visible && !busy && !event.data.queue) guard(async () => { await discover(); await refreshRuns(); });
     }
   });
   const $ = (id) => document.getElementById(id);
@@ -248,6 +251,7 @@
     runs = [],
     observations = [],
     runId = "",
+    pinnedRun = "",
     version = 0,
     busy = false,
     polling = false,
@@ -256,7 +260,63 @@
     $("notice").textContent = text;
   };
   const explain = (err) => messages[err.message] || err.message;
+  // Keep drafts in memory. A receipt can only clear the revision that was sent.
+  const drafts = new Map();
+  let compose = null, pickedIssue = null;
+  function rememberDraft() {
+    if (!compose) return;
+    drafts.set(compose.key, {
+      text: $("prompt").value, agent: $("agent").value, base: $("base").value,
+      isolation: $("isolation").checked, workbench: $("workbench").checked,
+      plan: $("plan").checked, variants: $("variants").value, pickedIssue,
+      revision: compose.revision,
+    });
+  }
+  function selectDraft(run, append) {
+    const target = append ? run.id : "";
+    const key = JSON.stringify([scope, host.id, $("workspace").value, target]);
+    if (compose?.key === key) return;
+    rememberDraft();
+    const d = drafts.get(key);
+    compose = { key, target, revision: d?.revision || crypto.randomUUID() };
+    $("prompt").value = d?.text || "";
+    $("agent").value = (append ? run.agent : d?.agent) || $("agent").options[0]?.value || "";
+    $("base").value = d?.base || "";
+    $("isolation").checked = d?.isolation ?? true;
+    $("plan").checked = !!d?.plan;
+    $("workbench").checked = !!d?.workbench;
+    $("variants").value = d?.variants || "1";
+    pickedIssue = d?.pickedIssue || null;
+    $("issue-list").replaceChildren();
+    if (pickedIssue) $("issue-list").append(make("p", ft("分支会以 issue 编号命名，拉取请求会关闭这个 issue。")));
+  }
+  function resetSelection() {
+    rememberDraft();
+    compose = null;
+  }
+  function markEdited() {
+    if (!compose) return;
+    compose.revision = crypto.randomUUID();
+    rememberDraft();
+    render(false);
+  }
+  function changeMode(append) {
+    showQueue(false);
+    if (!host || !cap || !$("workspace").value) {
+      $("hosts").querySelector("button")?.focus();
+      notice(ft("请选择设备和工作区。"));
+      return;
+    }
+    const run = currentRun();
+    if (append && (!run || $("append-mode").disabled)) return;
+    selectDraft(run, append);
+    render(false);
+    $("prompt").focus();
+  }
+  $("new-mode").onclick = () => changeMode(false);
+  $("append-mode").onclick = () => changeMode(true);
   function clearWork() {
+    resetSelection();
     version++;
     cap = null;
     runs = [];
@@ -264,15 +324,23 @@
     clearHandoff();
     $("observations").replaceChildren();
     runId = "";
+    pinnedRun = "";
     shown = "";
     timelines.clear();
     clearChanges(); clearReview();
     $("work").hidden = true;
+    $("projects").replaceChildren();
+    $("goals").hidden = true;
+    $("goal-list").replaceChildren();
+    clearTimeout(expiryTimer);
     $("runs").replaceChildren();
     $("timeline").hidden = true;
     $("timeline-list").replaceChildren();
     $("timeline-note").textContent = "";
     $("prompt").value = "";
+    $("base").value = "";
+    $("issue-list").replaceChildren();
+    pickedIssue = null;
   }
   async function guard(fn) {
     try {
@@ -300,6 +368,7 @@
         (res.status === 401 || res.status === 403)
       ) {
         clearWork();
+        drafts.clear();
         notice(explain(err));
       }
       throw err;
@@ -316,6 +385,18 @@
     const value = sessionStorage.getItem(key());
     return value ? JSON.parse(value) : null;
   }
+  function computer(studio, index) {
+        return `<svg viewBox="0 0 152 114" class="computer" aria-hidden="true">
+<defs><linearGradient id="metal${index}" x2="0" y2="1"><stop stop-color="#edf0f6"/><stop offset="1" stop-color="#a2a9b9"/></linearGradient><linearGradient id="sea${index}" x2="1" y2=".8"><stop stop-color="${studio ? "#d8dfea" : "#b3dbff"}"/><stop offset="1" stop-color="${studio ? "#78859c" : "#535bcc"}"/></linearGradient></defs>
+<ellipse cx="76" cy="102" rx="67" ry="4" fill="#7085af" opacity=".15"/>
+<g fill="url(#metal${index})">${studio ? '<path d="M66 80h20l4 17h10v3H52v-3h10z"/>' : ""}
+<rect x="13" y="9" rx="6" width="126" height="${studio ? 78 : 86}" fill="#242836" stroke="#b1b4c3" stroke-width="2"/>
+<rect x="17" y="13" width="118" height="${studio ? 70 : 78}" fill="url(#sea${index})" rx="3"/>
+<path fill="${studio ? "#60718c" : "#343891"}" d="M17 62Q50 72 69 56T135 34V${studio ? 83 : 91}H17Z"/>
+<path fill="${studio ? "#94a0b3" : "#7690fc"}" d="M17 56Q63 39 78 59T135 69V${studio ? 83 : 91}H17Z"/>
+<path fill="${studio ? "#41506b" : "#203685"}" d="M17 76Q58 63 83 74T135 61V${studio ? 83 : 91}H17Z"/>
+${studio ? "" : '<path d="M2 94h148q-3 7-15 7H17Q4 101 2 94"/><rect x="63" y="94" width="26" height="3" fill="#80899b" rx="2"/>'}</g></svg>`;
+      }
   async function discover() {
     if (listing) return;
     listing = true;
@@ -323,6 +404,10 @@
       const d = await api("/api/fleet/hosts");
       if (scope && d.scope !== scope) {
         clearWork();
+        drafts.clear();
+        snapshot = null;
+        drawQueue();
+        syncNeedsMe();
         host = null;
         document.body.classList.remove("has-target");
         $("step-device").setAttribute("aria-current", "step");
@@ -331,9 +416,9 @@
         $("target").hidden = true;
       }
       scope = d.scope;
-      hosts = d.hosts;
+      hosts = d.hosts.sort((a, b) => Number(!!b.local) - Number(!!a.local));
       $("hosts").replaceChildren(
-        ...hosts.map((h) => {
+        ...hosts.map((h, index) => {
           const b = btn(h.name, async () => {
             await choose(h);
             if (host?.id === h.id) $("target").scrollIntoView({ block: "start", behavior: "instant" });
@@ -341,13 +426,15 @@
           b.append(
             make(
               "small",
-              h.local
+              h.local && h.online
                 ? ft("本机 · 直接运行")
                 : (h.online ? ft("在线") : ft("离线")) +
                     " · " +
                     (h.paired ? ft("已配对") : ft("等待配对")),
             ),
           );
+          // SVG uses just a boolean and the numeric index, never the host name.
+          b.insertAdjacentHTML("afterbegin", computer(!h.local, index));
           b.dataset.online = String(h.online);
           b.setAttribute("aria-pressed", String(host?.id === h.id));
           return b;
@@ -369,6 +456,8 @@
         $("target").hidden = true;
       } else if (selected && (selected.online !== host.online || selected.paired !== host.paired)) {
         await choose(selected);
+      } else if (!host && hosts[0]?.local) {
+        await choose(hosts[0]);
       }
     } finally {
       listing = false;
@@ -439,16 +528,35 @@
         return o;
       }),
     );
+    const projects = c.workspaces.filter((w) => !w.branch);
+    document.querySelector(".workspace-bar").hidden = projects.length <= 5;
+    document.querySelector(".task-layout").hidden = !projects.length;
+    $("projects").hidden = projects.length > 5;
+    if (!projects.length) {
+      $("projects").append(make("p", h.local ? ft("尚未登记项目。") : ft("尚未授权工作区。请在执行机上登记项目，并为此设备授权。")));
+      if (h.local) $("projects").append(btn(ft("登记目录"), () => { openSetup(); $("alias").focus(); }));
+    }
+    for (const project of projects.slice(0, 5)) {
+      const b = btn(project.name, () => {
+        $("workspace").value = project.id;
+        $("workspace").onchange();
+        $("runs").scrollIntoView({ block: "start" });
+      });
+      b.dataset.project = project.id;
+      if (project.archived) b.append(make("small", ft(" · 已归档")));
+      $("projects").append(b);
+    }
     const saved = pending();
-    if (saved && c.workspaces.some((w) => w.id === saved.payload.workspaceId))
-      $("workspace").value = saved.payload.workspaceId;
+    const selected = saved?.selected ?? saved?.payload.workspaceId;
+    if (selected && c.workspaces.some((w) => w.id === selected))
+      $("workspace").value = selected;
     await refreshRuns(v);
-    renderGoals();
+    if (v === version) renderGoals();
   }
   // ── Goals: a written spec and checklist; tasks only after confirmation ────
   async function renderGoals() {
     const section = $("goals");
-    if (!cap?.features?.includes("goals")) { section.hidden = true; return; }
+    if (!$("workspace").value || !cap?.features?.includes("goals")) { section.hidden = true; return; }
     section.hidden = false;
     const v = version, d = await remote(host.id, scope, "/goals").catch(() => ({ goals: [] }));
     if (v !== version) return;
@@ -474,10 +582,13 @@
     $("goal-list").replaceChildren(...list, make("h4", ft("新目标")), title, spec, items, create,
       make("p", ft("每个任务完成后用「标为已验证完成」核对证据；全部核对后目标才算验收。")));
   }
+  let runRequest = 0;
   async function refreshRuns(v = version) {
-    if (!host || !cap) return;
+    if (!host || !cap || v !== version) return;
+    const request = ++runRequest;
+    const stale = () => v !== version || request !== runRequest;
     const d = await remote(host.id, scope, "/runs");
-    if (v !== version) return;
+    if (stale()) return;
     if (typeof d.operationGeneration === "string" && d.operationGeneration !== cap.operationGeneration) {
       if (cap.operationGeneration !== undefined) {
         timelines.clear(); shown = ""; clearChanges(); clearHandoff();
@@ -485,12 +596,27 @@
       }
       cap.operationGeneration = d.operationGeneration;
     }
-    runs = d.runs;
-    if (runs.some((r) => !cap.workspaces.some((w) => w.id === r.workspaceId))) {
+    // The normal feed has a bounded page. An older queue target stays pinned
+    // only while its own endpoint continues to return that exact run.
+    const pin = pinnedRun;
+    if (pin && !d.runs.some((r) => r.id === pin)) {
+      try {
+        const { run } = await remote(host.id, scope, "/runs/" + encodeURIComponent(pin));
+        if (stale() || pin !== pinnedRun) return;
+        if (run?.id !== pin || (run.hostId && run.hostId !== host.id)) throw Error(ft("未找到原任务。"));
+        d.runs.unshift(run);
+      } catch (err) {
+        if (stale() || pin !== pinnedRun) return;
+        clearWork();
+        throw err;
+      }
+    }
+    if (d.runs.some((r) => !cap.workspaces.some((w) => w.id === r.workspaceId))) {
       const fresh = await remote(host.id, scope, "/capabilities");
-      if (v !== version) return;
+      if (stale()) return;
       cap.workspaces = fresh.workspaces;
     }
+    runs = d.runs;
     observations = d.observations || [];
     if (d.agents) cap.agents = d.agents;
     if (typeof d.control === "boolean") cap.control = d.control;
@@ -688,6 +814,70 @@
       }),
     );
   }
+  let expiryTimer;
+  const decisions = new Set();
+  function renderApproval(card, run, actions, blocked) {
+    const a = run.approval, data = a.input;
+    const box = make("section", "");
+    box.className = "approval";
+    const workspace = cap.workspaces.find((w) => w.id === run.workspaceId);
+    const location = [host.name, workspace?.name || run.workspaceId, workspace?.branch, "#" + run.id.slice(0, 8)];
+    const deadline = Number.isFinite(a.expiresAt) ? a.expiresAt : 0;
+    const label = make("small", "");
+    const id = JSON.stringify([scope, host.id, run.id, a.id]);
+    box.dataset.approval = id;
+    const title = make("h3", ft("审批 ") + a.tool);
+    title.className = "approval-title";
+    box.append(title, make("small", location.filter(Boolean).join("  /  ")), label);
+    const raw = make("pre", JSON.stringify(data, null, 2));
+    if (a.tool === "Edit" && data && typeof data.file_path === "string" && data.file_path.trim() &&
+        typeof data.old_string === "string" && typeof data.new_string === "string" &&
+        Object.keys(data).length === 3) {
+      box.append(make("strong", data.file_path));
+      for (const [value, sign] of [[data.old_string, "− "], [data.new_string, "+ "]]) {
+        const lines = make("pre", sign + value.split("\n").join("\n" + sign));
+        lines.className = sign === "+ " ? "addition" : "deletion";
+        box.append(lines);
+      }
+      const details = document.createElement("details");
+      details.open = !!priorApproval?.expanded && priorApproval.id === id;
+      details.append(make("summary", ft("完整工具输入")), raw);
+      box.append(details);
+    } else box.append(raw);
+    function expire() {
+      label.textContent = ft("此请求已过期或无法核对时限。请刷新任务。");
+      for (const b of box.querySelectorAll("button")) b.remove();
+    }
+    const left = deadline - Date.now();
+    if (decisions.has(id)) {
+      label.textContent = ft("已提交决定，请核对任务状态。");
+    } else if (left <= 0) expire();
+    else if (!cap.control || !actions.approve || run.state !== "approval" || !a.id) {
+      label.textContent = ft("当前无法审批。请核对权限与请求状态。");
+    } else {
+      label.textContent = ft("有效至 ") + new Date(deadline).toLocaleString(window.LisaFleetLocale.language);
+      for (const [name, allow] of [[ft("允许这一次"), true], [ft("拒绝"), false]]) {
+        const b = btn(name, () => {
+          if (deadline <= Date.now()) return expire();
+          if (!box.isConnected || currentRun()?.approval?.id !== a.id || !cap?.control || decisions.has(id)) return;
+          return mutate("/runs/" + run.id + "/decisions", { approvalId: a.id, allow }, run.workspaceId);
+        });
+        b.disabled = blocked;
+        b.dataset.action = allow ? "allow" : "deny";
+        if (allow) b.className = "primary";
+        box.append(b);
+      }
+      if (left < 2147483647) expiryTimer = setTimeout(expire, left);
+    }
+    card.append(box);
+  }
+  let priorApproval;
+  function selectRun(id) {
+    resetSelection();
+    runId = id;
+    pinnedRun = "";
+    clearReview();
+  }
   function render(rebuild = true) {
     if (!host || !cap) return;
     const wid = $("workspace").value,
@@ -702,19 +892,31 @@
     const r = rows.find((x) => x.id === runId),
       saved = pending(),
       blocked = busy || !!saved;
+    for (const b of $("projects").querySelectorAll("[data-project]"))
+      b.setAttribute("aria-pressed", String(b.dataset.project === wid));
     $("step-workspace").toggleAttribute("aria-current", !wid);
     $("step-task").toggleAttribute("aria-current", !!wid);
     if (wid) $("step-task").setAttribute("aria-current", "step");
     else $("step-workspace").setAttribute("aria-current", "step");
     $("retry").hidden = !saved;
-    const anotherWorkspace = saved && saved.payload.workspaceId !== wid;
+    const anotherWorkspace = saved && (saved.selected ?? saved.payload.workspaceId) !== wid;
     $("retry").disabled = busy || !!anotherWorkspace;
     $("retry").textContent = anotherWorkspace ? ft("请切回原工作区核对收据") : ft("核对收据并重试原操作");
     const actions = r?.capabilities || (cap.features?.includes("session-capabilities") ? {} : {
       append: cap.control && r?.state === "waiting", approve: cap.control && !!r?.approval,
       cancel: cap.control && ["running", "waiting", "approval"].includes(r?.state),
     });
-    if (actions.append) $("agent").value = r.agent || "claude-code";
+    const canAppend = !!(cap.control && actions.append && r?.state === "waiting");
+    if (!compose) selectDraft(r, canAppend);
+    const appending = !!compose.target;
+    const appendReady = canAppend && compose.target === r.id;
+    $("new-mode").setAttribute("aria-pressed", String(!appending));
+    $("append-mode").setAttribute("aria-pressed", String(appending));
+    $("append-mode").disabled = !canAppend;
+    $("compose-target").textContent = [
+      host.name, cap.workspaces.find((w) => w.id === wid)?.name,
+      appending ? "#" + compose.target.slice(0, 8) + " · " + ft("沿用原任务上下文") : ft("独立上下文"),
+    ].filter(Boolean).join("  /  ");
     const selectedAgent = $("agent").value;
     const provider = cap.agents?.find((a) => a.id === selectedAgent);
     const unavailable = provider ? provider.unavailable : cap.unavailable;
@@ -726,29 +928,38 @@
     // A host that queues work takes a new task while others run; it starts when a slot frees.
     const queues = cap.features?.includes("run-queue");
     const worktrees = cap.features?.includes("task-worktrees") && !cap.workspaces.find((w) => w.id === wid)?.checkpoints;
-    $("isolation-row").hidden = !worktrees;
-    $("memory-row").hidden = !!actions.append || !host?.local || !wid;
-    $("variants-row").hidden = !!actions.append || !worktrees || !cap.features?.includes("best-of-n") || $("isolation").checked === false;
-    $("issue-row").hidden = !!actions.append || !cap.features?.includes("issue-intake") || !wid || !worktrees;
-    $("workbench-row").hidden = !!actions.append || !provider?.tools?.includes("workbench");
-    $("plan-row").hidden = !!actions.append || !provider?.plan;
-    $("start").disabled = blocked || !$("prompt").value.trim() || !wid || cap.workspaces.find((w) => w.id === wid)?.archived || !cap.control || !!unavailable ||
+    $("isolation-row").hidden = appending || !worktrees;
+    $("memory-row").hidden = appending || !host?.local || !wid;
+    $("variants-row").hidden = appending || !worktrees || !cap.features?.includes("best-of-n") || $("isolation").checked === false;
+    $("issue-row").hidden = appending || !cap.features?.includes("issue-intake") || !wid || !worktrees;
+    $("workbench-row").hidden = appending || !provider?.tools?.includes("workbench");
+    $("plan-row").hidden = appending || !provider?.plan;
+    $("start").disabled = appending || blocked || !$("prompt").value.trim() || !wid || cap.workspaces.find((w) => w.id === wid)?.archived || !cap.control || !!unavailable ||
       (cap.agents && !(provider?.start || (queues && provider?.queue))) || (!queues && runs.some((x) => ["queued", "preparing", "running", "waiting", "approval", "cancelling"].includes(x.state)));
-    $("follow").disabled = blocked || !actions.append || !$("prompt").value.trim();
-    $("follow").hidden = !actions.append;
-    $("start").hidden = !!actions.append;
-    $("compose-title").textContent = actions.append ? ft("继续当前任务") : ft("新建任务");
-    $("agent").disabled = !!actions.append || blocked;
+    $("follow").disabled = blocked || !appending || !appendReady || !$("prompt").value.trim();
+    $("follow").hidden = !appending;
+    $("start").hidden = appending;
+    $("compose-title").textContent = appending ? ft("继续当前任务") : ft("新建任务");
+    $("agent").disabled = appending || blocked;
     $("start-hint").textContent = saved ? ft("上次操作的结果尚待确认。请先核对收据，避免重复执行。")
+      : appending && !appendReady ? ft("原任务当前不可追加。草稿已保留，请检查任务与权限。")
       : !wid ? ft("尚未授权工作区。请在执行机上登记项目，并为此设备授权。")
       : !cap.control ? ft("当前设备只有查看权限。请在执行机上授予控制权限。")
       : cap.workspaces.find((w) => w.id === wid)?.archived ? ft("此工作区已归档，可查看历史任务。请选择其他工作区发起任务。")
       : unavailable ? messages[unavailable] || unavailable
-      : queues && activeRun && !actions.append && !provider?.start ? ft("执行位已满。新任务会排队，前面的任务结束后自动开始。")
-      : activeRun && !actions.append && !queues ? (activeRun.workspaceId !== wid ? ft("这台 Mac 正在处理其他工作区的任务。完成或取消后可开始新任务。") : r?.state === "approval" ? ft("请先处理任务中的审批请求。") : ft("任务正在进行中，完成本轮后可追加指令。"))
+      : queues && activeRun && !appending && !provider?.start ? ft("执行位已满。新任务会排队，前面的任务结束后自动开始。")
+      : activeRun && !appending && !queues ? (activeRun.workspaceId !== wid ? ft("这台 Mac 正在处理其他工作区的任务。完成或取消后可开始新任务。") : r?.state === "approval" ? ft("请先处理任务中的审批请求。") : ft("任务正在进行中，完成本轮后可追加指令。"))
       : "";
     if (!rebuild) return;
-    const list = $("runs");
+    const list = $("runs"), previous = list.querySelector(".approval");
+    clearTimeout(expiryTimer);
+    priorApproval = previous && {
+      id: previous.dataset.approval,
+      expanded: previous.querySelector("details")?.open,
+      focus: previous.contains(document.activeElement) ?
+        document.activeElement.dataset.action || "summary" : null,
+    };
+    const selectFocused = list.querySelector("select") === document.activeElement;
     list.replaceChildren();
     if (!rows.length) {
       list.append(make("p", ft("此工作区暂无任务。")));
@@ -770,10 +981,9 @@
     }
     select.value = runId;
     select.onchange = () => {
-      runId = select.value;
-      $("prompt").value = "";
+      selectRun(select.value);
       render();
-      guard(async () => { await syncTimeline(); await syncChanges(); });
+      guard(async () => { await syncTimeline(); await syncChanges(); await syncReview(version, true); });
     };
     list.append(select);
     const card = make("article", "");
@@ -784,20 +994,7 @@
     if (r.usage)
       card.append(make("small", ft(" · 用量 ") + (r.usage.costUsd ? "$" + r.usage.costUsd.toFixed(2) + " · " : "") + Math.round(r.usage.tokens / 1000) + "k tokens"));
     if (r.result) card.append(make("pre", r.result));
-    if (r.approval) {
-      const a = r.approval;
-      card.append(make("h3", ft("审批 ") + a.tool), make("pre", JSON.stringify(a.input, null, 2)));
-      if (actions.approve) for (const [label, allow] of [
-        [ft("允许这一次"), true],
-        [ft("拒绝"), false],
-      ]) {
-        const b = btn(label, () =>
-          mutate("/runs/" + r.id + "/decisions", { approvalId: a.id, allow }, r.workspaceId),
-        );
-        b.disabled = blocked;
-        card.append(b);
-      }
-    }
+    if (r.approval) renderApproval(card, r, actions, blocked);
     if (actions.launch) {
       const start = btn(ft("启动这个草稿"), () => mutate("/runs/" + r.id + "/launch", {}, r.workspaceId));
       start.disabled = blocked;
@@ -817,6 +1014,9 @@
       handoff.disabled = blocked; card.append(handoff);
     }
     list.append(card);
+    if (selectFocused) select.focus({ preventScroll: true });
+    if (priorApproval?.focus && priorApproval.id === card.querySelector(".approval")?.dataset.approval)
+      card.querySelector(priorApproval.focus === "summary" ? "summary" : '[data-action="' + priorApproval.focus + '"]')?.focus({ preventScroll: true });
   }
   let handoffKey = "", handoffSeq = -1, handoffVersion = 0;
   function clearHandoff() {
@@ -892,7 +1092,7 @@
       agent, turn, make("p", ft("验证说明（由你提供，原样发送，不代表平台验证）")), verification, prepare, preview, send);
     section.hidden = false;
   }
-  async function mutate(path, values, workspaceId = $("workspace").value) {
+  async function mutate(path, values, workspaceId = $("workspace").value, draft = null) {
     if (busy || pending()) return;
     const op = {
       path,
@@ -900,6 +1100,7 @@
       id: host.id,
       // The workspace chosen on the page, which a task worktree's run belongs under.
       selected: $("workspace").value,
+      draft,
       payload: {
         ...values,
         workspaceId,
@@ -909,7 +1110,7 @@
       },
     };
     sessionStorage.setItem(key(), JSON.stringify(op));
-    await submit(op, false);
+    return submit(op, false);
   }
   async function submit(op, reconcile) {
     if (
@@ -922,6 +1123,7 @@
       return;
     const savedKey = key(),
       v = version;
+    runRequest++;
     busy = true;
     render();
     try {
@@ -933,19 +1135,51 @@
           if (e.status !== 404) throw e;
         }
       }
-      if (v !== version) return;
+      if (v !== version || (op.selected ?? op.payload.workspaceId) !== $("workspace").value) return;
+      if (!reply && reconcile && op.payload.approvalId) {
+        // The receipt is absent. Do not post a decision for a different round.
+        const run = currentRun(), a = run?.approval;
+        if (cap.operationGeneration !== op.payload.operationGeneration ||
+            !cap.control || !a || a.id !== op.payload.approvalId ||
+            !op.path.startsWith("/runs/" + run.id + "/") || !run.capabilities?.approve ||
+            !(a.expiresAt > Date.now())) {
+          sessionStorage.removeItem(savedKey);
+          notice(cap.operationGeneration !== op.payload.operationGeneration
+            ? messages.operation_generation_changed : messages.stale_approval);
+          return;
+        }
+      }
       if (!reply) reply = await remote(op.id, op.account, op.path, "POST", op.payload);
+      // An incomplete response is a transport failure, not a receipt.
+      if (!reply?.run?.id || !["unknown", "accepted"].includes(reply.status) ||
+          (reply.operationId && reply.operationId !== op.payload.operationId) ||
+          (reply.run.hostId && reply.run.hostId !== op.id) ||
+          ((op.payload.approvalId || op.path.endsWith("/messages")) && reply.run.id !== op.path.split("/")[2]))
+        throw Error(messages.connection_interrupted);
+      const accepted = reply.status === "accepted";
+      if (op.payload.approvalId)
+        decisions.add(JSON.stringify([op.account, op.id, op.path.split("/")[2], op.payload.approvalId]));
       sessionStorage.removeItem(savedKey);
-      if (v !== version) return;
-      runId = reply.run.id;
+      if (accepted && op.draft && drafts.get(op.draft.key)?.revision === op.draft.revision) {
+        drafts.delete(op.draft.key);
+        if (compose?.revision === op.draft.revision) {
+          compose = null;
+          $("prompt").value = "";
+        }
+      }
+      if (v !== version || (op.selected ?? op.payload.workspaceId) !== $("workspace").value) return;
+      if (!compose || !compose.target || compose.target === reply.run.id) {
+        if (runId !== reply.run.id) pinnedRun = "";
+        runId = reply.run.id;
+      }
       if (reply.merge?.cleaned) { const w = cap.workspaces.find((w) => w.id === reply.run.workspaceId); if (w) w.archived = true; clearChanges(); }
-      if (op.payload.text) $("prompt").value = "";
       notice(
         reply.status === "unknown"
           ? ft("已登记，但执行结果不确定。请核对任务；原操作不会再次执行。") + (reply.merge?.commit ? ft("候选提交：") + reply.merge.commit + ft("，需在执行机核对是否已合并。") : "")
-          : ft("操作已接收。"),
+          : op.path.endsWith("/decisions") ? ft("决定已接收，执行结果请查看任务进度。") : ft("操作已接收。"),
       );
       await refreshRuns(v);
+      return accepted;
     } catch (e) {
       if ([400, 403, 404, 409, 413, 415, 422, 507].includes(e.status))
         sessionStorage.removeItem(savedKey);
@@ -1189,7 +1423,7 @@
       row.append(make("strong", ft("方案 ") + (i + 1) + " · " + (phase[r.state] || r.state)),
         make("small", " · " + (r.checks === "passed" ? ft("测试通过") : r.checks === "failed" ? ft("测试未通过") : ft("未运行测试")) +
           (r.usage?.costUsd ? " · $" + r.usage.costUsd.toFixed(2) : "") + (tree?.archived ? ft(" · 已丢弃") : "")));
-      if (r.id !== run.id) row.append(btn(ft("查看"), () => { runId = r.id; render(); guard(async () => { await syncTimeline(); await syncChanges(); await syncReview(version, true); }); }));
+      if (r.id !== run.id) row.append(btn(ft("查看"), () => { selectRun(r.id); render(); guard(async () => { await syncTimeline(); await syncChanges(); await syncReview(version, true); }); }));
       if (cap.control && !tree?.archived && finished(r) && r.id !== run.id)
         row.append(btn(ft("丢弃这一份"), async () => {
           if (!confirm(ft("删除这份方案的 worktree 和分支？它的任务经过会保留。"))) return;
@@ -1335,45 +1569,34 @@
   }
   // Memory goes into the instructions box, where the person sees and edits it before sending.
   $("memory-add").onclick = () => guard(async () => {
+    const draft = compose;
     const d = await api("/api/fleet/context?workspaceId=" + $("workspace").value);
+    if (draft !== compose) return;
     if (!d.text) { notice(ft("LISA 还没有关于这个项目的记忆。")); return; }
     $("prompt").value = ($("prompt").value.trim() + "\n\n" + d.text).trim();
-    render(false);
+    markEdited();
   });
-  let pickedIssue = null;
   $("issue-pick").onclick = () => guard(async () => {
     const wid = $("workspace").value;
+    const draft = compose;
     const d = await remote(host.id, scope, "/issues?workspace=" + wid);
+    if (draft !== compose) return;
     $("issue-list").replaceChildren(...(d.issues.length ? d.issues.map((i) => btn("#" + i.number + " · " + i.title + (i.labels.length ? " · " + i.labels.join(", ") : ""), () => {
       pickedIssue = { number: i.number, url: i.url };
       $("prompt").value = ("Resolve GitHub issue #" + i.number + ": " + i.title + "\n" + i.url + "\n\n" + i.body).trim();
       $("issue-list").replaceChildren(make("p", ft("分支会以 issue 编号命名，拉取请求会关闭这个 issue。")));
-      render(false);
+      markEdited();
     })) : [make("p", ft("这个仓库没有打开的 issue。"))]));
   });
   $("task-form").onsubmit = (e) => {
     e.preventDefault();
-    if (!$("follow").hidden) { $("follow").click(); return; }
+    if (!compose) return;
+    if (compose.target) { $("follow").click(); return; }
+    if ($("start").disabled) return;
     const variants = $("variants-row").hidden ? 1 : Number($("variants").value) || 1;
-    if (!$("start").disabled && variants > 1) {
-      const group = crypto.randomUUID(), text = $("prompt").value;
-      guard(async () => {
-        for (let i = 0; i < variants; i++)
-          await mutate("/runs", {
-            text,
-            ...(cap.agents ? { agent: $("agent").value } : {}),
-            isolation: "worktree",
-            ...($("base").value.trim() ? { base: $("base").value.trim() } : {}),
-            queue: true,
-            group,
-            ...(!$("workbench-row").hidden && $("workbench").checked ? { tools: "workbench" } : {}),
-            ...(!$("plan-row").hidden && $("plan").checked ? { plan: true } : {}),
-          });
-        $("variants").value = "1";
-      });
-      return;
-    }
-    if (!$("start").disabled) guard(() => mutate("/runs", {
+    const draft = { ...compose }, v = version, wid = $("workspace").value;
+    const request = {
+      ...(variants > 1 ? { group: crypto.randomUUID(), queue: true } : {}),
       text: $("prompt").value,
       ...(cap.agents ? { agent: $("agent").value } : {}),
       ...(!$("isolation-row").hidden && $("isolation").checked ? { isolation: "worktree", ...($("base").value.trim() ? { base: $("base").value.trim() } : {}) } : {}),
@@ -1381,19 +1604,25 @@
       ...(!$("workbench-row").hidden && $("workbench").checked ? { tools: "workbench" } : {}),
       ...(!$("plan-row").hidden && $("plan").checked ? { plan: true } : {}),
       // An issue counts only while the instructions still name it.
-      ...(pickedIssue && $("prompt").value.startsWith("Resolve GitHub issue #" + pickedIssue.number + ":") ? { issue: pickedIssue } : {}),
-    }));
+      ...(variants === 1 && pickedIssue && $("prompt").value.startsWith("Resolve GitHub issue #" + pickedIssue.number + ":") ? { issue: pickedIssue } : {}),
+    };
+    guard(async () => {
+      for (let i = 1; i <= variants; i++) {
+        if (v !== version || wid !== $("workspace").value || !cap?.control) return;
+        if (!await mutate("/runs", request, wid, i === variants ? draft : null)) return;
+      }
+    });
   };
   $("follow").onclick = () => {
-    if (!$("follow").disabled) guard(() => mutate("/runs/" + runId + "/messages", { text: $("prompt").value }, runs.find((r) => r.id === runId)?.workspaceId));
+    const r = currentRun();
+    if (!$("follow").disabled && compose?.target && compose.target === r?.id)
+      guard(() => mutate("/runs/" + r.id + "/messages", { text: $("prompt").value }, r.workspaceId, { ...compose }));
   };
-  $("prompt").addEventListener("input", () => render(false));
-  $("agent").onchange = () => render();
+  $("task-form").addEventListener("input", markEdited);
   $("workspace").onchange = () => {
-    runId = "";
-    $("prompt").value = "";
+    selectRun("");
     render();
-    guard(async () => { await syncTimeline(); await syncChanges(); });
+    guard(async () => { await syncTimeline(); await syncChanges(); await syncReview(version, true); });
   };
   $("retry").onclick = () => guard(() => submit(pending(), true));
   $("refresh").onclick = () =>
@@ -1594,6 +1823,7 @@
       });
       $("register").reset();
       await local();
+      if (host?.local) await choose(host);
     });
   };
   $("connect").onclick = () =>
@@ -1629,6 +1859,7 @@
     }
   }, 4000);
   function openSetup() {
+    showQueue(false);
     $("local").open = true;
     $("local").scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth", block: "start" });
     $("local").querySelector("summary").focus();
@@ -1639,45 +1870,156 @@
     $("hosts").querySelector('[aria-pressed="true"]')?.focus({ preventScroll: true });
   };
   // ── Needs me: one queue across Fleet, Warden, tasks and sessions ─────────
-  async function syncNeedsMe() {
-    let d;
-    try { d = await api("/api/needs-me"); } catch { $("needs-me").hidden = true; return; }
-    const section = $("needs-me");
-    const urgent = d.items.filter((i) => i.rank !== "running").slice(0, 12);
-    if (!urgent.length) { section.hidden = true; section.replaceChildren(); return; }
-    const label = { "needs-me": ft("需要我"), failed: ft("失败"), done: ft("已完成"), running: ft("进行中") };
-    section.replaceChildren(make("h3", ft("需要我 · ") + d.needsMe), ...urgent.map((i) => {
-      const b = btn(label[i.rank] + " · " + i.title + " · " + i.detail, async () => {
-        if (i.source !== "fleet") { window.open(i.link, "_top"); return; }
-        const here = hosts.find((h) => h.local);
-        if (!here) return;
-        if (host?.id !== here.id) await choose(here);
-        const run = runs.find((r) => r.id === i.id);
-        if (run) {
-          $("workspace").value = cap.workspaces.find((w) => w.id === run.workspaceId)?.sourceId || run.workspaceId;
-          runId = run.id; render(); await syncTimeline(); await syncChanges(); await syncReview(version, true);
-          $("runs").scrollIntoView({ block: "start" });
-        }
-      });
-      b.dataset.rank = i.rank;
+  const sourceNames = { fleet: "Fleet", warden: "Warden", task: ft("任务"), session: ft("本机会话") };
+  let recent = false, snapshot = null, queueRequest = 0, queueError = "", openRequest = 0;
+  function emit(data) {
+    if (window.parent !== window) window.parent.postMessage(data, location.origin);
+  }
+  function showQueue(queue, notify = true) {
+    const changed = $("needs-me").hidden === queue;
+    $("bench").hidden = queue;
+    $("needs-me").hidden = !queue;
+    $("work-tab").setAttribute("aria-pressed", String(!queue));
+    $("queue-tab").setAttribute("aria-pressed", String(queue));
+    if (!changed) return;
+    openRequest++;
+    if (notify) {
+      emit({ type: "lisa-fleet-tab", queue });
+      if (window.parent === window) history.replaceState(null, "", queue ? "#needs-me" : location.pathname);
+    }
+    if (queue) { notice(""); syncNeedsMe(); }
+    window.scrollTo(0, 0);
+  }
+  async function openRun(id) {
+    const request = ++openRequest;
+    const local = hosts.find((h) => h.local && h.online);
+    const account = scope;
+    if (!local || !id || busy) throw Error(ft("暂时无法打开原任务，请刷新后重试。"));
+    const { run } = await remote(local.id, account, "/runs/" + encodeURIComponent(id));
+    if (request !== openRequest || account !== scope) return;
+    if (run?.id !== id || (run.hostId && run.hostId !== local.id)) throw Error(ft("未找到原任务。"));
+    if (host?.id !== local.id || !cap) await choose(local);
+    if (request !== openRequest || account !== scope || host?.id !== local.id || !cap) return;
+    const wid = run.sourceWorkspaceId || cap.workspaces.find((w) => w.id === run.workspaceId)?.sourceId || run.workspaceId;
+    if (![...$("workspace").options].some((o) => o.value === wid)) throw Error(ft("未找到原任务。"));
+    $("workspace").value = wid;
+    selectRun(id);
+    pinnedRun = id;
+    await refreshRuns();
+    if (request !== openRequest) return;
+    if (!cap || currentRun()?.id !== id || !host?.local) throw Error(ft("未找到原任务。"));
+    showQueue(false);
+    $("runs").scrollIntoView({ block: "start" });
+    $("runs").querySelector("select")?.focus({ preventScroll: true });
+  }
+  async function openItem(item) {
+    notice("");
+    if (item.source === "fleet") {
+      try { await openRun(item.id); }
+      catch { notice(ft("暂时无法打开原任务，请刷新后重试。")); }
+      return;
+    }
+    const id = encodeURIComponent(item.id);
+    let link;
+    if (item.source === "task") link = "tasks/" + id;
+    else if (item.source === "warden") link = "warden/" + id;
+    else if (item.source === "session") link = "control/session/" + id.replace("%2F", "/");
+    if (link) window.open("/#" + link, "_top");
+  }
+  // Localize only known status strings. Never translate user or tool content.
+  function queueDetail(item) {
+    const text = item.detail;
+    if (item.source === "warden" || item.source === "fleet") {
+      if (text.startsWith("approval · ")) return ft("等待审批 · ") + text.slice(11);
+    }
+    if (item.source === "fleet") {
+      if (text === "turn finished · waiting for you") return ft("继续当前任务");
+      if (text === "interrupted · check the outcome") return ft("已中断，请核对结果");
+      if (text === "draft · start it when ready") return ft("草稿，等待启动");
+      if (Object.hasOwn(phase, text)) return phase[text];
+    }
+    if (item.source === "task") {
+      if (text === "awaiting approval") return ft("等待审批");
+      if (text === "awaiting input") return ft("等待输入");
+      if (text === "failed") return ft("失败");
+      if (text === "running") return ft("进行中");
+    }
+    return text;
+  }
+  function drawQueue() {
+    const items = snapshot?.items || [];
+    const pending = items.filter((i) => i.rank === "needs-me");
+    const activity = items.filter((i) => i.rank !== "needs-me");
+    const rows = recent ? activity : pending;
+    const complete = snapshot && !queueError;
+    const number = complete ? String(pending.length) : "…";
+    $("queue-count").textContent = number;
+    emit({ type: "lisa-fleet-count", count: complete ? pending.length : null });
+    $("queue-pending").textContent = ft("待处理") + "  " + number;
+    $("queue-recent").textContent = ft("最近动态") + "  " + (complete ? activity.length : "…");
+    $("queue-pending").setAttribute("aria-pressed", String(!recent));
+    $("queue-recent").setAttribute("aria-pressed", String(recent));
+    $("queue-status").textContent = [queueError, snapshot ? ft("上次更新 ") + snapshot.time : ""].filter(Boolean).join(" · ");
+    $("queue-status").classList.toggle("warning", !!queueError);
+    $("queue-refresh").textContent = queueError ? ft("重试") : ft("刷新");
+    const target = $("queue-items");
+    const focused = target.contains(document.activeElement) && document.activeElement.dataset.key;
+    const labels = { "needs-me": ft("待处理"), failed: ft("失败"), done: ft("已完成"), running: ft("进行中") };
+    target.replaceChildren(...rows.map((item) => {
+      const b = btn("", () => openItem(item));
+      b.dataset.key = item.source + "/" + item.id;
+      b.dataset.rank = item.rank;
+      const time = new Date(item.at).toLocaleString(window.LisaFleetLocale.language);
+      const body = make("span", "");
+      body.append(make("strong", item.title), make("small", queueDetail(item)));
+      b.append(make("span", sourceNames[item.source]), body, make("small", labels[item.rank] + " · " + time));
       return b;
     }));
-    section.hidden = false;
+    if (focused) [...target.children].find((b) => b.dataset.key === focused)?.focus({ preventScroll: true });
+    if (!rows.length && complete) target.append(make("p", recent ? ft("暂无最近动态。") : ft("所有待办已处理。")));
   }
+  async function syncNeedsMe() {
+    const request = ++queueRequest;
+    try {
+      const data = await api("/api/needs-me");
+      if (request !== queueRequest) return;
+      if (!Array.isArray(data.items) || data.items.some((item) =>
+        !item || !Object.hasOwn(sourceNames, item.source) || typeof item.id !== "string" ||
+        typeof item.title !== "string" || typeof item.detail !== "string")) throw Error();
+      const missing = data.unavailableSources;
+      queueError = !Array.isArray(missing) ? ft("无法确认所有来源的状态。")
+        : missing.length ? ft("部分来源暂不可用：") + missing.map((s) => sourceNames[s]).join(" / ") : "";
+      snapshot = { items: data.items, time: new Date().toLocaleTimeString(window.LisaFleetLocale.language) };
+    } catch (e) {
+      if (request !== queueRequest) return;
+      if (e.status === 401 || e.status === 403) snapshot = null;
+      queueError = ft("刷新失败，请重试。");
+    }
+    drawQueue();
+  }
+  $("queue-refresh").onclick = syncNeedsMe;
+  $("queue-pending").onclick = () => { recent = false; drawQueue(); };
+  $("queue-recent").onclick = () => { recent = true; drawQueue(); };
+  $("queue-tab").onclick = () => showQueue(true);
+  $("work-tab").onclick = () => showQueue(false);
   // ── Command palette: everything on this page, by keyboard ────────────────
   const KEY_STORE = "lisa.fleet.paletteKey";
   let paletteKey = localStorage.getItem(KEY_STORE) || "k";
+  function setShortcut() { $("commands").textContent = "⌘ / Ctrl " + paletteKey.toUpperCase(); }
+  setShortcut();
+  $("commands").onclick = openPalette;
   function commands() {
     const run = currentRun();
     const list = [
-      [ft("新建任务"), () => { $("prompt").focus(); }],
+      [ft("新建任务"), () => changeMode(false)],
+      ...(!$("append-mode").disabled && run ? [[ft("追加到原任务"), () => changeMode(true)]] : []),
       [ft("刷新设备"), () => guard(discover)],
       [ft("打开本机设置"), openSetup],
-      [ft("查看需要我的事"), () => { syncNeedsMe(); $("needs-me").scrollIntoView({ block: "start" }); }],
-      ...hosts.map((h) => [ft("切换到 ") + h.name + (h.local ? ft("（本机）") : ""), () => guard(() => choose(h))]),
-      ...(cap ? cap.workspaces.filter((w) => !w.branch && !w.archived).map((w) => [ft("工作区 · ") + w.name, () => { $("workspace").value = w.id; $("workspace").onchange(); }]) : []),
+      [ft("查看需要我的事"), () => showQueue(true)],
+      ...hosts.map((h) => [ft("切换到 ") + h.name + (h.local ? ft("（本机）") : ""), () => guard(() => { showQueue(false); return choose(h); })]),
+      ...(cap ? cap.workspaces.filter((w) => !w.branch && !w.archived).map((w) => [ft("工作区 · ") + w.name, () => { showQueue(false); $("workspace").value = w.id; $("workspace").onchange(); }]) : []),
     ];
-    if (run) {
+    if (run && $("needs-me").hidden) {
       if (run.capabilities?.cancel) list.push([ft("取消当前任务"), () => mutate("/runs/" + run.id + "/cancel", {}, run.workspaceId)]);
       if (!$("files").hidden) list.push([ft("浏览文件"), () => { const d = $("files").querySelector("details"); if (d) { d.open = true; d.scrollIntoView({ block: "start" }); } }]);
       if (!$("terminal").hidden) list.push([ft("打开终端"), () => $("terminal").querySelector("button")?.click()]);
@@ -1686,7 +2028,7 @@
     }
     list.push([ft("更改命令面板快捷键…"), () => {
       const next = prompt(ft("按 ⌘/Ctrl 加哪个字母打开命令面板？"), paletteKey);
-      if (next && /^[a-z]$/i.test(next.trim())) { paletteKey = next.trim().toLowerCase(); localStorage.setItem(KEY_STORE, paletteKey); notice(ft("命令面板：⌘/Ctrl+") + paletteKey.toUpperCase()); }
+      if (next && /^[a-z]$/i.test(next.trim())) { paletteKey = next.trim().toLowerCase(); localStorage.setItem(KEY_STORE, paletteKey); setShortcut(); notice(ft("命令面板：⌘/Ctrl+") + paletteKey.toUpperCase()); }
     }]);
     return list;
   }
@@ -1718,7 +2060,12 @@
     }
   });
   setInterval(() => { if (visible && !document.hidden) syncNeedsMe(); }, 10000);
-  syncNeedsMe();
+  const initialRun = new URLSearchParams(location.hash.slice(1)).get("run");
+  showQueue(location.hash === "#needs-me" || !!initialRun, false);
+  if ($("needs-me").hidden) syncNeedsMe();
   window.parent.postMessage({ type: "lisa-fleet-ready" }, location.origin);
-  guard(discover);
+  guard(async () => {
+    await discover();
+    if (initialRun && !$("needs-me").hidden) await openItem({ source: "fleet", id: initialRun });
+  });
 })();

@@ -658,9 +658,12 @@ export class FleetHostService {
   needsMeRuns() {
     const rows = this.db
       .prepare(
-        `SELECT * FROM runs WHERE device=? AND (state IN ${ACTIVE} OR state IN ('queued','draft','waiting','failed','completed','unknown')) ORDER BY created DESC LIMIT 50`,
+        `SELECT * FROM runs WHERE device=? AND
+         (state IN ${ACTIVE} OR state IN ('queued','draft','unknown') OR
+          id IN (SELECT id FROM runs WHERE device=? AND state IN ('failed','completed') ORDER BY created DESC LIMIT 50))
+         ORDER BY created DESC`,
       )
-      .all(LOCAL_DEVICE) as unknown as RunRow[];
+      .all(LOCAL_DEVICE, LOCAL_DEVICE) as unknown as RunRow[];
     return rows.map((r) => {
       const v = this.view(r);
       const request = String(

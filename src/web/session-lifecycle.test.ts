@@ -94,6 +94,32 @@ async function refresh(headers: Record<string, string>): Promise<Response> {
   });
 }
 
+test("session and history share an opaque cache-free scope that changes with the account", async () => {
+  async function readScope(email: string) {
+    const { uid, sv } = await account(email);
+    const headers = cookie(mintSession(uid, secret, { sv }));
+    const session = await fetch(base + "/session", { headers });
+    assert.equal(session.status, 200);
+    const scope = session.headers.get("X-Lisa-Account-Scope");
+    assert.match(scope ?? "", /^[0-9a-f]{24}$/);
+    assert.notEqual(scope, uid);
+    assert.equal(session.headers.get("cache-control"), "no-store");
+    const { id } = (await session.json()) as { id: string };
+    const history = await fetch(base + "/api/history?sessionId=" + encodeURIComponent(id), {
+      headers,
+    });
+    assert.equal(history.status, 200);
+    assert.equal(history.headers.get("X-Lisa-Account-Scope"), scope);
+    assert.equal(history.headers.get("cache-control"), "no-store");
+    await history.text();
+    return scope;
+  }
+  assert.notEqual(
+    await readScope("scope-first@example.com"),
+    await readScope("scope-second@example.com"),
+  );
+});
+
 describe("sliding renewal (#484)", () => {
   test("a Bearer token past half-life gets a fresh one in x-lisa-session", async () => {
     const { uid, sv } = await account("renew-bearer@example.com");

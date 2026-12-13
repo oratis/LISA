@@ -106,7 +106,12 @@ async function openTask(page: Page, modern = false) {
       result: hostId === macA.id ? "Result from Mac A" : "Result from Mac B",
       approval:
         state.taskState === "approval"
-          ? { id: "a1", tool: "Read", input: { file_path: "test.txt" } }
+          ? {
+              id: "a1",
+              tool: "Read",
+              expiresAt: Date.now() + 60000,
+              input: { file_path: "test.txt" },
+            }
           : null,
     };
     if (path === "/runs")
@@ -722,10 +727,11 @@ test("cleanup generations invalidate old browser retries while new operations us
   await expect(page.locator("#timeline-list")).toBeEmpty();
   await page.locator("#retry").click();
   await expect(page.locator("#notice")).toContainText("旧操作不会重放");
-  await expect.poll(() => payloads.length).toBe(2);
+  // Once the host has confirmed a generation change even the retry must
+  // stop after checking the receipt, before posting the stale decision.
   await expect(page.locator("#retry")).toBeHidden();
-  expect(payloads[0]).toEqual(payloads[1]);
-  expect(payloads[1]!.operationGeneration).toBe("");
+  expect(payloads).toHaveLength(1);
+  expect(payloads[0]!.operationGeneration).toBe("");
   await page.locator("#prompt").fill("explicit new task");
   await page.locator("#start").click();
   await expect(page.locator("#notice")).toContainText("操作已接收");

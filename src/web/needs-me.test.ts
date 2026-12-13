@@ -54,6 +54,18 @@ test("the queue puts what needs the person first, then failures, finished work, 
       ["fleet", "r1", "running"],
     ],
   );
+  assert.deepEqual(
+    items.map((i) => i.link),
+    [
+      "/#warden/a1",
+      "/#control/session/claude-code/s1",
+      "/fleet#run=r2",
+      "/fleet#run=r5",
+      "/#tasks/t1",
+      "/fleet#run=r3",
+      "/fleet#run=r1",
+    ],
+  );
   assert.equal(items[2]!.detail, "approval · Bash");
   assert.equal(items[2]!.title, "Fix login");
 });

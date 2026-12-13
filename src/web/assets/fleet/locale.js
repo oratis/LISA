@@ -3,6 +3,38 @@
 (() => {
   const language = navigator.language.toLowerCase().startsWith("zh") ? "zh-CN" : "en";
   const english = {
+  "等待输入": "Waiting for input",
+  "草稿，等待启动": "Draft, ready to start",
+  "已中断，请核对结果": "Interrupted. Check the outcome.",
+  "本机会话": "Local sessions",
+  "Fleet 工作台": "Fleet workbench",
+  "在哪里运行任务？": "Where do you want to run this task?",
+  "本机无需配对。选择一台 Mac 和已登记的项目。": "This Mac needs no pairing. Choose a Mac and a registered project.",
+  "尚未登记项目。": "No projects registered on this Mac yet.",
+  "请选择设备和工作区。": "Choose a Mac and a workspace.",
+  "追加到原任务": "Follow up",
+  "沿用原任务上下文": "Same context",
+  "独立上下文": "New context",
+  "原任务当前不可追加。草稿已保留，请检查任务与权限。": "This task cannot take follow-ups now. Your draft is saved here. Check the task and your permissions.",
+  "决定已接收，执行结果请查看任务进度。": "Decision received. Check task progress for the outcome.",
+  "已提交决定，请核对任务状态。": "Decision submitted. Check task status.",
+  "完整工具输入": "Full tool input",
+  "此请求已过期或无法核对时限。请刷新任务。": "Expired or missing a valid deadline. Refresh this task.",
+  "当前无法审批。请核对权限与请求状态。": "Unavailable. Check your permissions and the request status.",
+  "有效至 ": "Expires ",
+  "待处理": "Pending",
+  "最近动态": "Recent activity",
+  "任务": "Task",
+  "上次更新 ": "Updated ",
+  "重试": "Retry",
+  "近期动态": "Recent activity",
+  "暂无最近动态。": "No recent activity.",
+  "所有待办已处理。": "You’re all caught up.",
+  "无法确认所有来源的状态。": "Some sources could not be verified.",
+  "部分来源暂不可用：": "Unavailable sources: ",
+  "刷新失败，请重试。": "Refresh failed. Try again.",
+  "未找到原任务。": "Task not found.",
+  "暂时无法打开原任务，请刷新后重试。": "Could not open that task. Refresh and try again.",
   "切换设备": "Switch Mac",
   "请先在这台 Mac 的 LISA 登录。": "Sign in to LISA on this Mac first.",
   "请先在执行机上核对验证码并授权工作区。": "Compare the pairing code and grant workspace access on the execution Mac.",
@@ -517,7 +549,7 @@
       root.querySelectorAll("[data-i18n]").forEach((element) => { element.textContent = text(element.dataset.i18n); });
       root.querySelectorAll("[data-i18n-aria]").forEach((element) => element.setAttribute("aria-label", text(element.dataset.i18nAria)));
       root.querySelectorAll("[data-i18n-placeholder]").forEach((element) => element.setAttribute("placeholder", text(element.dataset.i18nPlaceholder)));
-      document.title = text("远程 Mac") + " · LISA";
+      document.title = text("Fleet 工作台") + " · LISA";
     },
   };
 })();

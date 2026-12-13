@@ -34,7 +34,8 @@ import type { TaskEngineEvent, TaskRunner } from "../tasks/runner.js";
 import { removeTask } from "../tasks/removal.js";
 import { createTask, getTask, listRuns, listTasks, loadRun, updateTask } from "../tasks/store.js";
 import { isSafeId, type Task, type TaskRun } from "../tasks/types.js";
-import { applyTaskEdit, parseNewTask } from "../tasks/validate.js";
+import { defaultTimeZone, firstRun, isOneShot } from "../tasks/schedule.js";
+import { applyTaskEdit, parseNewTask, parseScheduleSpec } from "../tasks/validate.js";
 import { BodyTooLargeError, readCappedText } from "./http-body.js";
 import { crossSiteProblem } from "./warden-api.js";
 
@@ -151,6 +152,29 @@ export async function handleTasksApi(
   const [id, sub, runId, sub2, artifactId, extra] = parts;
 
   try {
+    // Read-only. Use the same clock, zone and validation as create + enable.
+    // No draft, model call, confirmation, or runner is involved in a preview.
+    if (method === "POST" && pathname === "/api/tasks/schedule-preview") {
+      const parsed = parseScheduleSpec(await bodyObject(req), ctx);
+      if (!parsed.ok) {
+        json(res, 400, { error: "invalid_schedule", message: parsed.error });
+        return true;
+      }
+      const asOf = now();
+      const nextRunAt = firstRun(parsed.value, asOf);
+      if (nextRunAt === null) {
+        json(res, 400, { error: "invalid_schedule", message: "No matching time found" });
+        return true;
+      }
+      json(res, 200, {
+        nextRunAt,
+        dueNow: nextRunAt <= asOf,
+        timeZone: parsed.value.tz ?? defaultTimeZone(),
+        oneShot: isOneShot(parsed.value),
+      });
+      return true;
+    }
+
     // ── collection ──
     if (parts.length === 0) {
       if (method === "GET") {

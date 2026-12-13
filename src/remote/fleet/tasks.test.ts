@@ -303,6 +303,26 @@ test("this Mac's own tasks have a stable host id and survive the remote-control 
   }
 });
 
+test("Needs me includes older local drafts beyond both history limits and excludes remote work", async () => {
+  const f = fixture();
+  try {
+    const owner = {
+      hostId: f.svc.localHostId(),
+      deviceId: LOCAL_DEVICE,
+      workspaces: [f.ws.a.id],
+      control: true,
+    };
+    const ids = Array.from({ length: 53 }, (_, n) =>
+      f.start(f.ws.a.id, "Draft " + n, { draft: true }, owner),
+    );
+    f.start(f.ws.a.id, "Other device", { draft: true });
+    assert.deepEqual(new Set(f.svc.needsMeRuns().map((run) => run.id)), new Set(ids));
+    assert.equal(f.page(ids[0]!, owner).run.state, "draft");
+  } finally {
+    await f.close();
+  }
+});
+
 test("the workbench tier lets Claude run approved commands, with the worktree's port", async () => {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "fleet-bench-")));
   const seen: { commands?: boolean; env?: Record<string, string> }[] = [];
