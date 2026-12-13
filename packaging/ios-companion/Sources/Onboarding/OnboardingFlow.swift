@@ -15,7 +15,12 @@ struct OnboardingFlow: View {
     private var steps: [OnboardingStep] { installing ? OnboardingStep.dotted : OnboardingStep.direct }
     // The presented item owns its mode; a separate Boolean sheet can capture
     // the old default mode when selection and presentation change together.
-    @State private var manualMode: ConnectionMode?
+    // A cancelled sign-in can finish after a second sheet opens in the same mode.
+    private struct ManualEntry: Identifiable {
+        let id = UUID()
+        let mode: ConnectionMode
+    }
+    @State private var manualEntry: ManualEntry?
     @State private var scanNote: String?
     @State private var rescanToken = 0
     @State private var candidate: ServerConfig?
@@ -33,11 +38,11 @@ struct OnboardingFlow: View {
         }
         .preferredColorScheme(app.preferredScheme)
         .tint(Theme.accent)
-        .sheet(item: $manualMode) { mode in
-            OnboardingManualEntry(mode: mode) { candidate in
-                guard manualMode == mode else { return }
-                manualMode = nil
-                connect(candidate, to: mode)
+        .sheet(item: $manualEntry) { entry in
+            OnboardingManualEntry(mode: entry.mode) { candidate in
+                guard manualEntry?.id == entry.id else { return }
+                manualEntry = nil
+                connect(candidate, to: entry.mode)
             }
             .environmentObject(app)
         }
@@ -57,7 +62,7 @@ struct OnboardingFlow: View {
     // ── navigation ──────────────────────────────────────────────
     private func go(_ s: OnboardingStep) { withAnimation(.easeInOut(duration: 0.2)) { step = s } }
     private func skip() { app.finishOnboarding(paired: false) }
-    private func openManual(_ m: ConnectionMode) { manualMode = m }
+    private func openManual(_ m: ConnectionMode) { manualEntry = ManualEntry(mode: m) }
 
     // ── 0 · Welcome ─────────────────────────────────────────────
     private var welcomeScreen: some View {
@@ -217,7 +222,7 @@ struct OnboardingFlow: View {
         ZStack {
             QRScannerView(
                 onScan: { value in
-                    guard step == .scan, manualMode == nil else { return }   // ignore decodes while the manual sheet is up (A11)
+                    guard step == .scan, manualEntry == nil else { return }   // ignore decodes while the manual sheet is up (A11)
                     if let candidate = AppState.parsePairing(value) { connect(candidate, to: .mac) }
                     // Stay on the scanner and let them re-aim instead of yanking
                     // them into a form for a momentary mis-scan (A10/A11).

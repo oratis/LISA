@@ -40,26 +40,34 @@ final class AssistantFlowUITests: XCTestCase {
         XCTAssertTrue(app.buttons["setup.cloud"].waitForExistence(timeout: 5))
     }
 
-    private func openSettingsWithDraft() -> XCUIElement {
+    private func openSettingsWithDraft() -> (XCUIElement, String) {
         app.launchArguments += ["-lisa.mode", "mac"]
         app.launchEnvironment["LISA_DEV_PAIR"] = "127.0.0.1|9|offline-test|http"
         app.launchEnvironment["LISA_DEV_TAB"] = "1"
         app.launch()
         let composer = app.descendants(matching: .any).matching(identifier: "chat.composer").firstMatch
         XCTAssertTrue(composer.waitForExistence(timeout: 12))
+        let emptyValue = composer.value as? String
         composer.tap()
+        let hide = app.buttons["chat.hideKeyboard"]
+        XCTAssertTrue(hide.waitForExistence(timeout: 5))
         composer.typeText("Please review my draft.")
-        app.buttons["chat.hideKeyboard"].tap()
+        hide.tap()
+        // Compare exactly what was in the field before navigating. Simulator
+        // input methods can alter the synthesized keystrokes during entry.
+        let draft = composer.value as? String ?? ""
+        XCTAssertFalse(draft.isEmpty)
+        XCTAssertNotEqual(draft, emptyValue)
         app.tabBars.buttons["Room"].tap()
         let settings = app.buttons["room.tile.settings"]
         XCTAssertTrue(settings.waitForExistence(timeout: 5))
         if !settings.isHittable { app.swipeUp() }
         settings.tap()
-        return composer
+        return (composer, draft)
     }
 
     func testKeepDraftWhenSwitchingFromAnotherTab() {
-        let composer = openSettingsWithDraft()
+        let (composer, draft) = openSettingsWithDraft()
         let cloud = app.segmentedControls.buttons["LISA Cloud"]
         XCTAssertTrue(cloud.waitForExistence(timeout: 5))
         cloud.tap()
@@ -69,11 +77,11 @@ final class AssistantFlowUITests: XCTestCase {
         stay.tap()
         app.tabBars.buttons["对话"].tap()
         XCTAssertTrue(composer.waitForExistence(timeout: 5))
-        XCTAssertEqual(composer.value as? String, "Please review my draft.")
+        XCTAssertEqual(composer.value as? String, draft)
     }
 
     func testFailedManualSetupKeepsTheDraftAndOriginalConnection() {
-        let composer = openSettingsWithDraft()
+        let (composer, draft) = openSettingsWithDraft()
         let setup = app.buttons["设置或重新配对…"]
         XCTAssertTrue(setup.waitForExistence(timeout: 5))
         setup.tap()
@@ -89,7 +97,7 @@ final class AssistantFlowUITests: XCTestCase {
         app.buttons["稍后再说"].tap()
         app.tabBars.buttons["对话"].tap()
         XCTAssertTrue(composer.waitForExistence(timeout: 5))
-        XCTAssertEqual(composer.value as? String, "Please review my draft.")
+        XCTAssertEqual(composer.value as? String, draft)
     }
 
     func testLargeTypeKeepsTheRoomActionsInReadingOrder() {
