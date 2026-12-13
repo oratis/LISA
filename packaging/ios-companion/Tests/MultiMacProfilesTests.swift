@@ -19,6 +19,51 @@ final class MultiMacProfilesTests: XCTestCase {
         return ServerConfig(host: "cloud.example", port: 443, token: "s1.\(payload).test", scheme: "https")
     }
 
+    @MainActor
+    func testApprovedOnlineMacWaitsForDraftDecisionAndRechecksAccount() throws {
+        let (d, name) = fixture(); defer { d.removePersistentDomain(forName: name) }
+        var tokens: [String: String] = [:]
+        let profiles = ConnectionProfiles(defaults: d, readToken: { tokens[$0] }, writeToken: { tokens[$0] = $1 })
+        let source = cloud("alice")
+        let previous = ServerConfig(host: "previous", port: 5757, token: "keep")
+        XCTAssertTrue(profiles.save(source, for: .cloud))
+        XCTAssertTrue(profiles.save(previous, for: .mac))
+        profiles.activeMode = .cloud
+        let app = AppState(profiles: profiles)
+        let target = try XCTUnwrap(remote("new").remoteMac)
+        app.chatDraft = "  Cloud only\n"
+        XCTAssertTrue(app.connectRemoteMac(target))
+        let cancelled = try XCTUnwrap(app.pendingSwitch)
+        app.pendingSwitch = nil
+        app.confirmSwitch(cancelled)
+        XCTAssertEqual(profiles.activeMode, .cloud)
+        XCTAssertEqual(profiles.load(.mac), previous)
+        XCTAssertEqual(profiles.savedMacs.count, 1)
+        XCTAssertEqual(app.chatDraft, "  Cloud only\n")
+
+        XCTAssertTrue(app.connectRemoteMac(target))
+        let stale = try XCTUnwrap(app.pendingSwitch)
+        app.chatDraft = "Edited after approval"
+        app.confirmSwitch(stale)
+        XCTAssertEqual(app.chatDraft, "Edited after approval")
+        XCTAssertEqual(app.config, source)
+
+        XCTAssertTrue(app.connectRemoteMac(target))
+        let wrongAccount = try XCTUnwrap(app.pendingSwitch)
+        XCTAssertTrue(profiles.save(cloud("bob"), for: .cloud))
+        app.confirmSwitch(wrongAccount)
+        XCTAssertEqual(profiles.load(.mac), previous)
+        XCTAssertEqual(app.chatDraft, "Edited after approval")
+        XCTAssertTrue(profiles.save(source, for: .cloud))
+
+        XCTAssertTrue(app.connectRemoteMac(target))
+        app.confirmSwitch(try XCTUnwrap(app.pendingSwitch))
+        XCTAssertEqual(profiles.activeMode, .mac)
+        XCTAssertEqual(profiles.load(.mac).remoteMac, target)
+        XCTAssertEqual(app.config.remoteMac, target)
+        XCTAssertTrue(app.chatDraft.isEmpty)
+    }
+
     func testSavedMacsSurviveRestartAndSwitchWithSeparateCredentials() throws {
         let (d, name) = fixture(); defer { d.removePersistentDomain(forName: name) }
         var tokens: [String: String] = [:]

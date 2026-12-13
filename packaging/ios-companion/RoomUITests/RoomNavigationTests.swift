@@ -15,6 +15,13 @@ final class RoomNavigationTests: XCTestCase {
         app.launch()
     }
 
+    private func openToDo() {
+        let todo = app.buttons["room.todos"]
+        XCTAssertTrue(todo.waitForExistence(timeout: 8))
+        reveal(todo)
+        todo.tap()
+    }
+
     private func tile(_ id: String) -> XCUIElement { app.buttons["room.tile."+id] }
     private func open(_ id: String) {
         let button = tile(id)
@@ -49,7 +56,7 @@ final class RoomNavigationTests: XCTestCase {
         else { bar.buttons.element(boundBy: 0).tap() }
     }
     private func capture(_ name: String) {
-        let attachment = XCTAttachment(screenshot: app.screenshot())
+        let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         attachment.name = name; attachment.lifetime = .keepAlways; add(attachment)
     }
 
@@ -142,19 +149,24 @@ final class RoomNavigationTests: XCTestCase {
         XCTAssertTrue(tile("knowledge").waitForExistence(timeout: 8))
         XCTAssertEqual(tile("knowledge").label, "知识库")
         XCTAssertTrue(app.staticTexts["Lisa 在房间里"].waitForExistence(timeout: 8))
-        capture("Room-Chinese")
-        reveal(app.buttons["room.session.bbbbbbbb-0000-0000-0000-000000000001"])
+        XCTAssertTrue(app.buttons["room.todos"].isHittable)
+        XCTAssertTrue(app.buttons["room.tasks"].isHittable)
         XCTAssertTrue(app.buttons["room.understanding"].label.contains("Lisa 对你的理解"))
+        capture("Room-Chinese")
+        openToDo()
+        reveal(app.buttons["room.session.bbbbbbbb-0000-0000-0000-000000000001"])
         capture("Room-Chinese-briefing")
         app.terminate()
         app.launchArguments += ["-lisa.room.interior", "studio"]
         app.launchEnvironment["LISA_DEV_PAIR"] = "127.0.0.1|1|offline-room-test|http"
         app.launch()
         XCTAssertTrue(app.staticTexts["暂时无法连接"].waitForExistence(timeout: 12))
+        openToDo()
         reveal(app.staticTexts["room.todos.unavailable"])
         XCTAssertFalse(app.staticTexts["room.todos.empty"].exists)
+        XCTAssertTrue(app.buttons["room.todos.retry"].exists)
+        back()
         XCTAssertFalse(app.buttons["room.understanding"].label.contains("简洁"))
-        app.swipeDown()
         open("settings")
         XCTAssertTrue(app.navigationBars["设置"].waitForExistence(timeout: 6))
     }
@@ -173,6 +185,7 @@ final class RoomNavigationTests: XCTestCase {
         turn.resume()
         defer { turn.cancel() }
         try launchConnected()
+        openToDo()
         let row = app.buttons.containing(NSPredicate(format: "label CONTAINS %@", "Lisa requests approval")).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 15))
         reveal(row)
@@ -189,18 +202,19 @@ final class RoomNavigationTests: XCTestCase {
         try launchConnected()
         let memory = app.buttons["room.understanding"]
         let session = app.buttons["room.session.bbbbbbbb-0000-0000-0000-000000000001"]
-        reveal(session)
+        reveal(memory)
         XCTAssertTrue(memory.label.contains("讨论项目时"))
         if app.frame.width < 760 {
             XCTAssertLessThan(tile("knowledge").frame.maxY, memory.frame.midY)
         } else {
             XCTAssertLessThan(tile("knowledge").frame.maxX, memory.frame.minX)
         }
-        XCTAssertLessThan(memory.frame.maxY, session.frame.midY)
         memory.tap()
         XCTAssertTrue(app.navigationBars["Memory"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "喜欢简洁")).firstMatch.waitForExistence(timeout: 6))
         back()
+        app.swipeDown()
+        openToDo()
         reveal(session)
         session.tap()
         XCTAssertTrue(app.navigationBars["Atlas"].waitForExistence(timeout: 8))
@@ -209,6 +223,7 @@ final class RoomNavigationTests: XCTestCase {
         // Use the same isolated service to exercise account-mode routing.
         app.launchArguments = ["-AppleLanguages", "(en)", "-lisa.mode", "cloud"]
         try launchConnected()
+        openToDo()
         let handoff = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "room.request.")).firstMatch
         reveal(handoff)
         XCTAssertFalse(session.exists)
@@ -216,7 +231,50 @@ final class RoomNavigationTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Verify release notes"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["Allow once"].exists)
         app.buttons["Dismiss request"].tap()
-        XCTAssertTrue(app.staticTexts["room.todos.empty"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.descendants(matching: .any)["room.todos.empty"].waitForExistence(timeout: 8))
+    }
+
+    func testTaskFiltersPreserveExistingDraft() throws {
+        // The isolated Room server starts empty. Only this state should
+        // contain the first-use guidance.
+        try launchConnected()
+        let tasks = app.buttons["room.tasks"]
+        XCTAssertTrue(tasks.waitForExistence(timeout: 8))
+        tasks.tap()
+        XCTAssertTrue(app.staticTexts["No tasks yet"].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["tasks.reset-filter"].exists)
+        capture("Room-Tasks-empty")
+        app.terminate()
+        // Seed an inert draft. No model or background work is dispatched.
+        let port = try XCTUnwrap(ProcessInfo.processInfo.environment["ROOM_E2E_PORT"])
+        let url = try XCTUnwrap(URL(string: "http://127.0.0.1:" + port + "/api/tasks"))
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONSerialization.data(withJSONObject: [
+            "kind": "oneoff", "title": "Reading brief", "instruction": "Read the project notes.", "enabled": false
+        ])
+        let seeded = expectation(description: "seed task")
+        URLSession.shared.dataTask(with: request) { _, response, _ in
+            XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 201)
+            seeded.fulfill()
+        }.resume()
+        wait(for: [seeded], timeout: 8)
+        try launchConnected()
+        XCTAssertTrue(tasks.waitForExistence(timeout: 8))
+        tasks.tap()
+        let item = app.buttons.containing(NSPredicate(format: "label CONTAINS %@", "Reading brief")).firstMatch
+        XCTAssertTrue(item.waitForExistence(timeout: 8))
+        app.segmentedControls.buttons["Goal"].tap()
+        let reset = app.buttons["tasks.reset-filter"]
+        XCTAssertTrue(reset.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["No tasks yet"].exists)
+        capture("Room-Tasks-no-match")
+        reset.tap()
+        XCTAssertTrue(item.waitForExistence(timeout: 5))
+        item.tap()
+        XCTAssertTrue(app.staticTexts["No runs yet."].waitForExistence(timeout: 5))
+        capture("Room-Task-detail")
     }
 
     func testRoomObjectsAndDeepLink() throws {
@@ -241,6 +299,8 @@ final class RoomNavigationTests: XCTestCase {
         defer { XCUIDevice.shared.orientation = .portrait }
         XCTAssertTrue(tile("knowledge").waitForExistence(timeout: 8))
         XCTAssertGreaterThan(app.frame.width, app.frame.height)
+        XCTAssertTrue(app.buttons["room.todos"].isHittable)
+        XCTAssertTrue(app.buttons["room.tasks"].isHittable)
         open("knowledge")
         XCTAssertTrue(app.navigationBars["Knowledge"].waitForExistence(timeout: 5))
         back()

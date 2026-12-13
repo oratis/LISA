@@ -267,7 +267,9 @@ struct ChatView: View {
     @Environment(\.scenePhase) private var scenePhase
     @EnvironmentObject var app: AppState
     @StateObject private var model = ChatModel()
-    @State private var input = ""
+    // The Room, settings and reachability banner must see the unsubmitted draft
+    // even when Chat is off-screen. Nothing is persisted across connections.
+    private var input: String { app.chatDraft }
     @FocusState private var composerFocused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showPaywall = false
@@ -328,21 +330,16 @@ struct ChatView: View {
                 model.stopMood()
                 if loadedConfig != app.config { model.cancel() }
             }
-            .onAppear { consumeDraft(); Task { await refreshExpressions() } }
+            .onAppear { Task { await refreshExpressions() } }
             .onChange(of: scenePhase) { _, phase in
                 if phase == .active { Task {
                     await refreshExpressions()
                     await model.recoverDroppedTurn(app.client)
                 } }
             }
-            // Keep what was typed across the re-sign-in the banner offers.
-            .onChange(of: app.sessionExpired) { _, expired in
-                if expired { app.stashDraftForSignIn(input) }
-            }
             .onChange(of: model.sending) { _, sending in
                 if !sending { Task { await refreshExpressions() } }
             }
-            .onChange(of: app.chatDraft) { _, _ in consumeDraft() }
             // TabView keeps this view alive off-screen; never leave its keyboard up.
             .onChange(of: app.selectedTab) { _, _ in composerFocused = false }
             .onChange(of: app.showOnboarding) { _, showing in if showing { composerFocused = false } }
@@ -351,12 +348,6 @@ struct ChatView: View {
             .sheet(isPresented: $showPaywall) { PaywallSheet().environmentObject(app) }
             .aiSharingConsent(aiGate, app: app)
         }
-    }
-
-    private func consumeDraft() {
-        guard !app.chatDraft.isEmpty else { return }
-        input = app.chatDraft
-        app.chatDraft = ""
     }
 
     /// Compact inline header: small mood portrait + "Lisa · <mood>" (redesign —
@@ -386,7 +377,7 @@ struct ChatView: View {
     }
 
     private func startDraft(_ starter: AssistantStarter) {
-        input = starter.prompt
+        app.chatDraft = starter.prompt
         composerFocused = true
     }
 
@@ -414,7 +405,7 @@ struct ChatView: View {
                                     message: msg,
                                     onRetry: retryAction(for: msg),
                                     onAddCredits: msg.needsCredits ? { showPaywall = true } : nil,
-                                    onSignIn: msg.needsSignIn ? { app.stashDraftForSignIn(input); app.beginSignInAgain() } : nil,
+                                    onSignIn: msg.needsSignIn ? { app.beginSignInAgain() } : nil,
                                     expressionClient: app.client, expressionPreferences: app.expressionPreferences,
                                     onExpressionStarted: { model.markExpressionSeen(msg.id) }
                                 )
@@ -537,7 +528,7 @@ struct ChatView: View {
                 }
                 .accessibilityLabel("Writing suggestions")
             }
-            TextField("Message…", text: $input, axis: .vertical)
+            TextField("Message…", text: $app.chatDraft, axis: .vertical)
                 .textFieldStyle(.plain)
                 .focused($composerFocused)
                 .padding(.leading, 10).padding(.vertical, 11)
@@ -561,7 +552,7 @@ struct ChatView: View {
                 }
                 .accessibilityLabel("Send message")
                 .accessibilityHint("Sends what you typed to Lisa")
-                .disabled(input.trimmed.isEmpty || aiGate.busy || !app.config.isConfigured)
+                .disabled(input.trimmed.isEmpty || aiGate.busy || !app.config.isConfigured || app.lanUnreachableOnCellular)
             }
         }
         .padding(4)
@@ -574,14 +565,16 @@ struct ChatView: View {
     }
 
     private func requestSend(_ text: String) {
-        guard !model.sending, !text.trimmed.isEmpty else { return }
+        guard !model.sending, !app.lanUnreachableOnCellular, !text.trimmed.isEmpty else { return }
         aiGate.submit(text, purpose: .chat, app: app) { text in deliver(text) }
     }
 
     /// Runs only from the gate, after it rechecked the consent for this send.
     private func deliver(_ text: String) {
+        guard !app.lanUnreachableOnCellular else { return }
         app.cancelActiveChat = { [weak model = model] in model?.cancel() }
-        input = ""
+        // The user may have continued typing during the consent check.
+        if app.chatDraft.trimmed == text.trimmed { app.chatDraft = "" }
         model.send(text, client: app.client)
     }
 }

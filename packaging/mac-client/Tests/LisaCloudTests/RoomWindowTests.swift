@@ -29,3 +29,40 @@ final class RoomWindowTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(RoomWindowConfig.defaultSize.height, RoomWindowConfig.minSize.height)
     }
 }
+
+extension RoomWindowTests {
+    func testOneLoadAtATimeAndFailureRecovery() {
+        var state = RoomLoad.idle
+        XCTAssertTrue(state.begin())
+        XCTAssertFalse(state.begin())
+        state.fail(URLError(.cannotConnectToHost) as NSError)
+        XCTAssertTrue(state.recovering)
+        XCTAssertTrue(state.begin())
+        XCTAssertTrue(state.recovering)
+        XCTAssertTrue(state.inFlight)
+        XCTAssertFalse(state.begin())
+        state.fail(URLError(.networkConnectionLost) as NSError)
+        XCTAssertEqual(state, .failed)
+        XCTAssertTrue(state.begin())
+        state.complete()
+        XCTAssertFalse(state.recovering)
+        XCTAssertFalse(state.begin(), "Showing an existing loaded room should not reload")
+    }
+
+    func testClosingOrChangingWorkspaceIsNotANavigationFailure() {
+        var state = RoomLoad.loading
+        state.cancel()
+        state.complete()
+        state.fail(URLError(.cannotConnectToHost) as NSError)
+        XCTAssertEqual(state, .idle)
+        XCTAssertTrue(state.begin())
+        state.fail(URLError(.cancelled) as NSError)
+        XCTAssertEqual(state, .idle)
+        XCTAssertTrue(state.begin())
+        state.fail(NSError(domain: "WebKitErrorDomain", code: 102))
+        XCTAssertEqual(state, .idle)
+        state = .retrying
+        state.cancel()
+        XCTAssertEqual(state, .failed, "Preserve the pre-existing recovery prompt when a retry is canceled")
+    }
+}

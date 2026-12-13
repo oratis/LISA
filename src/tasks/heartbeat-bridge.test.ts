@@ -9,6 +9,7 @@ import { heartbeatFile, heartbeatTaskId } from "./heartbeat-migration.js";
 import {
   disableTask,
   enableTask,
+  isRecurring,
   nextRunAfter,
   restingState,
   watchIntervalMs,
@@ -247,6 +248,16 @@ test("an interval keeps its phase, skips missed slots, and a manual run does not
   assert.equal(nextRunAfter(t, 9 * H), 10 * H, "not due yet: unchanged");
   assert.equal(nextRunAfter(fakeTask({ schedule: { expr: "every:1h" } }), 10 * H), 11 * H);
   assert.equal(nextRunAfter(fakeTask({}), 0), undefined);
+});
+
+test("enabling an impossible schedule or a repeating one-off fails before changing state", () => {
+  const oneoff = fakeTask({ kind: "oneoff", schedule: { expr: "every:1h" } });
+  assert.equal(isRecurring(oneoff), false);
+  for (const task of [oneoff, fakeTask({ schedule: { expr: "cron:0 9 31 2 *" } })]) {
+    const before = structuredClone(task);
+    assert.throws(() => enableTask(task, Date.now()), /one-off|No matching time/);
+    assert.deepEqual(task, before);
+  }
 });
 
 test("enable / disable / resting state", () => {

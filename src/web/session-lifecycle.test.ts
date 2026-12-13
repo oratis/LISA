@@ -94,6 +94,56 @@ async function refresh(headers: Record<string, string>): Promise<Response> {
   });
 }
 
+test("session and history share an opaque cache-free scope that changes with the account", async () => {
+  async function readScope(email: string) {
+    const { uid, sv } = await account(email);
+    const headers = cookie(mintSession(uid, secret, { sv }));
+    const session = await fetch(base + "/session", { headers });
+    assert.equal(session.status, 200);
+    const scope = session.headers.get("X-Lisa-Account-Scope");
+    assert.match(scope ?? "", /^[0-9a-f]{24}$/);
+    assert.notEqual(scope, uid);
+    const shell = await fetch(base + "/", { headers });
+    assert.equal(shell.status, 200);
+    assert.equal(shell.headers.get("cache-control"), "no-store");
+    assert.ok((await shell.text()).includes(`<meta name="lisa-account-scope" content="${scope}">`));
+    assert.equal(session.headers.get("cache-control"), "no-store");
+    const { id } = (await session.json()) as { id: string };
+    const history = await fetch(base + "/api/history?sessionId=" + encodeURIComponent(id), {
+      headers,
+    });
+    assert.equal(history.status, 200);
+    assert.equal(history.headers.get("X-Lisa-Account-Scope"), scope);
+    assert.equal(history.headers.get("cache-control"), "no-store");
+    await history.text();
+    return { scope: scope!, headers };
+  }
+  const first = await readScope("scope-first@example.com");
+  const second = await readScope("scope-second@example.com");
+  assert.notEqual(first.scope, second.scope);
+
+  // Simulate a cookie replaced in another tab after both history reads succeeded.
+  // Invalid JSON would give 400 if the request reached either body parser.
+  for (const route of ["/chat", "/api/voice/transcribe"]) {
+    const post = (scope: string) =>
+      fetch(base + route, {
+        method: "POST",
+        headers: {
+          ...second.headers,
+          "content-type": "application/json",
+          "X-Lisa-Account-Scope": scope,
+        },
+        body: "{",
+      });
+    for (const scope of [first.scope, "unscoped"]) {
+      const stale = await post(scope);
+      assert.equal(stale.status, 409);
+      assert.equal(((await stale.json()) as { error: string }).error, "account_changed");
+    }
+    assert.equal((await post(second.scope)).status, 400);
+  }
+});
+
 describe("sliding renewal (#484)", () => {
   test("a Bearer token past half-life gets a fresh one in x-lisa-session", async () => {
     const { uid, sv } = await account("renew-bearer@example.com");
@@ -150,7 +200,9 @@ describe("GET /api/auth/me reports the presented session's expiry (#484)", () =>
 describe("POST /api/auth/refresh (#484)", () => {
   test("mints a fresh session for a Bearer account session", async () => {
     const { uid, sv } = await account("refresh@example.com");
-    const old = mintSession(uid, secret, { sv });
+    // A renewal retains its session ID. Issue the original at a distinct
+    // timestamp even when the loopback request finishes in under 1 ms.
+    const old = mintSession(uid, secret, { sv, now: Date.now() - 1000 });
     const before = Date.now();
     const res = await refresh(bearer(old));
     assert.equal(res.status, 200);

@@ -21,7 +21,7 @@
  *     occurrence.
  */
 import { parseDaily, parseEvery } from "../integrations/scheduled-dispatch.js";
-import type { ScheduleSpec } from "./types.js";
+import type { ScheduleSpec, TaskKind } from "./types.js";
 
 export const MIN_EVERY_MS_LOCAL = 5 * 60_000;
 export const MIN_EVERY_MS_CLOUD = 30 * 60_000;
@@ -164,7 +164,7 @@ export function isValidTimeZone(tz: string): boolean {
  */
 export function validateSchedule(
   spec: ScheduleSpec,
-  opts: { cloud?: boolean } = {},
+  opts: { cloud?: boolean; kind?: TaskKind } = {},
 ): string | null {
   if (!spec || typeof spec.expr !== "string") return "schedule.expr is required";
   const parsed = parseSchedule(spec.expr);
@@ -177,11 +177,25 @@ export function validateSchedule(
   if (spec.tz !== undefined && (typeof spec.tz !== "string" || !isValidTimeZone(spec.tz))) {
     return `unknown time zone "${String(spec.tz).slice(0, 60)}"`;
   }
+  if (opts.kind === "oneoff" && parsed.kind !== "at") {
+    return 'a one-off task takes an at: schedule or none — use kind "routine" to repeat';
+  }
   const min = opts.cloud ? MIN_EVERY_MS_CLOUD : MIN_EVERY_MS_LOCAL;
   if (parsed.kind === "every" && parsed.everyMs < min) {
     return `every: interval must be at least ${min / 60_000} minutes`;
   }
   if (parsed.kind === "calendar") {
+    // A restricted weekday can match independently of the day of month.
+    // Otherwise at least one selected day must exist, even in a leap year.
+    if (parsed.dom && parsed.months && !parsed.dow) {
+      const firstDay = Math.min(...parsed.dom);
+      if (
+        ![...parsed.months].some(
+          (month) => new Date(Date.UTC(2000, month, 0)).getUTCDate() >= firstDay,
+        )
+      )
+        return "No matching time found";
+    }
     // A cron that fires more often than the floor is the same abuse by another name.
     const tooOften = `schedule fires more often than every ${min / 60_000} minutes`;
     const mins = parsed.minutes;
@@ -302,8 +316,8 @@ function calendarDayMatches(s: CalendarSchedule, y: number, mo: number, d: numbe
   return true;
 }
 
-/** How far ahead a calendar search looks before concluding "never" (covers Feb 29). */
-const CALENDAR_HORIZON_DAYS = 366 * 5;
+/** Leap days can be eight years apart across a non-leap century (e.g. 2100). */
+const CALENDAR_HORIZON_DAYS = 366 * 8;
 
 function nextCalendar(s: CalendarSchedule, from: number, tz: string): number | null {
   const start = wallAt(from, tz);

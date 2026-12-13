@@ -5,8 +5,6 @@ import UIKit
 // Small composable pieces rather than one big generic scaffold, so each screen
 // reads top-to-bottom and compiles cleanly.
 
-/// Tasteful haptics for the flow — a success tap on copy / connect, a warning on a
-/// failed connect, a selection tick when picking a card.
 /// Centers content when it fits, scrolls when it doesn't — so Welcome/Connect
 /// don't clip under large Dynamic Type or on small devices (review C1).
 struct ScrollableCenter<Content: View>: View {
@@ -27,12 +25,13 @@ enum Haptics {
 }
 
 /// Progress dots for the dotted sub-sequence (install → connect). Hidden for the
-/// pre-flow steps (welcome / mode) and the cloud branch by passing `step: nil`.
+/// pre-flow welcome screen and cloud branch by passing `step: nil`.
 struct OnboardingDots: View {
     let step: OnboardingStep?
+    let steps: [OnboardingStep]
     var body: some View {
         HStack(spacing: 7) {
-            ForEach(OnboardingStep.dotted, id: \.rawValue) { s in
+            ForEach(steps, id: \.rawValue) { s in
                 Capsule()
                     .fill(isActive(s) ? Theme.accent : Theme.border)
                     .frame(width: isCurrent(s) ? 18 : 7, height: 7)
@@ -49,18 +48,24 @@ struct OnboardingDots: View {
         return s.rawValue <= step.rawValue
     }
     private var stepLabel: String {
-        guard let step, let i = OnboardingStep.dotted.firstIndex(of: step) else { return "Setup progress" }
-        return "Step \(i + 1) of \(OnboardingStep.dotted.count)"
+        guard let step, let i = steps.firstIndex(of: step) else { return "Setup progress" }
+        return String(localized: "Step \(i + 1) of \(steps.count)")
     }
 }
 
 /// Top bar: progress dots (optional) on the left, a "Not now" skip on the right.
 struct OnboardingTopBar: View {
     var step: OnboardingStep?
+    var steps = OnboardingStep.dotted
+    var back: (() -> Void)? = nil
     var onSkip: (() -> Void)?
     var body: some View {
         HStack {
-            if step != nil { OnboardingDots(step: step) }
+            if let back {
+                Button(action: back) { Image(systemName: "chevron.backward").frame(width: 44, height: 44) }
+                    .accessibilityLabel("Back").accessibilityIdentifier("setup.back")
+            }
+            if step != nil { OnboardingDots(step: step, steps: steps) }
             Spacer()
             if let onSkip {
                 Button("Not now", action: onSkip)
@@ -82,12 +87,12 @@ struct OnboardingTitle: View {
     var subtitle: String? = nil
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(title)
+            Text(LocalizedStringKey(title))
                 .font(Theme.title(.title))
                 .foregroundStyle(Theme.text)
                 .fixedSize(horizontal: false, vertical: true)
             if let subtitle {
-                Text(subtitle)
+                Text(LocalizedStringKey(subtitle))
                     .font(.body)
                     .foregroundStyle(Theme.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -137,51 +142,30 @@ struct CopyCommandRow: View {
     }
 }
 
-/// A selectable card (the My Mac / LISA Cloud + install-method choices).
-struct OnboardingChoiceCard: View {
-    let systemImage: String
-    let title: String
-    let subtitle: String
-    var badge: String? = nil
-    var selected: Bool = false
-    var disabled: Bool = false
+/// The two destinations are selected once, on the welcome screen.
+struct OnboardingChoice: View {
+    let symbol: String
+    let title: LocalizedStringKey
+    let subtitle: LocalizedStringKey
     let action: () -> Void
 
     var body: some View {
-        Button(action: { Haptics.selection(); action() }) {
-            HStack(spacing: 14) {
-                Image(systemName: systemImage)
-                    .font(.title2)
-                    .foregroundStyle(disabled ? Theme.tertiary : Theme.accent)
-                    .frame(width: 32)
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack(spacing: 8) {
-                        Text(title).font(.headline).foregroundStyle(Theme.text)
-                        if let badge { ThemePill(text: badge, color: Theme.green) }
-                    }
-                    Text(subtitle).font(.subheadline).foregroundStyle(Theme.secondary)
+        Button { Haptics.selection(); action() } label: {
+            HStack(spacing: 12) {
+                Image(systemName: symbol).font(.title3)
+                    .frame(width: 42, height: 42).foregroundStyle(Theme.accent)
+                    .background(Theme.sage, in: RoundedRectangle(cornerRadius: 14))
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(title).font(.headline).foregroundStyle(Theme.text)
+                    Text(subtitle).font(.footnote).foregroundStyle(Theme.secondary)
                         .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                Spacer(minLength: 0)
-                if selected { Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.accent) }
+                }.frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(Theme.tertiary)
             }
-            .padding(14)
-            .background(selected ? Theme.sage : Theme.card, in: RoundedRectangle(cornerRadius: Theme.cardRadius))
-            .overlay(
-                RoundedRectangle(cornerRadius: Theme.cardRadius)
-                    .strokeBorder(selected ? Theme.accent : Theme.border, lineWidth: selected ? 1.5 : Theme.hairline)
-            )
-            .opacity(disabled ? 0.5 : 1)
+            .padding(.vertical, 14)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .disabled(disabled)
-        .padding(.horizontal, 24)
-        // One element per card; the checkmark becomes the "selected" trait
-        // rather than a stray "checkmark.circle.fill" (D5).
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel([title, badge, subtitle].compactMap { $0 }.joined(separator: ", "))
-        .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
     }
 }
 

@@ -72,6 +72,18 @@ test("validateSchedule rejects unknown zones and unknown forms", () => {
   assert.equal(validateSchedule({ expr: "daily:09:00", tz: NY }), null);
 });
 
+test("calendar validation requires a real date and respects cron's weekday alternative", () => {
+  for (const expr of ["cron:0 9 31 2 *", "cron:0 9 31 4,6 *", "cron:0 9 30-31 2 *"]) {
+    assert.match(validateSchedule({ expr })!, /No matching time/);
+  }
+  for (const expr of ["cron:0 9 31 2 1", "cron:0 9 31 2,3 *", "cron:0 9 29,31 2 *"]) {
+    assert.equal(validateSchedule({ expr }), null);
+  }
+  const leapDay = { expr: "cron:0 9 29 2 *", tz: "UTC" };
+  assert.equal(validateSchedule(leapDay), null);
+  assert.equal(iso(firstRun(leapDay, at("2096-03-01T00:00:00Z"))), "2104-02-29T09:00:00.000Z");
+});
+
 test("every: is anchored on `from`", () => {
   const from = at("2026-10-02T10:00:00Z");
   assert.equal(nextRun({ expr: "every:30m" }, from), from + 30 * 60_000);

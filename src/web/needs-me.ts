@@ -94,7 +94,7 @@ export function collectNeedsMe(input: {
                 : r.state,
       rank,
       at: r.updatedAt,
-      link: "/fleet#run=" + r.id,
+      link: "/fleet#run=" + encodeURIComponent(r.id),
     });
   }
   for (const w of input.warden ?? [])
@@ -105,11 +105,11 @@ export function collectNeedsMe(input: {
       detail: "approval · " + w.preview.slice(0, 120),
       rank: "needs-me",
       at: Date.parse(w.at) || now,
-      link: "/#warden",
+      link: "/#warden/" + encodeURIComponent(w.id),
     });
   for (const t of input.tasks ?? []) {
     const rank: NeedsMeRank | null =
-      t.state === "awaiting_approval"
+      t.state === "awaiting_approval" || t.state === "awaiting_input"
         ? "needs-me"
         : t.state === "failed"
           ? "failed"
@@ -124,7 +124,7 @@ export function collectNeedsMe(input: {
       detail: t.state.replace(/_/g, " "),
       rank,
       at: t.updatedAt,
-      link: "/#tasks",
+      link: "/#tasks/" + encodeURIComponent(t.id),
     });
   }
   for (const s of input.sessions ?? []) {
@@ -138,7 +138,8 @@ export function collectNeedsMe(input: {
       detail: s.stateReason || s.state,
       rank,
       at: s.lastMtime ?? now,
-      link: "/#control",
+      link:
+        "/#control/session/" + encodeURIComponent(s.agent) + "/" + encodeURIComponent(s.sessionId),
     });
   }
   return items.sort((a, b) => ORDER[a.rank] - ORDER[b.rank] || b.at - a.at);

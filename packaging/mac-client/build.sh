@@ -119,6 +119,11 @@ if [ -n "$APP_VERSION" ]; then
 fi
 cp "$ICNS" "$APP/Contents/Resources/AppIcon.icns"
 cp -R Resources/*.lproj "$APP/Contents/Resources/"
+# The first-run, agent and Room recovery views also render without a backend.
+ART="$REPO_ROOT/src/web/assets"
+cp "$ART"/visuals/soft-ink-v1/{welcome,room}.webp \
+   "$ART"/visuals/soft-ink-motion-v1/confused-static.webp \
+   "$ART"/agents/{lisa,claude,codex}.webp "$APP/Contents/Resources/"
 # Menu bar icon — small face crop loaded by MenuBarController. Bundled
 # at 36×36 (we set image.size to 18pt at runtime so AppKit treats it
 # as a retina-ready image source).

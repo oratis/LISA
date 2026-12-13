@@ -33,6 +33,186 @@ final class AccountLifecycleTests: XCTestCase {
         AccountHTTPStub.handler = nil
     }
 
+    @MainActor
+    func testPairingProbeDoesNotReplaceTheLiveMacOrItsTokenOnFailureOrCancellation() async throws {
+        let name = "pairing-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        var tokens: [String: String] = [:]
+        var locked = false
+        let profiles = ConnectionProfiles(defaults: defaults, readToken: { tokens[$0] },
+                                          writeToken: { if !locked { tokens[$0] = $1 } })
+        let original = ServerConfig(host: "mac.example", port: 5757, token: "original")
+        XCTAssertTrue(profiles.save(original, for: .mac))
+        profiles.activeMode = .mac
+        let app = AppState(profiles: profiles)
+        let live = app.client
+        let saved = tokens
+        app.chatDraft = "Keep this draft"
+        let candidate = try XCTUnwrap(AppState.parsePairing("lisa-pair://v1?host=mac.example&port=5757&token=new"))
+        for (status, expected) in [(401, VerifyOutcome.unauthorized), (503, .serverError(503)), (0, .unreachable)] {
+            AccountHTTPStub.handler = { request in
+                XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer new")
+                if status == 0 { throw URLError(.notConnectedToInternet) }
+                return (status, Data())
+            }
+            guard case .failed(let failure) = await app.verifyPairing(candidate, for: .mac, session: session)
+            else { return XCTFail("A failed probe must not enable a switch") }
+            XCTAssertEqual(failure, expected)
+            XCTAssertNil(app.pendingSwitch)
+            XCTAssertTrue(app.client === live)
+            XCTAssertEqual(profiles.load(.mac), original)
+            XCTAssertEqual(tokens, saved)
+            XCTAssertEqual(app.chatDraft, "Keep this draft")
+        }
+
+        AccountHTTPStub.handler = { _ in
+            (200, Data(#"{"online":true,"mood":"idle","has_unread_idle_message":false,"uptime_sec":10}"#.utf8))
+        }
+        guard case .verified(let change) = await app.verifyPairing(candidate, for: .mac, session: session)
+        else { return XCTFail("Valid pairing should be ready for confirmation") }
+        XCTAssertTrue(change.requiresDraftConfirmation)
+        XCTAssertFalse(app.commitPairing(change, discardDraft: false))
+        XCTAssertTrue(app.requestPairing(change))
+        app.pendingSwitch = nil
+        app.confirmSwitch(change)
+        XCTAssertTrue(app.client === live)
+        XCTAssertEqual(tokens, saved)
+        XCTAssertEqual(app.chatDraft, "Keep this draft")
+
+        locked = true
+        XCTAssertFalse(app.commitPairing(change, discardDraft: true))
+        XCTAssertEqual(app.config, original)
+        XCTAssertEqual(tokens, saved)
+        XCTAssertEqual(app.chatDraft, "Keep this draft")
+        locked = false
+        XCTAssertTrue(app.commitPairing(change, discardDraft: true))
+        XCTAssertEqual(profiles.load(.mac), candidate)
+        XCTAssertTrue(app.chatDraft.isEmpty)
+    }
+
+    @MainActor
+    func testCloudCredentialProbeDoesNotSwitchFromMacBeforeConfirmation() async throws {
+        let name = "cloud-probe-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        var tokens: [String: String] = [:]
+        let profiles = ConnectionProfiles(defaults: defaults, readToken: { tokens[$0] }, writeToken: { tokens[$0] = $1 })
+        let mac = ServerConfig(host: "mac.example", port: 5757, token: "original")
+        XCTAssertTrue(profiles.save(mac, for: .mac))
+        profiles.activeMode = .mac
+        let app = AppState(profiles: profiles)
+        app.chatDraft = "Mac only"
+        AccountHTTPStub.handler = { _ in (401, Data()) }
+        guard case .failed(.unauthorized) = await app.verifyPairing(config, for: .cloud, session: session)
+        else { return XCTFail("An invalid Cloud token must be rejected") }
+        XCTAssertEqual(app.config, mac)
+        XCTAssertFalse(profiles.load(.cloud).isConfigured)
+
+        AccountHTTPStub.handler = { _ in
+            (200, Data(#"{"online":true,"mood":"idle","has_unread_idle_message":false,"uptime_sec":10}"#.utf8))
+        }
+        guard case .verified(let change) = await app.verifyPairing(config, for: .cloud, session: session)
+        else { return XCTFail("Cloud sign-in should be ready for confirmation") }
+        XCTAssertTrue(change.requiresDraftConfirmation)
+        XCTAssertEqual(app.chatDraft, "Mac only")
+        XCTAssertEqual(profiles.activeMode, .mac)
+        XCTAssertFalse(profiles.load(.cloud).isConfigured)
+        app.chatDraft = "Updated"
+        XCTAssertFalse(app.commitPairing(change, discardDraft: true))
+        XCTAssertEqual(app.chatDraft, "Updated")
+        XCTAssertEqual(app.config, mac)
+    }
+
+    @MainActor
+    func testVerifiedSignInResumesOnlyTheSameCloudAccountsDraft() async throws {
+        let name = "cloud-renewal-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        var tokens: [String: String] = [:]
+        let profiles = ConnectionProfiles(defaults: defaults, readToken: { tokens[$0] }, writeToken: { tokens[$0] = $1 })
+        let payload = Data(#"{"uid":"alice","exp":9000000000000}"#.utf8).base64EncodedString()
+        var original = config
+        original.token = "s1.\(payload).old"
+        XCTAssertTrue(profiles.save(original, for: .cloud))
+        let app = AppState(profiles: profiles)
+        app.chatDraft = "  Alice only\n"
+        app.noteSessionExpired()
+        app.beginSignInAgain()
+        AccountHTTPStub.handler = { _ in
+            (200, Data(#"{"online":true,"mood":"idle","has_unread_idle_message":false,"uptime_sec":10}"#.utf8))
+        }
+        var renewed = original
+        renewed.token = "s1.\(payload).new"
+        guard case .verified(let change) = await app.verifyPairing(renewed, for: .cloud, session: session)
+        else { return XCTFail("Expected a verified Cloud credential") }
+        XCTAssertFalse(change.requiresDraftConfirmation)
+        XCTAssertTrue(app.requestPairing(change))
+        XCTAssertEqual(app.config, renewed)
+        XCTAssertFalse(app.sessionExpired)
+        XCTAssertEqual(app.chatDraft, "  Alice only\n")
+
+        var other = renewed
+        other.host = "other.example"
+        guard case .verified(let differentOrigin) = await app.verifyPairing(other, for: .cloud, session: session)
+        else { return XCTFail("Expected a verified credential on another server") }
+        XCTAssertTrue(app.requestPairing(differentOrigin))
+        XCTAssertNotNil(app.pendingSwitch)
+        XCTAssertEqual(app.config, renewed)
+        XCTAssertEqual(app.chatDraft, "  Alice only\n")
+    }
+
+    @MainActor
+    func testRelaySignInAsksBeforeReplacingANewCloudDraftWithTheMacDraft() async throws {
+        let name = "relay-renewal-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        var tokens: [String: String] = [:]
+        let profiles = ConnectionProfiles(defaults: defaults, readToken: { tokens[$0] }, writeToken: { tokens[$0] = $1 })
+        let payload = Data(#"{"uid":"alice","exp":9000000000000}"#.utf8).base64EncodedString()
+        var cloud = config
+        cloud.token = "s1.\(payload).old"
+        let relay = RemoteMacTarget(id: "office", name: "Office", publicKey: "pin",
+                                    cloudOrigin: "https://cloud.example.com", accountUID: "alice")
+        let mac = ServerConfig(host: "office.lisa.invalid", port: 443, token: nil, scheme: "https", remoteMac: relay)
+        XCTAssertTrue(profiles.save(cloud, for: .cloud))
+        XCTAssertTrue(profiles.save(mac, for: .mac))
+        profiles.activeMode = .mac
+        let app = AppState(profiles: profiles)
+        app.chatDraft = "Mac only"
+        app.noteSessionExpired()
+        app.beginSignInAgain()
+        XCTAssertEqual(app.config, cloud)
+        XCTAssertTrue(app.chatDraft.isEmpty)
+        app.chatDraft = "  New Cloud draft\n"
+        var renewed = cloud
+        renewed.token = "s1.\(payload).new"
+        AccountHTTPStub.handler = { _ in
+            (200, Data(#"{"online":true,"mood":"idle","has_unread_idle_message":false,"uptime_sec":10}"#.utf8))
+        }
+
+        guard case .verified(let change) = await app.verifyPairing(renewed, for: .cloud, session: session)
+        else { return XCTFail("Expected a verified Cloud credential") }
+        XCTAssertEqual(change.destination, .mac)
+        XCTAssertTrue(change.requiresDraftConfirmation)
+        XCTAssertFalse(app.commitPairing(change, discardDraft: false))
+        XCTAssertTrue(app.requestPairing(change))
+        let cancelled = try XCTUnwrap(app.pendingSwitch)
+        app.pendingSwitch = nil
+        app.confirmSwitch(cancelled)
+        XCTAssertEqual(app.config, cloud)
+        XCTAssertEqual(profiles.load(.cloud), cloud)
+        XCTAssertEqual(app.chatDraft, "  New Cloud draft\n")
+        XCTAssertTrue(app.sessionExpired)
+
+        XCTAssertTrue(app.requestPairing(change))
+        app.confirmSwitch(try XCTUnwrap(app.pendingSwitch))
+        XCTAssertEqual(profiles.load(.cloud), renewed)
+        XCTAssertEqual(app.config, mac)
+        XCTAssertEqual(app.chatDraft, "Mac only")
+        XCTAssertFalse(app.sessionExpired)
+    }
+
     func testAppleAuthorizationCodeIsSentOnlyToTheChosenCloudEndpoint() async throws {
         AccountHTTPStub.handler = { request in
             XCTAssertEqual(request.url?.absoluteString, "https://cloud.example.com/api/auth/apple")

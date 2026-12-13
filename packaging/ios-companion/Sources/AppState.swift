@@ -25,12 +25,68 @@ enum ConnectionMode: String, CaseIterable, Identifiable {
     var label: String { self == .mac ? "My Mac" : "LISA Cloud" }
 }
 
+/// Only explicit switches leave the current connection. A stale sheet cannot
+/// discard a newer draft or change the destination after a profile change.
+struct ConnectionSwitch: Identifiable {
+    let id = UUID()
+    let source: ServerConfig
+    let sourceMode: ConnectionMode
+    let profileMode: ConnectionMode
+    // Renewing a Cloud credential can end on the relay Mac. Draft confirmation
+    // and the switch sheet must describe the connection that will actually open.
+    fileprivate var relayReturn: RemoteMacTarget?
+    var destination: ConnectionMode { relayReturn == nil ? profileMode : .mac }
+    let savedMacID: String?
+    let draft: String
+    fileprivate var pairing: ServerConfig?
+    var hasDraft: Bool { !draft.trimmed.isEmpty }
+
+    var requiresDraftConfirmation: Bool {
+        guard hasDraft, let pairing else { return hasDraft }
+        if sourceMode != destination { return true }
+        if source == pairing { return false }
+        // Refreshing the same account can restore its own draft.
+        return destination != .cloud || SignInDraft(draft, for: source)?.matches(pairing) != true
+    }
+}
+
+enum PairingResult {
+    case verified(ConnectionSwitch)
+    case failed(VerifyOutcome)
+    case cancelled
+}
+
+/// A sign-in recovery is narrower than a device switch. Resume only for the
+/// original account on the same server and (when applicable) the same Mac.
+struct SignInDraft {
+    let text: String
+    let uid: String
+    let origin: String
+    let remoteMac: RemoteMacTarget?
+
+    init?(_ text: String, for config: ServerConfig) {
+        guard !text.trimmed.isEmpty,
+              let uid = config.remoteMac?.accountUID ?? SessionToken.claims(config.token)?.uid,
+              let origin = config.remoteMac?.cloudOrigin ?? config.baseURL?.absoluteString else { return nil }
+        self.text = text
+        self.uid = uid
+        self.origin = origin
+        self.remoteMac = config.remoteMac
+    }
+
+    func matches(_ config: ServerConfig) -> Bool {
+        let target = SignInDraft(text, for: config)
+        return uid == target?.uid && origin == target?.origin && remoteMac == target?.remoteMac
+    }
+}
+
 @MainActor
 final class AppState: ObservableObject {
     private let profiles: ConnectionProfiles
     @Published private(set) var savedMacProfiles: [SavedMacProfile] = []
     @Published var expressionPreferences = ExpressionPreferences()
     @Published var chatDraft = ""
+    @Published var pendingSwitch: ConnectionSwitch?
     @Published var aiConsent = AISharingConsent()
     @Published var showAppleRevocationHelp = false
     /// Retained at app scope so withdrawal also stops a chat on an inactive tab.
@@ -85,7 +141,7 @@ final class AppState: ObservableObject {
     /// User's chosen data plane (My Mac vs LISA Cloud). Persisted; UX-only for now —
     /// the transport is the same scheme-aware ServerConfig either way.
     @Published var connectionMode: ConnectionMode
-    /// Drives the TabView selection (0=Dispatch … 4=Settings) — deep-links set it.
+    /// Tab selection: Room (0), Chat (1), My Mac (2).
     @Published var selectedTab = 0
     @Published var roomPath: [RoomDestination] = []
 
@@ -131,7 +187,7 @@ final class AppState: ObservableObject {
     /// Set when a re-sign-in started from a relay-connected Mac, so a successful
     /// sign-in returns there; the chat draft waits across the switch.
     private var signInReturnsToMac = false
-    private var draftAwaitingSignIn: String?
+    private var draftAwaitingSignIn: SignInDraft?
     private let pathMonitor = NWPathMonitor()
 
     /// Fire a haptic + show a brief toast. Use `ok: false` for failures.
@@ -145,9 +201,8 @@ final class AppState: ObservableObject {
         }
     }
 
-    init() {
+    init(profiles: ConnectionProfiles = ConnectionProfiles()) {
         let d = UserDefaults.standard
-        let profiles = ConnectionProfiles(defaults: d)
         self.profiles = profiles
         let mode = profiles.activeMode
         var cfg = profiles.load(mode)
@@ -195,7 +250,7 @@ final class AppState: ObservableObject {
             NetworkPathState.cellularOnly = cell
             Task { @MainActor in
                 guard let self else { return }
-                if self.onCellular != cell { self.client.networkChanged() }
+                if self.onCellular != cell { self.lanVerified = false; self.client.networkChanged() }
                 self.onCellular = cell
             }
         }
@@ -275,6 +330,7 @@ final class AppState: ObservableObject {
     /// The banner's Sign in: open the LISA Cloud sign-in form, keeping the chat
     /// draft and (for a relay-connected Mac) the way back to that Mac.
     func beginSignInAgain() {
+        if !signInReturnsToMac { stashDraftForSignIn(chatDraft) }
         if connectionMode == .mac && config.remoteMac != nil {
             signInReturnsToMac = true
             setConnectionMode(.cloud)
@@ -285,8 +341,8 @@ final class AppState: ObservableObject {
 
     /// Chat hands over what was typed when the session expired; it comes back
     /// after the user signs in again.
-    func stashDraftForSignIn(_ text: String) {
-        if !text.trimmed.isEmpty { draftAwaitingSignIn = text }
+    private func stashDraftForSignIn(_ text: String) {
+        draftAwaitingSignIn = SignInDraft(text, for: config)
     }
 
     /// After any successful cloud sign-in.
@@ -298,7 +354,7 @@ final class AppState: ObservableObject {
         }
         if let draft = draftAwaitingSignIn {
             draftAwaitingSignIn = nil
-            chatDraft = draft
+            if draft.matches(config) { chatDraft = draft.text }
         }
     }
 
@@ -336,25 +392,62 @@ final class AppState: ObservableObject {
         }
     }
 
-    func setConnectionMode(_ m: ConnectionMode) {
+    func requestSwitch(to destination: ConnectionMode, savedMacID: String? = nil) {
+        guard destination != connectionMode || (savedMacID != nil && savedMacID != selectedMacProfileID) else { return }
+        pendingSwitch = ConnectionSwitch(source: config, sourceMode: connectionMode, profileMode: destination,
+                                         savedMacID: savedMacID, draft: chatDraft)
+    }
+
+    func confirmSwitch(_ change: ConnectionSwitch) {
+        guard pendingSwitch?.id == change.id else { return }
+        pendingSwitch = nil
+        guard isCurrent(change) else { return }
+        if change.pairing != nil {
+            commitPairing(change, discardDraft: true)
+            return
+        }
+        if let id = change.savedMacID {
+            selectSavedMac(id)
+        } else {
+            setConnectionMode(change.destination)
+            openRoomSettings()
+        }
+        draftAwaitingSignIn = nil
+        signInReturnsToMac = false
+    }
+
+    private func setConnectionMode(_ m: ConnectionMode) {
         guard m != connectionMode else { return }
         profiles.activeMode = m
         connectionMode = m
-        activate(profiles.load(m))
+        activate(profiles.load(m), modeChanged: true)
     }
 
-    /// One-tap escape from an unreachable LAN pairing: flip to the LISA Cloud data
-    /// plane and land on Settings, where the user signs in / enters the cloud URL.
-    /// (A seamless reconnect to a *remembered* cloud config is R4/C3.)
-    func switchToCloud() {
-        setConnectionMode(.cloud)
-        openRoomSettings()
+    func switchToCloud() { requestSwitch(to: .cloud) }
+
+    @Published private(set) var checkingLAN = false
+    private var lanVerified = false
+    func reconnectLAN() async {
+        guard !checkingLAN, lanUnreachableOnCellular else { return }
+        checkingLAN = true
+        defer { checkingLAN = false }
+        let original = client
+        let result = await verifyConnection()
+        guard !Task.isCancelled, original === client else { return }
+        if result == .ok {
+            lanVerified = true
+            notify(String(localized: "Reconnected to your Mac. Nothing was sent."))
+        } else {
+            notify(result == .unauthorized
+                   ? String(localized: "Pairing was rejected. Pair again in Settings.")
+                   : String(localized: "Still offline. Rejoin your Mac’s Wi-Fi or use Tailscale."), ok: false)
+        }
     }
 
     /// Paired to a home-Wi-Fi address but currently on cellular → that Mac is
     /// unreachable; surface the R3 banner.
     var lanUnreachableOnCellular: Bool {
-        connectionMode == .mac && config.isConfigured && config.isPrivateLAN && onCellular
+        connectionMode == .mac && config.isConfigured && config.isPrivateLAN && onCellular && !lanVerified
     }
 
     /// Persist the appearance choice ("nebula" | "calm" | "auto").
@@ -369,8 +462,10 @@ final class AppState: ObservableObject {
     }
 
     /// Replace the active transport and discard all state belonging to its predecessor.
-    private func activate(_ cfg: ServerConfig) {
-        guard cfg != config else { return }
+    private func activate(_ cfg: ServerConfig, modeChanged: Bool = false) {
+        guard modeChanged || cfg != config else { return }
+        pendingSwitch = nil
+        lanVerified = false
         client.invalidate()
         LisaClient.forgetCookies(for: config)
         remoteRoute = "Connecting…"
@@ -404,15 +499,21 @@ final class AppState: ObservableObject {
 
     var selectedMacProfileID: String? { profiles.activeMacID }
 
-    func selectSavedMac(_ id: String) {
+    func requestSavedMac(_ id: String) {
+        if chatDraft.trimmed.isEmpty { selectSavedMac(id) }
+        else { requestSwitch(to: .mac, savedMacID: id) }
+    }
+
+    private func selectSavedMac(_ id: String) {
         guard availableMacProfiles.contains(where: { $0.id == id }), profiles.selectMac(id) else {
             notify(String(localized: "Couldn't open this saved Mac. Check your account and unlock your device."), ok: false)
             return
         }
+        let modeChanged = connectionMode != .mac
         profiles.activeMode = .mac
         connectionMode = .mac
         savedMacProfiles = profiles.savedMacs
-        activate(profiles.load(.mac))
+        activate(profiles.load(.mac), modeChanged: modeChanged)
     }
 
     func forgetSavedMac(_ id: String) {
@@ -425,49 +526,111 @@ final class AppState: ObservableObject {
         if active && connectionMode == .mac { activate(profiles.load(.mac)) }
     }
 
+    private func isCurrent(_ change: ConnectionSwitch) -> Bool {
+        change.sourceMode == connectionMode && change.source == config && change.draft == chatDraft
+    }
+
+    /// A QR, pasted URL, manually entered endpoint or new Cloud credential is
+    /// only a candidate. Probe it without replacing the live client or Keychain.
+    func verifyPairing(_ candidate: ServerConfig, for mode: ConnectionMode,
+                       session: URLSession = LisaClient.defaultSession) async -> PairingResult {
+        guard !Task.isCancelled else { return .cancelled }
+        guard candidate.remoteMac == nil, candidate.isConfigured, candidate.token?.isEmpty == false,
+              mode != .cloud || candidate.scheme == "https" else { return .failed(.unauthorized) }
+        var change = ConnectionSwitch(source: config, sourceMode: connectionMode, profileMode: mode,
+                                      savedMacID: nil, draft: chatDraft)
+        if mode == .cloud, signInReturnsToMac, let mac = profiles.load(.mac).remoteMac,
+           SessionToken.claims(candidate.token)?.uid == mac.accountUID,
+           candidate.baseURL?.absoluteString == mac.cloudOrigin {
+            change.relayReturn = mac
+        }
+        let probe = LisaClient(config: candidate, session: session)
+        let result = await verifyConnection(using: probe)
+        guard !Task.isCancelled, isCurrent(change) else { return .cancelled }
+        guard result == .ok else { return .failed(result) }
+        change.pairing = probe.config
+        return .verified(change)
+    }
+
+    private func owns(_ target: RemoteMacTarget) -> Bool {
+        let cloud = savedCloudConfig
+        return SessionToken.claims(cloud.token)?.uid == target.accountUID
+            && cloud.baseURL?.absoluteString == target.cloudOrigin
+    }
+
+    /// The pairing handshake already verified the Mac. Keep its pin
+    /// provisional until the user decides what to do with an unsent draft.
     @discardableResult
     func connectRemoteMac(_ target: RemoteMacTarget) -> Bool {
-        guard SessionToken.claims(savedCloudConfig.token)?.uid == target.accountUID,
-              savedCloudConfig.baseURL?.absoluteString == target.cloudOrigin else { return false }
-        var config = ServerConfig(host: "\(target.id).lisa.invalid", port: 443, token: nil, scheme: "https")
-        config.remoteMac = target
-        guard profiles.save(config, for: .mac) else {
-            notify(String(localized: "Couldn't save this Mac. Unlock your device, or remove a saved Mac if you have 32 connections."), ok: false)
-            return false
-        }
-        savedMacProfiles = profiles.savedMacs
-        profiles.activeMode = .mac
-        connectionMode = .mac
-        activate(config)
-        notify("Connected to \(target.name).")
-        return true
+        guard owns(target) else { return false }
+        let candidate = ServerConfig(host: "\(target.id).lisa.invalid", port: 443, token: nil,
+                                     scheme: "https", remoteMac: target)
+        return requestPairing(ConnectionSwitch(source: config, sourceMode: connectionMode, profileMode: .mac,
+                                                savedMacID: nil, draft: chatDraft, pairing: candidate))
     }
 
     @discardableResult
-    func update(host: String, port: Int, token: String?, scheme: String = "http",
-                mode: ConnectionMode? = nil) -> Bool {
-        let target = mode ?? connectionMode
-        let cfg = ServerConfig(host: host, port: port, token: token, scheme: scheme)
+    func requestPairing(_ change: ConnectionSwitch) -> Bool {
+        guard change.pairing != nil, isCurrent(change) else { return false }
+        if change.requiresDraftConfirmation {
+            pendingSwitch = change
+            return true
+        }
+        return commitPairing(change, discardDraft: false)
+    }
+
+    /// Onboarding has its own full-screen confirmation. Recheck the source,
+    /// draft and account even if verification succeeded a moment ago.
+    @discardableResult
+    func commitPairing(_ change: ConnectionSwitch, discardDraft: Bool) -> Bool {
+        guard let candidate = change.pairing, isCurrent(change),
+              discardDraft || !change.requiresDraftConfirmation else { return false }
+        if let target = candidate.remoteMac, !owns(target) { return false }
+        if let mac = change.relayReturn {
+            guard signInReturnsToMac, profiles.load(.mac).remoteMac == mac else { return false }
+        }
+        guard save(candidate, for: change.profileMode) else { return false }
+        if change.profileMode == .cloud {
+            if change.relayReturn == nil {
+                signInReturnsToMac = false
+                stashDraftForSignIn(change.requiresDraftConfirmation ? "" : change.draft)
+            }
+            didSignIn()
+        } else {
+            draftAwaitingSignIn = nil
+            signInReturnsToMac = false
+        }
+        if !showOnboarding {
+            let name = change.relayReturn?.name ?? candidate.remoteMac?.name
+                ?? (change.destination == .cloud ? "LISA Cloud" : candidate.host)
+            notify(String(localized: "Connected to \(name)."))
+        }
+        return true
+    }
+
+    func unpairMac() -> Bool {
+        guard connectionMode == .mac else { return false }
+        return save(ServerConfig(host: "", port: 5757, token: nil), for: .mac)
+    }
+
+    private func save(_ cfg: ServerConfig, for target: ConnectionMode) -> Bool {
         guard profiles.save(cfg, for: target) else {
-            notify("Couldn't save the connection securely. Unlock your device and try again.", ok: false)
+            notify(target == .mac
+                   ? String(localized: "Couldn't save this Mac. Unlock your device, or remove a saved Mac if you have 32 connections.")
+                   : String(localized: "Couldn't save the connection securely. Unlock your device and try again."), ok: false)
             return false
         }
         savedMacProfiles = profiles.savedMacs
+        let modeChanged = target != connectionMode
         profiles.activeMode = target
         connectionMode = target
-        activate(cfg)
+        activate(cfg, modeChanged: modeChanged)
         return true
     }
 
     func compose(_ draft: String) {
         chatDraft = draft
         selectedTab = 1
-    }
-
-    /// Apply a pairing string (from QR / paste). Returns false if unparseable.
-    func applyPairing(_ raw: String, mode: ConnectionMode = .mac) -> Bool {
-        guard let cfg = AppState.parsePairing(raw), mode != .cloud || cfg.scheme == "https" else { return false }
-        return update(host: cfg.host, port: cfg.port, token: cfg.token, scheme: cfg.scheme, mode: mode)
     }
 
     /// Refresh the home-Widget snapshot independent of the Dispatch tab — it used
@@ -514,19 +677,13 @@ final class AppState: ObservableObject {
         return ServerConfig(host: host, port: port, token: nil, scheme: scheme)
     }
 
-    /// Exchange a verified Apple identity token at a LISA Cloud instance for its
-    /// session token, then save the cloud connection. Throws on a bad cloud URL,
-    /// an instance that hasn't enabled Sign in with Apple (404), or a rejected
-    /// token (401). On success the connection is configured for `verifyConnection`.
-    func connectCloudWithApple(baseURL raw: String, identityToken: String, rawNonce: String? = nil,
-                               authorizationCode: String? = nil) async throws {
-        guard let base = AppState.parseCloudBase(raw) else { throw LisaError.notConfigured }
-        let token = try await LisaClient.exchangeAppleToken(base: base, identityToken: identityToken,
-                                                            rawNonce: rawNonce, authorizationCode: authorizationCode)
-        guard update(host: base.host, port: base.port, token: token, scheme: base.scheme, mode: .cloud)
-        else { throw LisaError.secureStorage }
-        await refreshAccount()
-        didSignIn()
+    /// Sign-in methods return an uncommitted credential for the shared pairing probe.
+    func cloudCredentialWithApple(baseURL raw: String, identityToken: String, rawNonce: String? = nil,
+                                  authorizationCode: String? = nil) async throws -> ServerConfig {
+        guard var base = AppState.parseCloudBase(raw) else { throw LisaError.notConfigured }
+        base.token = try await LisaClient.exchangeAppleToken(base: base, identityToken: identityToken,
+                                                             rawNonce: rawNonce, authorizationCode: authorizationCode)
+        return base
     }
 
     // ── LISA accounts (PLAN_ACCOUNTS_BILLING B1) ──
@@ -539,17 +696,13 @@ final class AppState: ObservableObject {
     /// nil when unknown/unreachable. `signedIn == false` ⇒ legacy token auth.
     @Published var account: LisaClient.AccountMe?
 
-    /// Email sign-in / registration against a LISA Cloud instance; on success the
-    /// account session becomes the connection token (same Bearer channel).
-    func connectCloudWithEmail(baseURL raw: String, email: String, password: String,
-                               register: Bool) async throws {
-        guard let base = AppState.parseCloudBase(raw) else { throw LisaError.notConfigured }
-        let token = try await LisaClient.emailAuth(base: base, email: email,
-                                                  password: password, register: register)
-        guard update(host: base.host, port: base.port, token: token, scheme: base.scheme, mode: .cloud)
-        else { throw LisaError.secureStorage }
-        await refreshAccount()
-        didSignIn()
+    /// Email sign-in / registration against a LISA Cloud instance.
+    func cloudCredentialWithEmail(baseURL raw: String, email: String, password: String,
+                                  register: Bool) async throws -> ServerConfig {
+        guard var base = AppState.parseCloudBase(raw) else { throw LisaError.notConfigured }
+        base.token = try await LisaClient.emailAuth(base: base, email: email,
+                                                    password: password, register: register)
+        return base
     }
 
     /// Which sign-in surfaces this instance offers (drives which buttons to
@@ -559,15 +712,11 @@ final class AppState: ObservableObject {
         return try? await LisaClient.authConfig(base: base)
     }
 
-    /// Finish a Google sign-in: hand the ID token to the instance for
-    /// verification and keep the session it returns.
-    func connectCloudWithGoogle(baseURL raw: String, idToken: String, nonce: String?) async throws {
-        guard let base = AppState.parseCloudBase(raw) else { throw LisaError.notConfigured }
-        let token = try await LisaClient.exchangeGoogleToken(base: base, idToken: idToken, nonce: nonce)
-        guard update(host: base.host, port: base.port, token: token, scheme: base.scheme, mode: .cloud)
-        else { throw LisaError.secureStorage }
-        await refreshAccount()
-        didSignIn()
+    /// Exchange Google’s ID token for a provisional session.
+    func cloudCredentialWithGoogle(baseURL raw: String, idToken: String, nonce: String?) async throws -> ServerConfig {
+        guard var base = AppState.parseCloudBase(raw) else { throw LisaError.notConfigured }
+        base.token = try await LisaClient.exchangeGoogleToken(base: base, idToken: idToken, nonce: nonce)
+        return base
     }
 
     /// Ask the instance to mail a one-time sign-in code. Returns false when the
@@ -579,13 +728,10 @@ final class AppState: ObservableObject {
 
     /// Spend a mailed code: signs in, registering the account if the address is
     /// new (PLAN_AUTH_OTP_GOOGLE A2).
-    func connectCloudWithCode(baseURL raw: String, email: String, code: String) async throws {
-        guard let base = AppState.parseCloudBase(raw) else { throw LisaError.notConfigured }
-        let token = try await LisaClient.verifySignInCode(base: base, email: email, code: code)
-        guard update(host: base.host, port: base.port, token: token, scheme: base.scheme, mode: .cloud)
-        else { throw LisaError.secureStorage }
-        await refreshAccount()
-        didSignIn()
+    func cloudCredentialWithCode(baseURL raw: String, email: String, code: String) async throws -> ServerConfig {
+        guard var base = AppState.parseCloudBase(raw) else { throw LisaError.notConfigured }
+        base.token = try await LisaClient.verifySignInCode(base: base, email: email, code: code)
+        return base
     }
 
     /// Refresh `account` (best-effort — leaves the last value on transport errors,
@@ -614,11 +760,13 @@ final class AppState: ObservableObject {
     /// Drop the account session locally. Callers that can wait use
     /// `signOut(everywhere:)`, which also revokes it on the server.
     func signOutCloud() {
+        draftAwaitingSignIn = nil
+        signInReturnsToMac = false
         profiles.reconcileRemoteMacs(with: ServerConfig(host: "", port: 443, token: nil, scheme: "https"))
         savedMacProfiles = profiles.savedMacs
         LisaClient.forgetCookies(for: profiles.load(.cloud))
         sessionExpired = false
-        if update(host: "", port: 443, token: nil, scheme: "https", mode: .cloud) { account = nil }
+        if save(ServerConfig(host: "", port: 443, token: nil, scheme: "https"), for: .cloud) { account = nil }
     }
 
     /// Sign out of LISA Cloud and revoke the session on the server (#493).
@@ -675,8 +823,7 @@ final class AppState: ObservableObject {
     /// Re-enter the flow (from the banner or Settings).
     func presentOnboarding() { showOnboarding = true }
 
-    /// Close the flow. `paired` true means a verified connection — land on Chat
-    /// (warmer than Dispatch). Either way mark onboarded so it won't auto-reappear.
+    /// A verified connection opens Room. Either way, do not auto-open again.
     func finishOnboarding(paired: Bool) {
         onboarded = true
         showOnboarding = false
@@ -688,7 +835,11 @@ final class AppState: ObservableObject {
     /// cheap authed island ping: 401/403 ⇒ token rejected, a connection error ⇒
     /// unreachable, 404 ⇒ reachable + token accepted (just an older Mac).
     func verifyConnection() async -> VerifyOutcome {
-        guard config.isConfigured else { return .unreachable }
+        await verifyConnection(using: client)
+    }
+
+    private func verifyConnection(using client: LisaClient) async -> VerifyOutcome {
+        guard client.config.isConfigured else { return .unreachable }
         do {
             _ = try await client.islandPing()
             return .ok

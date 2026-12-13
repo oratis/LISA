@@ -32,8 +32,9 @@ enum CloudPreview {
             }
         default: break
         }
-        if ["devices", "pairing", "legacy", "waiting", "long-name"].contains(scene) {
+        if ["devices", "pairing", "stale-pairing", "legacy", "waiting", "long-name"].contains(scene) {
             let connection = account.connection
+            connection.available = scene != "stale-pairing"
             if scene != "devices" {
                 connection.state.pending = [CloudDevice([
                     "id": "preview-only", "name": scene == "long-name" ? "Alex's iPhone with a deliberately long device name" : "Alex's iPhone",

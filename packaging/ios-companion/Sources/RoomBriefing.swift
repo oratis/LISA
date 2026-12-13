@@ -35,6 +35,28 @@ struct RoomBriefing {
     let inbox: RoomInbox?
     let sessions: [AgentSession]?
 
+    // The summary and detail count the exact same snapshot. A failed source
+    // never makes the user look caught up, even if the other source was empty.
+    var knownCount: Int { (inbox?.approvals.count ?? 0) + (sessions?.count ?? 0) }
+    var partial: Bool { inbox == nil || sessions == nil }
+    var caughtUp: Bool { !partial && knownCount == 0 }
+
+    var summary: LocalizedStringKey {
+        if caughtUp { return "You’re all caught up." }
+        if partial && knownCount == 0 { return "To do · Incomplete" }
+        if partial { return "To do · At least \(knownCount)" }
+        return "To do · \(knownCount)"
+    }
+
+    var summaryDetail: Text {
+        if partial { return Text("Some sources are unavailable. View details.") }
+        if let request = inbox?.approvals.first { return Text(verbatim: request.preview) }
+        if let session = sessions?.first {
+            return Text(verbatim: [agentDisplayName(session.agent), session.project].joined(separator: " · "))
+        }
+        return Text("No pending requests.")
+    }
+
     static func load(_ client: LisaClient, mac: Bool) async -> Self {
         async let memory = try? client.roomUnderstanding()
         async let inbox = try? client.roomInbox()
@@ -48,91 +70,93 @@ struct RoomBriefingView: View {
     let briefing: RoomBriefing?
     let configured: Bool
     let showMemory: () -> Void
-    let showRequest: (RoomRequest) -> Void
-    let showSession: (AgentSession) -> Void
-    @State private var expanded = false
-
-    private var requests: [RoomRequest] { briefing?.inbox?.approvals ?? [] }
-    private var sessions: [AgentSession] { briefing?.sessions ?? [] }
-    private var itemCount: Int { requests.count + sessions.count }
-    private let previewCount = 3
 
     var body: some View {
-        VStack(spacing: 12) {
-            Button(action: showMemory) {
-                VStack(alignment: .leading, spacing: 12) {
-                    HStack {
-                        heading("What Lisa knows about you", "text.book.closed")
-                        Spacer()
-                        Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).accessibilityHidden(true)
-                    }
-                    if !configured {
-                        Text("Connect to see your memories.").font(.subheadline)
-                    } else if let facts = briefing?.understanding {
-                        if facts.isEmpty {
-                            Text("As Lisa learns your preferences, they’ll appear here.").font(.subheadline)
-                        } else {
-                            ForEach(Array(facts.enumerated()), id: \.offset) { _, fact in
-                                Text(verbatim: fact).font(.system(.body, design: .serif))
-                                    .lineLimit(3).fixedSize(horizontal: false, vertical: true)
-                            }
-                        }
-                    } else if briefing != nil {
-                        Text("Your memories couldn’t be loaded.").font(.subheadline)
-                    } else { ProgressView() }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading).padding(16)
-                .background(Theme.sage, in: RoundedRectangle(cornerRadius: 18))
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("room.understanding")
-
-            VStack(alignment: .leading, spacing: 8) {
+        Button(action: showMemory) {
+            VStack(alignment: .leading, spacing: 12) {
                 HStack {
-                    heading("To do", "checklist")
+                    Label("What Lisa knows about you", systemImage: "text.book.closed").font(.headline)
                     Spacer()
-                    if itemCount > 0 {
-                        Text(itemCount, format: .number).font(.subheadline.monospacedDigit().weight(.semibold))
-                    }
+                    Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).accessibilityHidden(true)
                 }
                 if !configured {
-                    Text("Connect to see requests.").font(.subheadline)
-                } else if let briefing {
-                    ForEach(requests.prefix(expanded ? requests.count : previewCount)) { item in
-                        Divider()
-                        Button { showRequest(item) } label: {
-                            row(item.title, detail: item.preview)
-                        }.accessibilityIdentifier("room.request." + item.id)
+                    Text("Connect to see your memories.").font(.subheadline)
+                } else if let facts = briefing?.understanding {
+                    if facts.isEmpty {
+                        Text("As Lisa learns your preferences, they’ll appear here.").font(.subheadline)
+                    } else {
+                        ForEach(Array(facts.enumerated()), id: \.offset) { _, fact in
+                            Text(verbatim: fact).font(.system(.body, design: .serif))
+                                .lineLimit(3).fixedSize(horizontal: false, vertical: true)
+                        }
                     }
-                    ForEach(sessions.prefix(expanded ? sessions.count : max(0, previewCount - requests.count))) { session in
-                        Divider()
-                        Button { showSession(session) } label: {
-                            row(session.activity?.pendingPermission != nil ? "Mac needs permission" :
-                                    session.state == "error" ? "Mac session error" : "Mac is waiting for input",
-                                detail: [agentDisplayName(session.agent), session.project, session.activity?.pendingPermission]
-                                    .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
-                        }.accessibilityIdentifier("room.session." + session.sessionId)
-                    }
-                    if itemCount > previewCount {
-                        Button(expanded ? "Show fewer" : "Show all requests") { expanded.toggle() }
-                            .font(.subheadline.weight(.medium)).frame(minHeight: 44)
-                    }
-                    if briefing.inbox == nil || briefing.sessions == nil {
-                        Text("Some requests couldn’t be checked. Pull down to retry.")
-                            .font(.subheadline).accessibilityIdentifier("room.todos.unavailable")
-                    } else if itemCount == 0 {
-                        Text("You’re all caught up.").font(.subheadline)
-                            .accessibilityIdentifier("room.todos.empty")
-                    }
+                } else if briefing != nil {
+                    Text("Your memories couldn’t be loaded.").font(.subheadline)
                 } else { ProgressView() }
             }
             .frame(maxWidth: .infinity, alignment: .leading).padding(16)
-            .background(Theme.clay, in: RoundedRectangle(cornerRadius: 18))
+            .background(Theme.sage, in: RoundedRectangle(cornerRadius: 18))
         }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("room.understanding")
     }
+}
 
-    private func heading(_ title: LocalizedStringKey, _ symbol: String) -> some View {
-        Label(title, systemImage: symbol).font(.headline).accessibilityAddTraits(.isHeader)
+struct RoomToDoView: View {
+    let briefing: RoomBriefing?
+    let retry: () async -> Void
+    let showRequest: (RoomRequest) -> Void
+    let showSession: (AgentSession) -> Void
+    @State private var retrying = false
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                if let briefing {
+                    if briefing.partial {
+                        HStack {
+                            Label("Some requests couldn’t be checked.", systemImage: "exclamationmark.circle")
+                                .font(.subheadline).accessibilityIdentifier("room.todos.unavailable")
+                            Spacer()
+                            Button("Retry") {
+                                retrying = true
+                                Task { await retry(); retrying = false }
+                            }
+                            .frame(minWidth: 44, minHeight: 44)
+                            .disabled(retrying).accessibilityIdentifier("room.todos.retry")
+                        }
+                        .foregroundStyle(Theme.gold)
+                        .padding(.horizontal, 12).background(Theme.clay, in: RoundedRectangle(cornerRadius: 14))
+                    }
+                    if briefing.caughtUp {
+                        ContentUnavailableView("You’re all caught up.", systemImage: "checkmark.circle")
+                            .accessibilityIdentifier("room.todos.empty")
+                    } else if briefing.knownCount > 0 {
+                        VStack(spacing: 12) {
+                            ForEach(briefing.inbox?.approvals ?? []) { item in
+                                Button { showRequest(item) } label: {
+                                    row(item.title, detail: item.preview)
+                                }.accessibilityIdentifier("room.request." + item.id)
+                            }
+                            ForEach(briefing.sessions ?? []) { session in
+                                Button { showSession(session) } label: {
+                                    row(session.activity?.pendingPermission != nil ? "Mac needs permission" :
+                                            session.state == "error" ? "Mac session error" : "Mac is waiting for input",
+                                        detail: [agentDisplayName(session.agent), session.project, session.activity?.pendingPermission]
+                                            .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
+                                }.accessibilityIdentifier("room.session." + session.sessionId)
+                            }
+                        }
+                        .consoleCard()
+                    }
+                } else { ProgressView() }
+            }
+            .frame(maxWidth: Theme.readingWidth).padding(18).frame(maxWidth: .infinity)
+        }
+        .navigationTitle("To do").navigationBarTitleDisplayMode(.inline)
+        .toolbar(.visible, for: .navigationBar)
+        .background(Theme.bgDeep.ignoresSafeArea())
+        .refreshable { await retry() }
     }
 
     private func row(_ title: LocalizedStringKey, detail: String) -> some View {

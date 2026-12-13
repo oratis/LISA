@@ -1,0 +1,1743 @@
+<!doctype html>
+<html lang="zh-Hans">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Lisa · Web 体验提案</title>
+    <style>
+      :root {
+        color-scheme: light;
+        --paper: #fff;
+        --bg: #f5f6fa;
+        --side: #f0f2f7;
+        --line: #e4e7ec;
+        --ink: #1b2430;
+        --muted: #5f6878;
+        --accent: #4f5bd5;
+        --on: #fff;
+        --tint: rgba(79, 91, 213, 0.09);
+        --good: #147653;
+        --danger: #be2945;
+        --warn: #8b5a00;
+        --shade: 0 6px 24px #1724590a, 0 1px 2px #1724590a;
+      }
+      :root[data-dark] {
+        color-scheme: dark;
+        --paper: #101632;
+        --bg: #080c1e;
+        --side: #111532;
+        --line: #293453;
+        --ink: #e8eaff;
+        --muted: #abb5d3;
+        --accent: #6ad4ff;
+        --on: #0a1024;
+        --tint: rgb(106 212 255 / 12%);
+        --good: #3ddc97;
+        --danger: #ff879d;
+        --warn: #ffd066;
+        --shade: 0 6px 20px #0002;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        font:
+          14px/1.55 -apple-system,
+          BlinkMacSystemFont,
+          "PingFang SC",
+          system-ui,
+          sans-serif;
+        -webkit-font-smoothing: antialiased;
+        color: var(--ink);
+        background: var(--bg);
+        margin: 0;
+      }
+      h1,
+      h2,
+      h3,
+      p {
+        margin: 0;
+      }
+      h1 {
+        font-size: 26px;
+        letter-spacing: -0.4px;
+        line-height: 1.35;
+      }
+      h2 {
+        font-size: 21px;
+      }
+      h3 {
+        font-size: 16px;
+      }
+      p {
+        overflow-wrap: anywhere;
+      }
+      small,
+      .meta {
+        font-size: 12px;
+        color: var(--muted);
+        font-weight: 400;
+      }
+      button,
+      a,
+      input,
+      select,
+      textarea {
+        font: inherit;
+        color: inherit;
+      }
+      button,
+      a {
+        display: inline-flex;
+        justify-content: center;
+        align-items: center;
+        gap: 7px;
+        border-radius: 9px;
+        border: 1px solid transparent;
+        background: none;
+        text-decoration: none;
+        padding: 8px 12px;
+        font-size: 13px;
+        line-height: 1.4;
+        font-weight: 530;
+        cursor: pointer;
+      }
+      button:disabled {
+        opacity: 0.5;
+        cursor: default;
+      }
+      button:not(:disabled):hover,
+      a:hover {
+        background: var(--tint);
+        color: var(--accent);
+      }
+      :focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
+      }
+      svg {
+        width: 18px;
+        height: 18px;
+        flex-shrink: 0;
+        vertical-align: middle;
+      }
+      input,
+      select,
+      textarea {
+        border: 1px solid var(--line);
+        border-radius: 9px;
+        background: var(--paper);
+        padding: 10px 12px;
+        min-width: 0;
+        width: 100%;
+      }
+      input[type="checkbox"] {
+        accent-color: var(--accent);
+        width: 18px;
+        height: 18px;
+        flex-shrink: 0;
+      }
+      textarea {
+        display: block;
+        resize: vertical;
+      }
+      label {
+        font-size: 13px;
+        font-weight: 550;
+        display: grid;
+        gap: 6px;
+      }
+      label input,
+      label textarea,
+      label select {
+        font-weight: 400;
+        font-size: 14px;
+      }
+      .row,
+      .bar,
+      .wrap {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      .bar {
+        justify-content: space-between;
+      }
+      .wrap {
+        flex-wrap: wrap;
+      }
+      .stack {
+        display: grid;
+        gap: 16px;
+      }
+      .fill {
+        flex: 1;
+        min-width: 0;
+      }
+      .truncate {
+        text-overflow: ellipsis;
+        overflow: hidden;
+        white-space: nowrap;
+      }
+      .primary,
+      .primary:not(:disabled):hover {
+        color: var(--on);
+        background: var(--accent);
+      }
+      .primary:not(:disabled):hover,
+      .remove:hover {
+        filter: brightness(0.92);
+      }
+      .secondary {
+        background: var(--paper);
+        border-color: var(--line);
+      }
+      .flat {
+        padding: 4px 6px;
+        color: var(--accent);
+      }
+      .btn-icon {
+        padding: 7px;
+      }
+      .danger,
+      .danger:not(:disabled):hover {
+        color: var(--danger);
+      }
+      .remove,
+      .remove:not(:disabled):hover {
+        background: #be2945;
+        color: #fff;
+      }
+      .good {
+        color: var(--good);
+      }
+      .accent {
+        color: var(--accent);
+      }
+      .muted {
+        color: var(--muted);
+      }
+      .pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        font-size: 12px;
+        background: var(--bg);
+        padding: 4px 9px;
+        border-radius: 99px;
+        white-space: nowrap;
+      }
+      .pill svg {
+        width: 14px;
+        height: 14px;
+      }
+      .good.pill {
+        background: color-mix(in srgb, var(--good) 10%, var(--paper));
+      }
+      .app {
+        height: 100vh;
+        height: 100dvh;
+        display: grid;
+        grid-template: 36px minmax(0, 1fr) / 266px minmax(0, 1fr);
+        overflow: hidden;
+      }
+      header {
+        grid-column: 1/-1;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        border-bottom: 1px solid var(--line);
+        font-size: 12px;
+        color: var(--muted);
+        gap: 9px;
+      }
+      header strong {
+        color: var(--ink);
+      }
+      aside {
+        margin: 9px;
+        padding: 15px;
+        border-radius: 16px;
+        background: var(--side);
+        overflow: auto;
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+      }
+      .portrait {
+        display: inline-block;
+        height: 38px;
+        width: 38px;
+        flex-shrink: 0;
+        border-radius: 50%;
+        background: url("../../../src/web/assets/visuals/soft-ink-v1/portraits-small.webp") 0 0/600%
+          400% var(--tint);
+      }
+      .identity {
+        margin: 5px 0;
+        gap: 14px;
+      }
+      .identity .portrait {
+        width: 52px;
+        height: 52px;
+        box-shadow: 0 0 0 3px var(--paper);
+        position: relative;
+      }
+      .identity .portrait:after {
+        content: "";
+        width: 11px;
+        height: 11px;
+        background: #3cce96;
+        border-radius: 50%;
+        border: 2px solid var(--side);
+        position: absolute;
+        right: -1px;
+        bottom: 0;
+      }
+      .nav {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 4px;
+        padding: 4px;
+        background: color-mix(in srgb, var(--line) 48%, transparent);
+        border-radius: 14px;
+      }
+      .tile {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex-direction: column;
+        border: 1px solid transparent;
+        border-radius: 10px;
+        font-size: 12px;
+        gap: 3px;
+        color: var(--muted);
+        height: 55px;
+        padding: 3px;
+      }
+      .tile svg {
+        height: 20px;
+        width: 20px;
+      }
+      .active {
+        color: var(--accent);
+        background: var(--tint);
+        border-color: color-mix(in srgb, var(--accent) 21%, transparent);
+      }
+      .improve {
+        text-align: center;
+        border: 1px solid var(--line);
+        padding: 8px;
+        font-weight: 550;
+        font-size: 13px;
+        border-radius: 9px;
+      }
+      .tree {
+        display: grid;
+        gap: 3px;
+      }
+      .tree button {
+        justify-content: flex-start;
+        padding: 10px;
+        font-weight: 460;
+      }
+      .tree .portrait {
+        width: 21px;
+        height: 21px;
+        border-radius: 6px;
+      }
+      .tree .row:first-child {
+        padding: 5px 8px;
+      }
+      .dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: currentColor;
+        opacity: 0.75;
+      }
+      main {
+        background: color-mix(in srgb, var(--paper) 75%, var(--bg));
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+      }
+      [data-dark] main {
+        background:
+          radial-gradient(ellipse at 20% 10%, #1b1738, transparent 60%),
+          radial-gradient(ellipse at 80% 70%, #0a1f3a, transparent 65%);
+      }
+      .tools {
+        min-height: 58px;
+        padding: 10px 20px;
+        border-bottom: 1px solid var(--line);
+        color: var(--muted);
+      }
+      .tools .row {
+        gap: 16px;
+      }
+      .tab {
+        background: var(--paper);
+        box-shadow: var(--shade);
+        border-radius: 9px;
+        border: 1px solid var(--line);
+        font-size: 12px;
+        font-weight: 550;
+        color: var(--ink);
+        padding: 6px 12px;
+        max-width: 44%;
+      }
+      .scroll {
+        flex: 1;
+        overflow: auto;
+        min-height: 0;
+        padding: 26px clamp(18px, 3.6vw, 52px);
+      }
+      .welcome {
+        max-width: 645px;
+        margin: 0 auto;
+        width: 100%;
+        text-align: center;
+      }
+      .center {
+        display: flex;
+        flex-direction: column;
+      }
+      .center > * {
+        margin: auto;
+      }
+      .hello {
+        height: 140px;
+        display: grid;
+        justify-items: center;
+        position: relative;
+        align-items: end;
+        isolation: isolate;
+      }
+      .hello:before {
+        content: "";
+        position: absolute;
+        inset: 0 0 8px;
+        z-index: -1;
+        background: radial-gradient(ellipse at center bottom, var(--tint), transparent 66%);
+        mask-image: linear-gradient(90deg, transparent, #000 20% 80%, transparent);
+      }
+      .hello img {
+        clip-path: inset(0 0 3.2% 0);
+        height: 100%;
+        max-height: 140px;
+        display: block;
+      }
+      .hello svg {
+        position: absolute;
+        left: calc(50% + 64px);
+        top: 18px;
+        color: var(--accent);
+        width: 26px;
+        height: 26px;
+      }
+      .hello svg:last-child {
+        left: calc(50% - 84px);
+        top: 43px;
+        height: 14px;
+        width: 14px;
+      }
+      .welcome h1 {
+        margin: 16px 0 8px;
+        font-size: 28px;
+      }
+      .starters {
+        display: grid;
+        gap: 10px;
+        margin: 25px auto 0;
+        max-width: 545px;
+      }
+      .start {
+        background: var(--paper);
+        border: 1px solid var(--line);
+        border-radius: 14px;
+        padding: 15px 17px;
+        justify-content: flex-start;
+        gap: 15px;
+        font-size: 15px;
+        text-align: left;
+        box-shadow: var(--shade);
+      }
+      .ico {
+        display: inline-grid;
+        place-items: center;
+        width: 36px;
+        height: 36px;
+        color: var(--accent);
+        background: var(--tint);
+        border-radius: 11px;
+        flex-shrink: 0;
+      }
+      .start:nth-child(2) .ico {
+        color: var(--good);
+        background: color-mix(in srgb, var(--good) 10%, transparent);
+      }
+      .start:nth-child(3) .ico {
+        color: var(--warn);
+        background: color-mix(in srgb, var(--warn) 10%, transparent);
+      }
+      .composer {
+        margin: 0 auto;
+        padding: 12px 24px 21px;
+        width: min(900px, 100%);
+        display: grid;
+        gap: 10px;
+      }
+      .composer .row {
+        gap: 14px;
+      }
+      .composer textarea {
+        resize: none;
+        padding: 12px 15px;
+        line-height: 23px;
+        font-size: 16px;
+        box-shadow: var(--shade);
+        border-radius: 14px;
+        max-height: 105px;
+      }
+      .send {
+        height: 48px;
+        min-width: 75px;
+        border-radius: 14px;
+      }
+      .messages {
+        margin: 0 auto;
+        max-width: 730px;
+        display: grid;
+        gap: 24px;
+        font-size: 15px;
+        line-height: 1.75;
+      }
+      .mine {
+        justify-self: end;
+        border-radius: 16px 16px 5px 16px;
+        background: var(--tint);
+        padding: 13px 17px;
+        white-space: pre-wrap;
+        max-width: 88%;
+      }
+      .reply {
+        display: flex;
+        align-items: flex-start;
+        gap: 13px;
+      }
+      .reply .stack {
+        gap: 8px;
+      }
+      .reply .portrait {
+        width: 33px;
+        height: 33px;
+      }
+      .reply p {
+        white-space: pre-wrap;
+      }
+      .page {
+        width: min(100%, 880px);
+        margin: auto;
+        display: grid;
+        gap: 24px;
+      }
+      .page .bar h1 {
+        font-size: 24px;
+      }
+      .card,
+      dialog {
+        border: 1px solid var(--line);
+        background: var(--paper);
+        border-radius: 16px;
+        padding: 22px;
+        box-shadow: var(--shade);
+        min-width: 0;
+      }
+      .card {
+        display: grid;
+        gap: 16px;
+        align-content: start;
+      }
+      .notice {
+        padding: 13px 15px;
+        background: var(--tint);
+        font-size: 13px;
+        border-radius: 10px;
+        overflow-wrap: anywhere;
+      }
+      .caution {
+        background: color-mix(in srgb, var(--warn) 9%, var(--paper));
+        color: var(--warn);
+      }
+      .status {
+        font-size: 13px;
+        color: var(--good);
+        padding: 12px 15px;
+        border-radius: 10px;
+        background: color-mix(in srgb, var(--good) 9%, var(--paper));
+      }
+      .catalog {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 14px;
+      }
+      .logo {
+        width: 42px;
+        height: 42px;
+        background: white;
+        border-radius: 11px;
+        display: grid;
+        place-items: center;
+        border: 1px solid #e4e7ec;
+      }
+      .logo svg {
+        width: 25px;
+        height: 25px;
+      }
+      .choose {
+        display: flex;
+        gap: 12px;
+        align-items: center;
+        border-bottom: 1px solid var(--line);
+        padding: 10px 0;
+      }
+      dialog {
+        color: var(--ink);
+        width: min(450px, calc(100% - 24px));
+        padding: 24px;
+        box-shadow: 0 30px 75px #0d173533;
+      }
+      dialog::backdrop {
+        background: rgba(7, 11, 31, 0.36);
+        backdrop-filter: blur(4px);
+      }
+      dialog .stack {
+        gap: 20px;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 8px;
+      }
+      .grid button {
+        flex-direction: column;
+        gap: 6px;
+        padding: 14px 4px;
+      }
+      .schedule {
+        display: grid;
+        grid-template-columns: 1fr 1fr 1.4fr;
+        gap: 10px;
+      }
+      .split {
+        display: grid;
+        grid-template-columns: minmax(175px, 30%) minmax(0, 1fr);
+        align-items: start;
+        gap: 16px;
+      }
+      .task-list {
+        display: grid;
+        gap: 8px;
+      }
+      .task-list button {
+        justify-content: flex-start;
+        text-align: left;
+        gap: 10px;
+        padding: 13px;
+      }
+      .task-list button:not(.active) {
+        border-color: var(--line);
+      }
+      .task-list small {
+        display: block;
+        margin-top: 4px;
+      }
+      .divider {
+        height: 1px;
+        background: var(--line);
+      }
+      .result {
+        padding: 14px;
+        background: var(--bg);
+        border-radius: 11px;
+      }
+      .mobile {
+        display: none;
+      }
+      @media (max-width: 1000px) {
+        .app {
+          grid-template-columns: 224px minmax(0, 1fr);
+        }
+        aside {
+          padding: 10px;
+        }
+        .tools .row {
+          gap: 10px;
+        }
+        .tools .row svg:nth-child(n + 6) {
+          display: none;
+        }
+        .split,
+        .catalog {
+          grid-template-columns: 1fr;
+        }
+        .task-list {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+        .schedule {
+          grid-template-columns: 1fr 1fr;
+        }
+        .schedule label:last-child {
+          grid-column: 1/-1;
+        }
+      }
+      @media (max-width: 720px) {
+        .desktop,
+        aside {
+          display: none !important;
+        }
+        .mobile {
+          display: flex;
+        }
+        .app {
+          grid-template: 52px minmax(0, 1fr) 59px / minmax(0, 1fr);
+        }
+        header {
+          justify-content: flex-start;
+          padding: 0 10px;
+          gap: 7px;
+        }
+        header .portrait {
+          width: 32px;
+          height: 32px;
+        }
+        header strong {
+          font-size: 16px;
+        }
+        .tools {
+          min-height: 46px;
+          padding: 3px 14px;
+        }
+        .tab {
+          background: none;
+          box-shadow: none;
+          border: 0;
+          max-width: 73%;
+          padding: 0;
+        }
+        nav {
+          justify-content: space-around;
+          border-top: 1px solid var(--line);
+        }
+        nav .tile {
+          width: 24%;
+        }
+        .scroll {
+          padding: 17px 15px;
+        }
+        .card {
+          padding: 16px;
+          gap: 14px;
+        }
+        .page {
+          gap: 16px;
+        }
+        .hello,
+        .hello img {
+          height: 110px;
+        }
+        .welcome h1 {
+          font-size: 22px;
+        }
+        .starters {
+          margin-top: 18px;
+        }
+        .start {
+          padding: 11px 12px;
+          gap: 11px;
+          font-size: 14px;
+        }
+        .composer {
+          padding: 9px 13px 12px;
+        }
+        .composer .row {
+          gap: 9px;
+        }
+        .composer .bar {
+          gap: 4px;
+        }
+        .composer .pill {
+          font-size: 11.5px;
+          padding: 4px 6px;
+        }
+        .send {
+          min-width: 44px;
+          height: 44px;
+          padding: 9px;
+          border-radius: 50%;
+        }
+        .composer textarea {
+          padding: 10px 12px;
+          border-radius: 20px;
+        }
+        .messages {
+          font-size: 14px;
+        }
+        .reply {
+          gap: 9px;
+        }
+        .reply .portrait {
+          width: 27px;
+          height: 27px;
+        }
+        .page .bar h1 {
+          font-size: 21px;
+        }
+        button,
+        a {
+          min-height: 44px;
+        }
+        .grid {
+          gap: 5px;
+        }
+        .grid button {
+          font-size: 12px;
+          padding: 10px 1px;
+        }
+        .task-list {
+          grid-template-columns: 1fr;
+          gap: 5px;
+        }
+        .task-list button {
+          padding: 7px 10px;
+        }
+        .task-list small {
+          display: inline;
+          margin-left: 8px;
+        }
+        label input,
+        label textarea,
+        label select,
+        input {
+          font-size: 16px;
+        }
+      }
+      @media (max-width: 370px) {
+        .composer .pill:last-child {
+          display: none;
+        }
+        .composer .row {
+          gap: 7px;
+        }
+        .page > .bar {
+          flex-wrap: wrap;
+        }
+        .slot {
+          display: none;
+        }
+      }
+      @media (min-width: 721px) and (max-height: 762px) {
+        .hello,
+        .hello img {
+          height: 103px;
+        }
+        .welcome h1 {
+          font-size: 24px;
+          margin: 10px 0 5px;
+        }
+        .starters {
+          margin-top: 16px;
+          gap: 8px;
+        }
+        .start {
+          padding: 11px 14px;
+        }
+        .composer {
+          padding-bottom: 12px;
+        }
+      }
+      @media (max-height: 670px) {
+        .hello,
+        .hello img {
+          height: 78px;
+        }
+        .starters {
+          margin-top: 14px;
+        }
+        .start {
+          padding: 9px;
+        }
+        .tile {
+          height: 48px;
+        }
+        .welcome h1 {
+          margin-top: 7px;
+        }
+        .composer {
+          padding-bottom: 10px;
+        }
+      }
+      @media (prefers-reduced-motion: no-preference) {
+        button {
+          transition:
+            color 0.13s,
+            background-color 0.13s,
+            box-shadow 0.13s;
+        }
+        .start:hover {
+          box-shadow: 0 5px 18px var(--tint);
+        }
+      }
+
+      h2 {
+        overflow-wrap: anywhere;
+      }
+      #task-form .grid button {
+        line-height: 1.35;
+      }
+      #task-form .schedule label,
+      .grid button,
+      #task-form,
+      .page,
+      .page > .card,
+      .wrap,
+      .task-list button {
+        min-width: 0;
+      }
+      .actions {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+      }
+      @media (max-width: 720px) {
+        #task-form {
+          gap: 11px;
+          padding: 13px;
+        }
+        #task-form input,
+        #task-form select,
+        #task-form textarea {
+          padding: 8px 10px;
+        }
+        #task-form .schedule {
+          gap: 6px;
+        }
+        #task-form .notice {
+          padding: 9px 11px;
+        }
+        .actions button {
+          padding: 7px;
+        }
+        .actions .fill {
+          display: none;
+        }
+        .actions .danger {
+          margin-left: auto;
+        }
+      }
+      @media (max-width: 370px) {
+        .actions {
+          gap: 4px;
+        }
+        .actions button {
+          gap: 4px;
+          font-size: 12px;
+          padding: 6px;
+        }
+        .composer .muted:nth-child(3) {
+          display: none;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <!-- Connector artwork from src/web/assets/connector-marks.svg, SVG Logos via Iconify (CC0). -->
+    <svg style="position: absolute; width: 0; height: 0" aria-hidden="true">
+      <symbol id="product-github" viewBox="0 0 256 250">
+        <path
+          fill="#161614"
+          d="M128.001 0C57.317 0 0 57.307 0 128.001c0 56.554 36.676 104.535 87.535 121.46c6.397 1.185 8.746-2.777 8.746-6.158c0-3.052-.12-13.135-.174-23.83c-35.61 7.742-43.124-15.103-43.124-15.103c-5.823-14.795-14.213-18.73-14.213-18.73c-11.613-7.944.876-7.78.876-7.78c12.853.902 19.621 13.19 19.621 13.19c11.417 19.568 29.945 13.911 37.249 10.64c1.149-8.272 4.466-13.92 8.127-17.116c-28.431-3.236-58.318-14.212-58.318-63.258c0-13.975 5-25.394 13.188-34.358c-1.329-3.224-5.71-16.242 1.24-33.874c0 0 10.749-3.44 35.21 13.121c10.21-2.836 21.16-4.258 32.038-4.307c10.878.049 21.837 1.47 32.066 4.307c24.431-16.56 35.165-13.12 35.165-13.12c6.967 17.63 2.584 30.65 1.255 33.873c8.207 8.964 13.173 20.383 13.173 34.358c0 49.163-29.944 59.988-58.447 63.157c4.591 3.972 8.682 11.762 8.682 23.704c0 17.126-.148 30.91-.148 35.126c0 3.407 2.304 7.398 8.792 6.14C219.37 232.5 256 184.537 256 128.002C256 57.307 198.691 0 128.001 0m-80.06 182.34c-.282.636-1.283.827-2.194.39c-.929-.417-1.45-1.284-1.15-1.922c.276-.655 1.279-.838 2.205-.399c.93.418 1.46 1.293 1.139 1.931m6.296 5.618c-.61.566-1.804.303-2.614-.591c-.837-.892-.994-2.086-.375-2.66c.63-.566 1.787-.301 2.626.591c.838.903 1 2.088.363 2.66m4.32 7.188c-.785.545-2.067.034-2.86-1.104c-.784-1.138-.784-2.503.017-3.05c.795-.547 2.058-.055 2.861 1.075c.782 1.157.782 2.522-.019 3.08m7.304 8.325c-.701.774-2.196.566-3.29-.49c-1.119-1.032-1.43-2.496-.726-3.27c.71-.776 2.213-.558 3.315.49c1.11 1.03 1.45 2.505.701 3.27m9.442 2.81c-.31 1.003-1.75 1.459-3.199 1.033c-1.448-.439-2.395-1.613-2.103-2.626c.301-1.01 1.747-1.484 3.207-1.028c1.446.436 2.396 1.602 2.095 2.622m10.744 1.193c.036 1.055-1.193 1.93-2.715 1.95c-1.53.034-2.769-.82-2.786-1.86c0-1.065 1.202-1.932 2.733-1.958c1.522-.03 2.768.818 2.768 1.868m10.555-.405c.182 1.03-.875 2.088-2.387 2.37c-1.485.271-2.861-.365-3.05-1.386c-.184-1.056.893-2.114 2.376-2.387c1.514-.263 2.868.356 3.061 1.403"
+        />
+      </symbol>
+      <symbol id="product-google-calendar" viewBox="0 0 256 256">
+        <path fill="#fff" d="M195.368 60.632H60.632v134.736h134.736z" />
+        <path
+          fill="#ea4335"
+          d="M195.368 256L256 195.368l-30.316-5.172l-30.316 5.172l-5.533 27.73z"
+        />
+        <path
+          fill="#188038"
+          d="M0 195.368v40.421C0 246.956 9.044 256 20.21 256h40.422l6.225-30.316l-6.225-30.316l-33.033-5.172z"
+        />
+        <path
+          fill="#1967d2"
+          d="M256 60.632V20.21C256 9.044 246.956 0 235.79 0h-40.422q-5.532 22.554-5.533 33.196q0 10.641 5.533 27.436q20.115 5.76 30.316 5.76T256 60.631"
+        />
+        <path fill="#fbbc04" d="M256 60.632h-60.632v134.736H256z" />
+        <path fill="#34a853" d="M195.368 195.368H60.632V256h134.736z" />
+        <path
+          fill="#4285f4"
+          d="M195.368 0H20.211C9.044 0 0 9.044 0 20.21v175.158h60.632V60.632h134.736z"
+        />
+        <path
+          fill="#4285f4"
+          d="M88.27 165.154c-5.036-3.402-8.523-8.37-10.426-14.94l11.689-4.816q1.59 6.063 5.558 9.398c2.627 2.223 5.827 3.318 9.566 3.318q5.734 0 9.852-3.487c2.746-2.324 4.127-5.288 4.127-8.875q0-5.508-4.345-8.994c-2.897-2.324-6.535-3.486-10.88-3.486h-6.754v-11.57h6.063q5.608 0 9.448-3.033c2.56-2.02 3.84-4.783 3.84-8.303c0-3.132-1.145-5.625-3.435-7.494c-2.29-1.87-5.188-2.813-8.708-2.813c-3.436 0-6.164.91-8.185 2.745a16.1 16.1 0 0 0-4.413 6.754l-11.57-4.817c1.532-4.345 4.345-8.185 8.471-11.503s9.398-4.985 15.798-4.985c4.733 0 8.994.91 12.767 2.745c3.772 1.836 6.736 4.379 8.875 7.613c2.14 3.25 3.2 6.888 3.2 10.93c0 4.126-.993 7.613-2.98 10.476s-4.43 5.052-7.327 6.585v.69a22.25 22.25 0 0 1 9.398 7.327c2.442 3.284 3.672 7.208 3.672 11.79c0 4.58-1.163 8.673-3.487 12.26c-2.324 3.588-5.54 6.417-9.617 8.472c-4.092 2.055-8.69 3.1-13.793 3.1c-5.912.016-11.369-1.685-16.405-5.087m71.797-58.005l-12.833 9.28l-6.417-9.734l23.023-16.607h8.825v78.333h-12.598z"
+        />
+      </symbol>
+      <symbol id="product-gmail" viewBox="0 0 256 193">
+        <path
+          fill="#4285f4"
+          d="M58.182 192.05V93.14L27.507 65.077L0 49.504v125.091c0 9.658 7.825 17.455 17.455 17.455z"
+        />
+        <path
+          fill="#34a853"
+          d="M197.818 192.05h40.727c9.659 0 17.455-7.826 17.455-17.455V49.505l-31.156 17.837l-27.026 25.798z"
+        />
+        <path
+          fill="#ea4335"
+          d="m58.182 93.14l-4.174-38.647l4.174-36.989L128 69.868l69.818-52.364l4.669 34.992l-4.669 40.644L128 145.504z"
+        />
+        <path
+          fill="#fbbc04"
+          d="M197.818 17.504V93.14L256 49.504V26.231c0-21.585-24.64-33.89-41.89-20.945z"
+        />
+        <path
+          fill="#c5221f"
+          d="m0 49.504l26.759 20.07L58.182 93.14V17.504L41.89 5.286C24.61-7.66 0 4.646 0 26.23z"
+        />
+      </symbol>
+      <symbol id="product-linear" viewBox="0 0 256 256">
+        <path
+          fill="#222326"
+          d="m8.174 102.613l145.213 145.213c2.12 2.12 1.097 5.72-1.85 6.27a128 128 0 0 1-15.02 1.896a3.78 3.78 0 0 1-2.92-1.109L1.117 122.403a3.78 3.78 0 0 1-1.109-2.92c.34-5.095.978-10.107 1.896-15.02c.55-2.947 4.15-3.97 6.27-1.85m-4.092 58.796c-.97-3.614 3.3-5.894 5.946-3.248l87.81 87.811c2.647 2.646.367 6.915-3.247 5.946c-44.03-11.805-78.704-46.478-90.51-90.509m12.727-97.245c1.233-2.135 4.147-2.463 5.89-.719L192.556 233.3c1.744 1.744 1.417 4.658-.72 5.891a128 128 0 0 1-11.1 5.705c-1.43.65-3.11.322-4.22-.79L11.893 79.487c-1.111-1.112-1.439-2.79-.79-4.221a128 128 0 0 1 5.706-11.1M127.86 0C198.63 0 256 57.37 256 128.14c0 37.57-16.168 71.362-41.926 94.8c-1.487 1.354-3.768 1.264-5.19-.157L33.217 47.116c-1.421-1.422-1.51-3.703-.158-5.19C56.498 16.168 90.291 0 127.86 0"
+        />
+      </symbol>
+      <symbol id="product-google-drive" viewBox="0 0 256 229">
+        <path
+          fill="#0066da"
+          d="m19.354 196.034l11.29 19.5c2.346 4.106 5.718 7.332 9.677 9.678q17.009-21.591 23.68-33.137q6.77-11.717 16.641-36.655q-26.604-3.502-40.32-3.502q-13.165 0-40.322 3.502c0 4.545 1.173 9.09 3.519 13.196z"
+        />
+        <path
+          fill="#ea4335"
+          d="M215.681 225.212c3.96-2.346 7.332-5.572 9.677-9.677l4.692-8.064l22.434-38.855a26.57 26.57 0 0 0 3.518-13.196q-27.315-3.502-40.247-3.502q-13.899 0-40.248 3.502q9.754 25.075 16.422 36.655q6.724 11.683 23.752 33.137"
+        />
+        <path
+          fill="#00832d"
+          d="M128.001 73.311q19.68-23.768 27.125-36.655q5.996-10.377 13.196-33.137C164.363 1.173 159.818 0 155.126 0h-54.25C96.184 0 91.64 1.32 87.68 3.519q9.16 26.103 15.544 37.154q7.056 12.213 24.777 32.638"
+        />
+        <path
+          fill="#2684fc"
+          d="M175.36 155.42H80.642l-40.32 69.792c3.958 2.346 8.503 3.519 13.195 3.519h148.968c4.692 0 9.238-1.32 13.196-3.52z"
+        />
+        <path
+          fill="#00ac47"
+          d="M128.001 73.311L87.681 3.52c-3.96 2.346-7.332 5.571-9.678 9.677L3.519 142.224A26.57 26.57 0 0 0 0 155.42h80.642z"
+        />
+        <path
+          fill="#ffba00"
+          d="m215.242 77.71l-37.243-64.514c-2.345-4.106-5.718-7.331-9.677-9.677l-40.32 69.792l47.358 82.109h80.496c0-4.546-1.173-9.09-3.519-13.196z"
+        />
+      </symbol>
+      <symbol id="product-notion" viewBox="0 0 256 268">
+        <path
+          fill="#fff"
+          d="M16.092 11.538L164.09.608c18.179-1.56 22.85-.508 34.28 7.801l47.243 33.282C253.406 47.414 256 48.975 256 55.207v182.527c0 11.439-4.155 18.205-18.696 19.24L65.44 267.378c-10.913.517-16.11-1.043-21.825-8.327L8.826 213.814C2.586 205.487 0 199.254 0 191.97V29.726c0-9.352 4.155-17.153 16.092-18.188"
+        />
+        <path
+          d="M164.09.608L16.092 11.538C4.155 12.573 0 20.374 0 29.726v162.245c0 7.284 2.585 13.516 8.826 21.843l34.789 45.237c5.715 7.284 10.912 8.844 21.825 8.327l171.864-10.404c14.532-1.035 18.696-7.801 18.696-19.24V55.207c0-5.911-2.336-7.614-9.21-12.66l-1.185-.856L198.37 8.409C186.94.1 182.27-.952 164.09.608M69.327 52.22c-14.033.945-17.216 1.159-25.186-5.323L23.876 30.778c-2.06-2.086-1.026-4.69 4.163-5.207l142.274-10.395c11.947-1.043 18.17 3.12 22.842 6.758l24.401 17.68c1.043.525 3.638 3.637.517 3.637L71.146 52.095zm-16.36 183.954V81.222c0-6.767 2.077-9.887 8.3-10.413L230.02 60.93c5.724-.517 8.31 3.12 8.31 9.879v153.917c0 6.767-1.044 12.49-10.387 13.008l-161.487 9.361c-9.343.517-13.489-2.594-13.489-10.921M212.377 89.53c1.034 4.681 0 9.362-4.681 9.897l-7.783 1.542v114.404c-6.758 3.637-12.981 5.715-18.18 5.715c-8.308 0-10.386-2.604-16.609-10.396l-50.898-80.079v77.476l16.1 3.646s0 9.362-12.989 9.362l-35.814 2.077c-1.043-2.086 0-7.284 3.63-8.318l9.351-2.595V109.823l-12.98-1.052c-1.044-4.68 1.55-11.439 8.826-11.965l38.426-2.585l52.958 81.113v-71.76l-13.498-1.552c-1.043-5.733 3.111-9.896 8.3-10.404z"
+        />
+      </symbol>
+    </svg>
+    <div id="screen"></div>
+    <dialog id="sheet" aria-labelledby="sheet-title"></dialog>
+    <script>
+      if (new URLSearchParams(location.search).get("theme") === "dark")
+        document.documentElement.setAttribute("data-dark", "");
+      const $ = (id) => document.getElementById(id),
+        assets = "../../../src/web/assets/visuals/soft-ink-v1/";
+      const glyphs = {
+        plus: "M5 12h14M12 5v14",
+        send: "M12 20V4m-7 7 7-7 7 7",
+        chev: "m9 6 6 6-6 6",
+        back: "m15 6-6 6 6 6",
+        menu: "M4 6h16M4 12h12M4 18h16",
+        more: "M4 12h.1M12 12h.1M20 12h.1",
+        clock: "M21 12A9 9 0 1 1 3 12a9 9 0 1 1 18 0M12 7v5l3 2",
+        close: "M6 6l12 12M18 6 6 18",
+        mic: "M5 11a7 7 0 0 0 14 0M12 18v4M9 5a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0z",
+        face: "M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0M8 14q4 5 8 0M8 9h.1M16 9h.1",
+        calendar: "M3 7q0-2 2-2h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2ZM7 3v4m10-4v4M3 10h18M7 15h3",
+        ok: "m4 12 5 5L20 6",
+        arrow: "M5 12h14m-6-6 6 6-6 6",
+        done: "m5 12 4 4 9-10M21 12A9 9 0 1 1 12 3",
+        retry: "M3 11a9 9 0 1 1 2 7M3 5v6h6",
+        lock: "M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3M12 14v3",
+        doc: "M5 3h9l5 5v13H5zM14 3v6h5M9 13h6m-6 4h4",
+        play: "M6 4l13 8-13 8z",
+        pause: "M8 5v14m8-14v14",
+        bin: "M3 6h18M6 6l1 15h10l1-15M9 6V3h6v3M10 10v7m4-7v7",
+        flag: "M5 21V4q4-2 7 0t7 0v10q-4 2-7 0t-7 0",
+        edit: "M12 5H4v15h15v-8M9 15l1-5 8-8 4 4-8 8z",
+      };
+      const shellIcons = {
+        chat: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>',
+        dashboard:
+          '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/></svg>',
+        control:
+          '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 3a3 3 0 0 0-3 3v12a3 3 0 0 0 3 3 3 3 0 0 0 3-3 3 3 0 0 0-3-3H6a3 3 0 0 0-3 3 3 3 0 0 0 3 3 3 3 0 0 0 3-3V6a3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3h12a3 3 0 0 0 3-3 3 3 0 0 0-3-3z"/></svg>',
+        reve: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>',
+        room: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>',
+        sense:
+          '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5"/></svg>',
+        memory:
+          '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 6h4M2 10h4M2 14h4M2 18h4"/><rect x="4" y="2" width="16" height="20" rx="2"/><path d="M16 2v20"/></svg>',
+        kb: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2 2 7l10 5 10-5-10-5Z"/><path d="m2 17 10 5 10-5"/><path d="m2 12 10 5 10-5"/></svg>',
+        settings:
+          '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>',
+        search:
+          '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>',
+        save: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 2 7l10 5 10-5-10-5Z"/><path d="m2 17 10 5 10-5"/><path d="m2 12 10 5 10-5"/></svg>',
+        soul: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l2.2 6.6L21 12l-6.8 2.4L12 21l-2.2-6.6L3 12l6.8-2.4z"/></svg>',
+        skills:
+          '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 4 14h7l-1 8 10-12h-7z"/></svg>',
+        tools:
+          '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>',
+        plans:
+          '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><line x1="6" y1="3" x2="6" y2="15"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></svg>',
+        mail: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg>',
+        pair: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="2" width="10" height="20" rx="2"/><line x1="11" y1="18" x2="13" y2="18"/></svg>',
+        panel:
+          '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="15" y1="3" x2="15" y2="21"/></svg>',
+        theme:
+          '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>',
+      };
+      const icon = (k) =>
+        shellIcons[k] ||
+        `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${glyphs[k]}"/></svg>`;
+      const esc = (s) =>
+        String(s ?? "")
+          .replaceAll("&", "&amp;")
+          .replaceAll("<", "&lt;")
+          .replaceAll(">", "&gt;")
+          .replaceAll('"', "&quot;");
+      const btn = (action, label, cls = "secondary", i = "") =>
+        `<button type="button" class="${cls}" data-act="${action}">${i ? icon(i) : ""}${label}</button>`;
+      const pill = (s, type = "") => `<span class="pill ${type}">${s}</span>`;
+      const portrait = '<span class="portrait"></span>';
+      const navLabels = {
+        chat: "聊天",
+        dashboard: "概览",
+        control: "控制",
+        reve: "梦境",
+        room: "房间",
+        sense: "感知",
+        memory: "记忆",
+        kb: "知识库",
+        settings: "设置",
+        more: "更多",
+      };
+      const titles = ["新会话", "春季展览的准备清单", "周末去苏州", "整理访谈记录", "下周的日程"];
+      const prompts = [
+        "我们今天做点什么？",
+        "你还记得我的什么？",
+        "用 Google 日历帮我找出明天 9 点到 18 点之间的空闲时段。",
+      ];
+      let sessions,
+        sid,
+        view,
+        mode,
+        calendar,
+        task,
+        tasks,
+        creation,
+        notice,
+        selection,
+        appGeneration = 0;
+      const calendarReady = new URLSearchParams(location.search).get("calendar") !== "off";
+      const sheet = $("sheet");
+      const tile = (id, active) =>
+        ["dashboard", "chat", "more"].includes(id)
+          ? btn(id, navLabels[id], "tile " + (active ? "active" : ""), id)
+          : `<span class="tile">${icon(id)}${navLabels[id]}</span>`;
+      function sidebar() {
+        return `<div class="row identity">${portrait}<div class="fill"><h3>Lisa</h3><small>诞生于 2026-01-01</small><p class="meta accent">● 平静</p></div></div>
+<div class="nav">${Object.keys(navLabels)
+          .slice(0, 9)
+          .map((id) => tile(id, id === (view === "chat" ? "chat" : "dashboard")))
+          .join("")}</div>
+<div class="improve">✦ Improve LISA</div>
+<div class="bar"><strong class="meta">会话</strong>${btn("new", "新建", "flat", "plus")}</div>
+<div class="tree"><div class="row">${portrait}<b class="fill">LISA</b><small>${sessions.length}</small></div>${sessions.map((s, n) => `<button data-act="s${n}" class="${view === "chat" && sid === n ? "active" : ""}"><span class="dot"></span><span class="fill truncate" style="text-align:left">${esc(s.title)}</span><small>${["刚刚", "8 分钟", "2 小时", "昨天", "周五"][n] || "刚刚"}</small></button>`).join("")}</div>`;
+      }
+      function modal(title, body) {
+        sheet.innerHTML = `<section class="stack"><div class="bar"><h2 id="sheet-title">${title}</h2><button type="button" class="btn-icon" data-act="close" aria-label="关闭">${icon("close")}</button></div>${body}</section>`;
+        sheet.showModal();
+      }
+      function render(end = false) {
+        const s = sessions[sid];
+        $("screen").innerHTML = `<div class="app">
+<header><button class="mobile btn-icon" aria-label="导航" data-act="more">${icon("menu")}</button><span class="mobile">${portrait}</span><strong>Lisa</strong><span class="desktop">·</span><span class="desktop">${esc(s.title)}</span><span class="mobile fill"></span><button aria-label="新建会话" class="mobile btn-icon" data-act="new">${icon("edit")}</button></header>
+<aside>${sidebar()}</aside>
+<main>${view === "chat" ? chat(s) : `<div class="scroll"><div class="page">${view === "apps" ? apps() : view === "create" ? create() : manage()}</div></div>`}</main>
+<nav class="mobile">${["chat", "control", "room", "more"].map((id) => tile(id, id === (view === "chat" ? "chat" : "more"))).join("")}</nav></div>`;
+        if ($("input")) resize();
+        if (end && sessions[sid].log) document.querySelector(".scroll").scrollTop = 1e6;
+      }
+
+      function hello() {
+        return `<div class="welcome">
+<div class="hello"><img alt="Lisa 向你挥手" src="${assets}welcome.webp">${icon("soul")}${icon("soul")}</div>
+<h1>今天想一起做点什么？</h1><p class="muted">我是 Lisa。挑一句开头，改好再发给我。</p>
+<div class="starters">
+${["一起理清今天的安排", "看看你记住了什么", "用 Google 日历找个空档"]
+  .slice(0, calendarReady ? 3 : 2)
+  .map((label, i) =>
+    btn(
+      "prompt" + i,
+      `<span class="ico">${icon(["done", "memory", "calendar"][i])}</span><span class="fill">${label}</span>${icon("arrow")}`,
+      "start",
+    ),
+  )
+  .join("")}
+</div></div>`;
+      }
+      function broken(s) {
+        return `<section role="status" class="welcome stack">
+<div><img src="${assets}stickers/lisa-here-for-you.png" alt="" width="140">
+<h2>${s.loading ? "正在重新加载…" : "暂时无法加载这段对话"}</h2></div>
+<p class="muted">服务暂时不可用，未能读取「${esc(s.title)}」。<br>草稿会留在这里，你也可以先打开其他会话。</p>
+<div class="wrap" style="justify-content:center">${btn("s2", "切换到「周末去苏州」")}${s.loading ? "" : btn("retry", "重新加载", "primary", "retry")}</div></section>`;
+      }
+      const mine = (message) => `<p class="mine">${esc(message)}</p>`;
+      const reply = (message) =>
+        `<div class="reply">${portrait}<div class="stack fill"><strong>Lisa</strong><p>${esc(message)}</p></div></div>`;
+      const history = [
+        "",
+        [
+          "帮我把春季展览的准备工作分成三个阶段。",
+          "先从最影响展期的两件事开始，定下场地和作品清单。\n\n1. 本周确认场地和参展作品，标出还没拿到尺寸的作品。\n2. 下周画出展陈动线，准备每件作品的说明。\n3. 开展前排练一次布展，再核对灯光和标牌。",
+        ],
+        [
+          "想在苏州走走，半天，不想赶时间。",
+          "可以从平江路的南端慢慢往北走，留一个小时坐在河边喝茶。下午如果还有兴致，再去耦园。",
+        ],
+        [
+          "访谈结束了，先整理哪些内容？",
+          "先记录受访者自己说的原话，再按目标、困难和应对方式分组。",
+        ],
+        ["请帮我预留一些专注的时间。", "你更喜欢上午还是下午？我可以先按你的偏好列一版计划。"],
+      ];
+      const resume = (index) => mine(history[index][0]) + reply(history[index][1]);
+      function chat(s) {
+        const items = s.log + (s.request ? connection(s) : "");
+        return `<div class="tools bar"><span class="tab row"><i class="dot accent"></i><span class="truncate">${esc(s.title)}</span></span>
+<div class="row desktop">${["search", "save", "soul", "skills", "tools", "plans", "mail", "pair", "panel", "theme"].map(icon).join("")}</div><div class="row mobile">${icon("search")}${icon("more")}</div></div>
+<div class="scroll ${!items ? "center" : ""}">${s.broken ? broken(s) : !items ? hello() : `<section class="messages">${items}</section>`}</div>
+<div class="composer"><div class="row"><span class="muted">${icon("plus")}</span><span class="muted">${icon("face")}</span><span class="muted">${icon("mic")}</span><textarea aria-label="发送给 Lisa" class="fill" id="input" rows="1" placeholder="和 Lisa 聊聊…">${esc(s.draft)}</textarea>
+<button class="primary send" aria-label="发送" data-act="send" id="send" ${s.broken || !s.draft.trim() ? "disabled" : ""}>${icon("send")}<span class="desktop">发送</span></button></div>
+<div class="bar muted">${pill("智能审批 ﹀")}<div class="row">${pill("默认 · claude-sonnet-4-6 ﹀")}${pill("默认推理 ﹀")}</div></div></div>`;
+      }
+      function resize() {
+        const input = $("input");
+        input.style.height = "auto";
+        input.style.height = input.scrollHeight + 2 + "px";
+      }
+      const connectors = [
+        [
+          "google-calendar",
+          "Google 日历",
+          "找出明天白天有空的时段",
+          calendarReady ? "可连接" : "待配置",
+        ],
+        ["github", "GitHub", "总结已选仓库的未处理问题", "已授权 · 2 个仓库"],
+        ["notion", "Notion", "提取项目页面的下一步行动", "待配置"],
+        ["gmail", "Gmail", "从选定标签中找出待回复邮件", "待配置"],
+        ["google-drive", "Google 云端硬盘", "整理所选文档里的决定", "待配置"],
+        ["linear", "Linear", "查看本周分配给我的事项", "待配置"],
+      ];
+      const logo = (k) =>
+        `<span class="logo"><svg aria-hidden="true"><use href="#product-${k}"/></svg></span>`;
+      function catalog(search = "") {
+        return (
+          connectors
+            .map(([id, name, copy, status], n) => {
+              if (![name, copy].join(" ").toLowerCase().includes(search.toLowerCase().trim()))
+                return "";
+              return `<section class="card"><div class="row">${logo(id)}<div class="fill"><h3>${name}</h3><small class="${n === 1 || (n === 0 && calendar) ? "good" : ""}">${n === 0 && calendar ? "已授权 · " + calendar.length + " 个日历" : status}</small></div></div>
+<p>${copy}</p><div class="bar"><span class="meta">${n === 0 && calendarReady ? "忙闲或日程详情" : n === 1 ? "已选仓库" : "需由主机配置"}</span>${n === 1 || (n === 0 && calendarReady) ? btn("insert" + n, "预览提问", n ? "secondary" : "primary") : btn("setup" + n, "查看说明")}</div></section>`;
+            })
+            .join("") || '<p class="muted">没有找到匹配的应用。试试「日历」。</p>'
+        );
+      }
+      function apps() {
+        return `<div class="bar"><div><p class="meta">概览</p><h1>应用连接器</h1></div>${btn("tasks", "任务与产物", "secondary", "done")}</div>
+<div class="row">${icon("search")}<input id="search" aria-label="搜索应用" placeholder="搜索应用或用途"></div>
+<p class="muted">先在聊天里提问，再选择连接范围。预览不会读取应用数据。</p><div class="catalog" id="cards">${catalog()}</div>`;
+      }
+      function insert(n) {
+        const s = sessions[sid];
+        const [id, name] = connectors[n];
+        const text = n === 0 ? prompts[2] : "帮我总结 GitHub 已选仓库里本周更新的开放问题。";
+        const available = n === 1 || calendar;
+        selection = text;
+        modal(
+          "预览提问",
+          `<div class="row">${logo(id)}<div class="fill"><h3>${name}</h3><small>${available ? "已授权 · 只读" : "未连接 · 只读"}</small></div></div>
+<p>${available ? "发送后可读取已授权的" + (n === 1 ? "仓库" : "日历") + "。" : "发送后可选主日历忙闲或指定日历的日程详情。确认范围后会自动继续这条提问，不会创建或修改日程。"}</p>
+<div class="notice">${text}</div>
+<p class="muted">将${s.draft.trim() ? "追加到现有草稿末尾" : "填入「" + esc(s.title) + "」的输入框"}，你仍可编辑。</p>
+<div class="wrap" style="justify-content:flex-end">${btn("close", "取消")}${btn("prefill", "插入聊天草稿", "primary", "chat")}</div>`,
+        );
+      }
+      function prefill(text) {
+        const s = sessions[sid];
+        s.draft = s.draft.trim() ? s.draft + "\n" + text : text;
+        view = "chat";
+        render(true);
+        $("input").focus();
+      }
+      function send() {
+        const s = sessions[sid],
+          msg = s.draft.trim();
+        if (!msg || s.broken) return;
+        if (s.request === "cancelled") s.request = "";
+        if (s.request) {
+          modal(
+            "取消等待连接的问题？",
+            `<p>发送新消息会取消尚未完成的日历请求。</p><div class="wrap">${btn("close", "继续连接")}${btn("replace", "取消请求并发送", "primary")}</div>`,
+          );
+          return;
+        }
+        if (!s.log) s.title = msg.slice(0, 15);
+        s.log += mine(msg);
+        s.draft = "";
+        if (/Google\s*(日历|calendar)|谷歌日历/i.test(msg)) {
+          if (!calendarReady)
+            s.log += reply(
+              "这台 Mac 尚未配置 Google 日历。可以先告诉我你已有的安排，我来帮你找空档。",
+            );
+          else if (calendar) s.log += reply(calendarResult());
+          else s.request = "awaiting";
+        } else
+          s.log += reply(
+            msg.includes("GitHub")
+              ? "两个已选仓库共 4 个待处理问题。最早的一项是导出文件缺少标题，另外三项都在等待复现记录。"
+              : msg.includes("记得")
+                ? "你在准备春季展览，也提过想在周末去苏州散步。我可以帮你接着整理其中一件。"
+                : msg.includes("今天")
+                  ? "要不要先把展览的事情往前推一步？今天可以先确认场地，再列出作品清单。剩下的时间留给自己。"
+                  : "记下了。这件事你希望我先帮忙梳理思路，还是列出具体步骤？",
+          );
+        render(true);
+      }
+      const names = ["主日历", "工作室", "家庭"];
+      const calendarResult = () =>
+        `根据${calendar.join("、")}的忙闲，明天（12 月 14 日，北京时间）可以选这两个时段。\n\n上午  10:30 — 11:30\n下午  14:00 — 16:00\n\n我只查了时间，没有创建日程。`;
+      function connection(s) {
+        if (s.request === "cancelled")
+          return (
+            '<div class="notice">已取消连接，没有继续读取日历。 ' +
+            btn("reconnect", "重新连接", "flat") +
+            "</div>"
+          );
+        return `<div class="card"><div class="row">${logo("google-calendar")}<div class="fill"><h3>Google 日历</h3><small>只读 · 不会变更任何日程</small></div></div>
+${
+  s.request === "awaiting"
+    ? `<p>请在 Google 授权后回来选择范围。只查空档时，主日历的忙闲信息就够了。</p><div class="wrap">${btn("busy", "只看主日历忙闲", "primary")}${btn("events", "读取日程详情")}</div>`
+    : `<p><strong>选择可读取的日历</strong><br><small>lin@example.com · ${s.request === "busy" ? "仅忙闲" : "含日程详情"}</small></p>
+<div>${names
+        .slice(0, s.request === "busy" ? 1 : 3)
+        .map(
+          (name, n) =>
+            `<label class="choose"><input type="checkbox" name="scope" value="${n}">${name}</label>`,
+        )
+        .join("")}</div>
+<p class="meta">Lisa 可读取所选日历，直到你断开连接。确认后自动继续原问题。</p>
+<div class="wrap"><button class="primary" id="confirm-scope" data-act="grant" disabled>确认并继续</button>${btn("scope", "更换权限")}</div>`
+}
+<div class="bar"><small>发送新消息会取消此次请求</small>${btn("cancel", "取消连接", "flat")}</div></div>`;
+      }
+
+      const kinds = ["定时任务", "观察变化", "目标", "单次任务"],
+        kindIcons = ["clock", "sense", "flag", "done"];
+      const initialCreate = () => ({
+        kind: 0,
+        title: "工作日简报",
+        instruction: "整理今天要处理的事项，列出最重要的三件事。",
+        freq: "周一至周五",
+        time: "09:00",
+        zone: "上海",
+        url: "https://example.com/news",
+        interval: "30",
+        steps: "整理资料\n撰写初稿",
+      });
+      const examples = [
+        {
+          title: "阅读清单",
+          kind: 0,
+          instruction: "把本周新增的阅读笔记按主题分组，并为每组补一句摘要。",
+          state: "已启用",
+          summary: "每天 08:30 · 上海",
+          next: "12 月 14 日 周一 08:30 · 上海",
+          error: true,
+          failPause: true,
+          ran: true,
+        },
+        {
+          title: "展览筹备",
+          kind: 2,
+          instruction: "准备展览活动的分工清单。",
+          steps: "核对作品清单\n确认现场分工",
+          state: "草稿",
+          summary: "2 项里程碑",
+          next: "启用后立即排队",
+        },
+      ];
+      const options = (items, value) =>
+        items.map((x) => `<option ${x === value ? "selected" : ""}>${x}</option>`).join("");
+      function next() {
+        const c = creation;
+        if (c.kind === 1) return "启用后开始检查，此后每 " + c.interval + " 分钟检查一次";
+        if (c.kind !== 0) return "启用后立即排队";
+        if (!c.time) return "请选择时间";
+        const day = c.freq === "每天" && c.time > "17:30" ? "13 日 周日" : "14 日 周一";
+        return `12 月 ${day} ${c.time} · ${c.zone}`;
+      }
+      function previewText() {
+        return `<div class="row notice">${icon("clock")}<div class="fill"><b>${creation.kind === 0 ? "预计首次运行" : "运行方式"}</b><p>${esc(next())}</p></div></div>`;
+      }
+      function fields() {
+        const c = creation;
+        switch (c.kind) {
+          case 0:
+            return `<div class="schedule"><label>重复<select name="freq">${options(["周一至周五", "每天", "每周一"], c.freq)}</select></label><label>时间<input type="time" required name="time" value="${esc(c.time)}"></label><label>时区<select name="zone">${options(["上海", "香港", "台北"], c.zone)}</select></label></div>`;
+          case 1:
+            return `<div class="stack"><label>观察网页<input type="url" name="url" required value="${esc(c.url)}" maxlength="2000" pattern="https?://.+" placeholder="https://example.com"></label><label>网页内容变化时按要求执行<select name="interval" aria-label="检查间隔（分钟）">${[15, 30, 60].map((n) => `<option value="${n}" ${n === Number(c.interval) ? "selected" : ""}>每 ${n} 分钟检查</option>`).join("")}</select></label></div>`;
+          case 2:
+            return `<label>里程碑（每行一项，可选）<textarea name="steps" rows="2">${esc(c.steps)}</textarea></label>`;
+          default:
+            return "";
+        }
+      }
+      function create() {
+        const c = creation;
+        return `<div class="bar"><div>${btn("tasks", "任务与产物", "flat", "back")}<h1>新建任务</h1></div>${pill("这台 Mac")}</div>
+<form class="card" id="task-form">
+<div class="grid" role="group" aria-label="任务类型">${kinds.map((k, n) => btn("kind" + n, k, c.kind === n ? "active" : "secondary", kindIcons[n]).replace("<button", '<button aria-pressed="' + (c.kind === n) + '"')).join("")}</div>
+<label>任务名称<input name="title" required maxlength="200" value="${esc(c.title)}"></label>
+<label>让 Lisa 做什么？<textarea rows="2" name="instruction" required maxlength="8000">${esc(c.instruction)}</textarea></label>
+${fields()}<div id="next">${previewText()}</div>
+<p role="alert" class="danger" id="validation" hidden></p>
+<div class="wrap"><small class="fill">保存后仍需单独启用。</small>${btn("tasks", "取消")}<button class="primary">保存草稿</button></div>
+</form>`;
+      }
+      function storeTask() {
+        const c = creation;
+        const milestones = c.steps
+          .split("\n")
+          .map((x) => x.trim())
+          .filter(Boolean);
+        let error = "";
+        if (!c.title.trim() || !c.instruction.trim()) error = "请填写任务名称和要求。";
+        if (c.kind === 2 && (milestones.length > 50 || milestones.some((m) => m.length > 200)))
+          error = "最多可设 50 项里程碑，每项不超过 200 字。";
+        if (c.kind === 1) {
+          try {
+            const u = new URL(c.url);
+            if (u.username || u.password || !["http:", "https:"].includes(u.protocol))
+              error = "请使用不包含账号或密码的网页地址。";
+          } catch {
+            error = "请填写完整网页地址。";
+          }
+        }
+        if (error) {
+          $("validation").hidden = false;
+          $("validation").textContent = error;
+          return;
+        }
+        task = {
+          ...c,
+          state: "草稿",
+          next: next(),
+          summary: [
+            c.freq + " " + c.time + " · " + c.zone,
+            "每 " + c.interval + " 分钟检查",
+            milestones.length + " 项里程碑",
+            "执行一次",
+          ][c.kind],
+        };
+        tasks.unshift(task);
+        notice = "任务已保存为草稿，还没有开始运行。";
+        view = "tasks";
+        render();
+      }
+      const excerpt = "本周新增 6 篇阅读笔记，集中在三个主题。";
+      const article =
+        excerpt +
+        "\n\n01  展览动线 · 3 篇\n用作品之间的视角变化引导观众停留。\n\n02  自然光 · 2 篇\n保留入口的暗区，让展厅的自然光更柔和。\n\n03  材质 · 1 篇\n纸张纹理会改变同一色块的视觉重量。";
+      function runs() {
+        if (task.error)
+          return `<div class="notice caution bar" role="alert"><p>无法加载运行记录<br><small>任务状态仍可查看。</small></p>${btn("reload", "重试", "secondary", "retry")}</div>`;
+        if (task.running) return `<div class="notice" role="status">已提交，等待运行结果。</div>`;
+        if (!task.ran) return '<p class="muted">还没有运行记录。</p>';
+        return `<div class="stack">
+<div class="bar"><span class="good">${icon("done")} 已完成</span><span class="meta">12 月 13 日 · 08:30</span></div>
+<p>${excerpt}</p><div class="result bar">${icon("doc")}<span class="fill">阅读清单.txt</span>${btn("preview", "预览")}</div>
+</div>`;
+      }
+      function manage() {
+        const active = task?.state === "已启用";
+        return `<div class="bar"><div>${btn("dashboard", "概览", "flat", "back")}<h1>任务与产物</h1></div>${btn("create", "新建任务", "primary", "plus")}</div>
+${notice ? `<div class="status" role="status">${icon("ok")} ${esc(notice)}</div>` : ""}
+${
+  tasks.length
+    ? `<div class="split"><div class="task-list">${tasks.map((t, n) => btn("task" + n, `<span class="fill truncate">${esc(t.title)}<small>${kinds[t.kind]} · ${t.state}</small></span>`, task === t ? "active" : "", kindIcons[t.kind])).join("")}</div>
+<section class="card">
+<div class="bar"><div class="fill"><small>这台 Mac · ${kinds[task.kind]}</small><h2 style="overflow-wrap:anywhere">${esc(task.title)}</h2></div>${pill(task.state, active ? "good" : "")}</div>
+<p style="white-space:pre-wrap">${esc(task.instruction)}</p>
+${task.kind === 2 && task.steps ? `<p style="white-space:pre-wrap" class="muted">${esc(task.steps)}</p>` : ""}
+${task.kind === 1 ? `<p class="muted">${esc(task.url)}</p>` : ""}
+<div class="notice"><b>${esc(task.summary)}</b><p>${active ? (task.kind === 0 ? "下次运行 · " + esc(task.next) : "正在观察变化") : task.running ? "已加入队列" : task.state === "已暂停" ? "已暂停后续运行。" : "预计 · " + esc(task.next)}</p></div>
+${task.uncertain ? `<div class="notice caution stack" role="alert"><p>连接中断，暂时无法确认是否已暂停。页面保留了上次读取的状态。</p><div>${btn("check-state", "重新核对状态", "secondary", "retry")}</div></div>` : `<div class="actions">${task.running ? btn("stop", "停止本次", "secondary", "pause") : btn("toggle", active ? "暂停" : "启用", active ? "secondary" : "primary", active ? "pause" : "play")}${task.running ? "" : btn("run", "立即运行", "secondary", "play")}<span class="fill"></span>${btn("delete", "删除", "danger", "bin")}</div>`}
+<div class="divider"></div><h3>最近运行</h3>${runs()}
+</section></div>`
+    : `<div class="welcome stack"><img style="margin:auto" width="145" src="${assets}stickers/lisa-make-a-plan.png" alt=""><h2>还没有任务</h2><p>新建任务后，可以在这里查看运行结果。</p></div>`
+}`;
+      }
+      function confirmDelete() {
+        modal(
+          "删除「" + esc(task.title) + "」？",
+          `<p>这会删除任务和运行记录，清理任务工作目录，并撤销该任务的授权。进行中的运行会被请求取消。</p><p class="notice caution">此操作无法撤销。请先下载需要保留的产物。</p><div class="wrap" style="justify-content:flex-end">${btn("close", "保留任务")}${btn("remove", "确认删除", "remove", "bin")}</div>`,
+        );
+      }
+      function preview() {
+        modal(
+          "阅读清单.txt",
+          `<p class="meta">阅读清单 · 12 月 13 日 08:30 的产物</p><p style="white-space:pre-line">${esc(article)}</p><div class="bar">${btn("close", "返回记录")}<a class="primary" href="data:text/plain;charset=utf-8,${encodeURIComponent(article)}" download="阅读清单-示例.txt">下载</a></div>`,
+        );
+      }
+      function start() {
+        appGeneration++;
+        sheet.close();
+        mode = location.hash.slice(1);
+        view = { W3: "apps", W4: "create", W5: "tasks" }[mode] || "chat";
+        sessions = titles.map((title, n) => ({ title, draft: "", log: n ? resume(n) : "" }));
+        sid = mode === "W2" ? 1 : 0;
+        if (sid) Object.assign(sessions[1], { broken: true, draft: "再补一项场地确认。", log: "" });
+        calendar = null;
+        selection = "";
+        notice = "";
+        tasks = examples.map((t) => ({ ...t }));
+        task = tasks[0];
+        creation = initialCreate();
+        render();
+      }
+      function act(action) {
+        const s = sessions[sid];
+        if (sheet.open) sheet.close();
+        if (/^s\d+$/.test(action)) {
+          sid = Number(action.slice(1));
+          view = "chat";
+          render();
+          return;
+        }
+        if (action.startsWith("prompt")) {
+          prefill(prompts[Number(action.slice(-1))]);
+          return;
+        }
+        if (action.startsWith("insert")) {
+          insert(Number(action.slice(-1)));
+          return;
+        }
+        if (action.startsWith("setup")) {
+          modal(
+            connectors[Number(action.slice(-1))][1],
+            "<p>这台 Mac 尚未配置登录。请让管理员配置对应的 OAuth 应用并重启 Lisa。</p>" +
+              btn("close", "知道了", "primary"),
+          );
+          return;
+        }
+        if (action.startsWith("kind")) {
+          creation.kind = Number(action.slice(-1));
+          render();
+          document.querySelector('[data-act="' + action + '"]').focus();
+          return;
+        }
+        if (/^task\d+$/.test(action)) {
+          task = tasks[Number(action.slice(4))];
+          notice = "";
+          render();
+          return;
+        }
+        switch (action) {
+          case "more":
+            modal("浏览 Lisa", sidebar() + btn("tasks", "任务与产物", "secondary", "done"));
+            return;
+          case "dashboard":
+            view = "apps";
+            break;
+          case "chat":
+            view = "chat";
+            break;
+          case "new":
+            sid = sessions.findIndex((row) => !row.draft && !row.broken && !row.log);
+            if (sid < 0) {
+              sid = sessions.length;
+              sessions.push({ title: titles[0], draft: "", log: "" });
+            }
+            view = "chat";
+            break;
+          case "send":
+            send();
+            return;
+          case "retry": {
+            s.loading = true;
+            render();
+            const g = appGeneration;
+            setTimeout(() => {
+              if (g !== appGeneration) return;
+              s.broken = false;
+              s.loading = false;
+              s.log = resume(1);
+              if (s === sessions[sid] && view === "chat") render();
+            }, 850);
+            return;
+          }
+          case "prefill":
+            prefill(selection);
+            return;
+          case "replace":
+            s.request = "";
+            send();
+            return;
+          case "scope":
+            s.request = "awaiting";
+            render(true);
+            return;
+          case "busy":
+          case "events":
+            s.request = action;
+            render(true);
+            return;
+          case "cancel":
+            s.request = "cancelled";
+            render(true);
+            return;
+          case "reconnect":
+            s.request = "awaiting";
+            render(true);
+            return;
+          case "grant": {
+            calendar = Array.from(
+              document.querySelectorAll("[name=scope]:checked"),
+              (el) => names[el.value],
+            );
+            s.request = "";
+            s.log +=
+              '<div class="status">' +
+              icon("ok") +
+              " 已连接 Google 日历 · " +
+              calendar.join("、") +
+              " · 只读</div>" +
+              reply(calendarResult());
+            render(true);
+            return;
+          }
+          case "create":
+            creation = initialCreate();
+            view = "create";
+            break;
+          case "tasks":
+            view = "tasks";
+            notice = "";
+            break;
+          case "check-state":
+            task.uncertain = false;
+            notice = "已核对，这项任务仍在运行计划中。你可以再次暂停。";
+            break;
+          case "toggle": {
+            if (task.failPause && task.state === "已启用") {
+              task.failPause = false;
+              task.uncertain = true;
+              notice = "";
+              break;
+            }
+            delete task.previous;
+            const off = task.state === "已启用";
+            task.running = !off && [2, 3].includes(task.kind);
+            task.state = off ? "已暂停" : task.running ? "已排队" : "已启用";
+            notice = off
+              ? "已暂停后续运行。进行中的运行将继续。"
+              : task.running
+                ? "已启用并排队，尚未完成。"
+                : "已启用任务，未预先授予额外权限。";
+            break;
+          }
+          case "run":
+            task.running = true;
+            task.previous = task.state;
+            task.state = "已排队";
+            notice = "已提交本次运行，原定计划不变。";
+            break;
+          case "stop":
+            task.running = false;
+            task.state = task.previous || "已暂停";
+            notice = "本次运行已停止。";
+            break;
+          case "reload":
+            task.error = false;
+            notice = "已重新加载运行记录。";
+            break;
+          case "preview":
+            preview();
+            return;
+          case "delete":
+            confirmDelete();
+            return;
+          case "remove":
+            tasks = tasks.filter((t) => t !== task);
+            notice = "已删除「" + task.title + "」。";
+            task = tasks[0];
+            break;
+          default:
+            return;
+        }
+        render();
+      }
+      document.addEventListener("click", (ev) => {
+        const target = ev.target.closest("[data-act]");
+        if (target) act(target.dataset.act);
+      });
+      document.addEventListener("input", (ev) => {
+        const el = ev.target;
+        if (el.id === "input") {
+          sessions[sid].draft = el.value;
+          resize();
+          $("send").disabled = sessions[sid].broken || !el.value.trim();
+        }
+        if (el.id === "search") $("cards").innerHTML = catalog(el.value);
+        if (el.name === "scope")
+          $("confirm-scope").disabled = !document.querySelector("[name=scope]:checked");
+        if (el.closest("#task-form") && el.name) {
+          creation[el.name] = el.value;
+          $("next").innerHTML = previewText();
+        }
+      });
+      document.addEventListener("submit", (ev) => {
+        ev.preventDefault();
+        storeTask();
+      });
+      document.addEventListener("keydown", (ev) => {
+        if (ev.target.id === "input" && ev.key === "Enter" && !ev.shiftKey && !ev.isComposing) {
+          ev.preventDefault();
+          send();
+        }
+      });
+      window.addEventListener("hashchange", start);
+      start();
+    </script>
+  </body>
+</html>

@@ -34,7 +34,7 @@ struct ClientCapabilities: Decodable, Equatable {
     static func conservativeFallback(isCloud: Bool) -> ClientCapabilities {
         let disabledTasks = TasksCapabilityEntry(
             status: isCloud ? "disabled" : "available",
-            reason: isCloud ? "This server does not report background task support." : nil,
+            reason: isCloud ? String(localized: "This server does not report background task support.") : nil,
             supportedKinds: isCloud ? [] : ["oneoff", "routine", "watcher", "goal"]
         )
         return ClientCapabilities(
@@ -91,7 +91,7 @@ struct LisaTask: Decodable, Identifiable, Equatable {
 
     var scheduleDisplay: String {
         if let schedule {
-            let zone = (schedule.tz?.isEmpty == false) ? schedule.tz! : "local"
+            let zone = (schedule.tz?.isEmpty == false) ? schedule.tz! : String(localized: "local")
             return "\(schedule.expr) (\(zone))"
         }
         if let trigger {
@@ -100,7 +100,7 @@ struct LisaTask: Decodable, Identifiable, Equatable {
             }
             return "watch:\(trigger.kind)"
         }
-        return kind == "goal" ? "Goal" : "One-off"
+        return kind == "goal" ? String(localized: "Goal") : String(localized: "One-off")
     }
 }
 
@@ -116,7 +116,7 @@ struct LisaTaskArtifact: Decodable, Identifiable, Equatable {
     var displayTitle: String {
         if let title, !title.isEmpty { return title }
         if let filename, !filename.isEmpty { return filename }
-        return "Artifact \(id)"
+        return String(localized: "Artifact \(id)")
     }
 }
 

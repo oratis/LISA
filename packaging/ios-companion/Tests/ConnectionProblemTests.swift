@@ -164,6 +164,81 @@ final class ConnectionProblemTests: XCTestCase {
         XCTAssertFalse(lan.usesAccountSession)
     }
 
+    func testDraftRecoveryStaysWithTheSameAccountServerAndMac() throws {
+        let source = cloud
+        let stored = try XCTUnwrap(SignInDraft("  original\n", for: source))
+        XCTAssertEqual(stored.text, "  original\n")
+        XCTAssertTrue(stored.matches(cloud), "a renewed token keeps the same account")
+        var other = source
+        other.host = "different.example"
+        XCTAssertFalse(stored.matches(other))
+        other = source
+        other.token = session(uid: "bob", issued: Date(), expires: Date().addingTimeInterval(600))
+        XCTAssertFalse(stored.matches(other))
+        var relay = lan
+        relay.remoteMac = RemoteMacTarget(id: "1", name: "Mac", publicKey: "key",
+                                           cloudOrigin: "https://cloud.example", accountUID: "alice")
+        let remote = try XCTUnwrap(SignInDraft("for my Mac", for: relay))
+        XCTAssertFalse(remote.matches(source))
+        XCTAssertTrue(remote.matches(relay))
+        relay.remoteMac = RemoteMacTarget(id: "2", name: "Mac", publicKey: "key",
+                                           cloudOrigin: "https://cloud.example", accountUID: "alice")
+        XCTAssertFalse(remote.matches(relay))
+        XCTAssertNil(SignInDraft("draft", for: lan), "device tokens do not identify cloud accounts")
+    }
+
+    @MainActor func testDraftDoesNotLeaveOnCancelOrStaleSwitch() throws {
+        let app = AppState()
+        let current = app.config, mode = app.connectionMode
+        let destination: ConnectionMode = mode == .cloud ? .mac : .cloud
+        app.chatDraft = "  a draft\n"
+        app.requestSwitch(to: destination)
+        let first = try XCTUnwrap(app.pendingSwitch)
+        XCTAssertTrue(first.hasDraft)
+        app.pendingSwitch = nil // sheet dismissed
+        app.confirmSwitch(first)
+        XCTAssertEqual(app.chatDraft, "  a draft\n")
+        app.requestSwitch(to: destination)
+        let stale = try XCTUnwrap(app.pendingSwitch)
+        app.chatDraft = "new text"
+        app.confirmSwitch(stale)
+        XCTAssertEqual(app.config, current)
+        XCTAssertEqual(app.connectionMode, mode)
+        XCTAssertEqual(app.chatDraft, "new text")
+    }
+
+    @MainActor func testConfirmedSwitchDropsDraftAndConsentEvenAtSameEndpoint() throws {
+        let name = "switch-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        var tokens: [String: String] = [:]
+        let profiles = ConnectionProfiles(defaults: defaults, readToken: { tokens[$0] },
+                                          writeToken: { tokens[$0] = $1 })
+        let endpoint = cloud
+        XCTAssertTrue(profiles.save(endpoint, for: .mac))
+        XCTAssertTrue(profiles.save(endpoint, for: .cloud))
+        profiles.activeMode = .mac
+        let app = AppState(profiles: profiles)
+        app.chatDraft = "Only for my Mac"
+        let generation = app.aiConsent.generation
+        XCTAssertTrue(app.aiConsent.grant(server: endpoint, recipients: ["Provider"], purpose: .chat,
+                                          isAdult: true, generation: generation))
+        app.switchToCloud()
+        XCTAssertEqual(profiles.activeMode, .mac)
+        XCTAssertTrue(app.aiConsent.isGranted)
+        app.confirmSwitch(try XCTUnwrap(app.pendingSwitch))
+        XCTAssertNil(app.pendingSwitch)
+        XCTAssertEqual(app.connectionMode, .cloud)
+        XCTAssertTrue(app.chatDraft.isEmpty)
+        XCTAssertFalse(app.aiConsent.isGranted)
+        XCTAssertNotEqual(app.aiConsent.generation, generation)
+        app.requestSwitch(to: .mac)
+        let back = try XCTUnwrap(app.pendingSwitch)
+        XCTAssertFalse(back.hasDraft)
+        app.confirmSwitch(back)
+        XCTAssertTrue(app.chatDraft.isEmpty)
+    }
+
     // ── screens ──
 
     func testCloudOnboardingNeverOffersMacRecovery() {

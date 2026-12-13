@@ -10,6 +10,7 @@ import {
   MIN_EVERY_MS_CLOUD,
   MIN_EVERY_MS_LOCAL,
   nextRun,
+  validateSchedule,
 } from "./schedule.js";
 import type { Task, TaskState } from "./types.js";
 
@@ -17,6 +18,7 @@ export const DEFAULT_WATCH_EVERY = "every:30m";
 
 /** Does the task keep running on its own after a run finishes? */
 export function isRecurring(task: Task): boolean {
+  if (task.kind === "oneoff") return false;
   if (task.kind === "watcher" && task.trigger) return true;
   return !!task.schedule && !isOneShot(task.schedule);
 }
@@ -62,6 +64,13 @@ export function restingState(task: Task): TaskState {
  * caller records the user's confirmation.
  */
 export function enableTask(task: Task, now: number): void {
+  // Resolve before changing any state, including an existing confirmation.
+  if (task.schedule) {
+    const issue = validateSchedule(task.schedule, { kind: task.kind });
+    if (issue) throw new Error(issue);
+  }
+  const at = task.schedule ? firstRun(task.schedule, now) : now;
+  if (at === null) throw new Error("No matching time found");
   task.enabled = true;
   task.enabledAt = now;
   // Every enable decides afresh whether the envelope is confirmed: the caller
@@ -76,10 +85,8 @@ export function enableTask(task: Task, now: number): void {
     task.state = "scheduled";
     task.nextRunAt = now;
   } else if (task.schedule) {
-    const at = firstRun(task.schedule, now);
     task.state = "scheduled";
-    if (at === null) delete task.nextRunAt;
-    else task.nextRunAt = at;
+    task.nextRunAt = at;
   } else {
     task.state = "queued";
     task.nextRunAt = now;

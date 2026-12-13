@@ -213,6 +213,15 @@ The current session shell — three columns, Nebula and Calm themes — is pictu
 - **Mac menu bar** — Lisa.app lives in the menu bar with a mood glyph + live agent status, an About window with changelog + update discovery, and a ⌘, preferences pane (island toggle, screen-advisor interval, backend controls).
 - **iOS — Lisa Pocket** — [available on the US App Store](https://apps.apple.com/us/app/lisa-pocket/id6784690058), version 1.4, for iPhone and iPad running iOS/iPadOS 17 or later. Sign in to LISA Cloud to chat, or pair your reachable Mac to chat with that instance and manage its agents. Cloud and Mac keep separate data. Availability varies by region; see the [0.32.0 release checklist](RELEASE_CHECKLIST_v0.32.0.md) for the current App Store status.
 
+### Chats, workspaces and tasks
+
+These instructions cover the [0.36.0 updates and the separate Pocket 1.6 build](design/2026-12-13-ux/implementation.md). On Mac, LISA Cloud and My Mac have separate conversations and memories. Check the workspace before switching. The menu reports the local service and the agent list separately. If updates stop, check the snapshot time. Check assistant availability before delegating, refresh a stale pairing request before granting access, and retry a failed Room load in the same window.
+
+- **Chat and apps** — Choose a suggestion or preview a connector request, then edit the draft before sending. Review the resources and access scope when prompted. Retry a failed history load. Switching conversations keeps their drafts separate within the page.
+- **Tasks and artifacts** — Choose the task type first. Check the estimated first run in your time zone or specify a URL and interval for a watcher. Enable a saved draft separately. Open recent runs to preview or download available artifacts. Refresh an uncertain status before trying the action again.
+- **Control** — Local owners can choose a Mac and project in Fleet workbench. This Mac needs no pairing. New task starts a separate context. Follow up continues the indicated task. Drafts stay in this page only. Open Needs me to return to the original request. Check the Mac, file, full input and deadline before deciding. Follow task progress to see what happened after the decision.
+- **Lisa Pocket** — Choose Connect my Mac on the welcome screen to scan an available code. Open Room for pending items, tasks and deliverables. If you have unsent text, stay and keep it or discard it before switching connections. Only currently actionable requests shared with this device can be decided after full review.
+
 ### Watching — and steering — your other agents (orchestrator)
 
 LISA is also a control plane for the *other* coding agents on your machine. Three layers, increasing in how much she touches them:

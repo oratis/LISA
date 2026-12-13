@@ -14,6 +14,7 @@ import {
   getTask,
   listRuns,
   listTasks,
+  listTasksWithStatus,
   loadRun,
   parseTask,
   resetRunMessages,
@@ -93,7 +94,8 @@ test("a corrupt task file is quarantined and the rest still load", async () => {
     // A file whose body claims a different id than its name is not trusted either.
     await fsp.writeFile(path.join(tasksDir(), "t_mismatch0001.json"), JSON.stringify(good));
 
-    const listed = await listTasks();
+    const { tasks: listed, incomplete } = await listTasksWithStatus();
+    assert.equal(incomplete, true);
     assert.deepEqual(
       listed.map((t) => t.id),
       [good.id],
@@ -108,6 +110,7 @@ test("a corrupt task file is quarantined and the rest still load", async () => {
     }
     // A second pass is quiet: nothing left to quarantine, nothing thrown.
     assert.equal((await listTasks()).length, 1);
+    assert.equal((await listTasksWithStatus()).incomplete, false);
     assert.equal(await getTask("t_brokenjson01"), null);
   });
 });

@@ -24,18 +24,21 @@ struct MacConnectionsView: View {
     @State private var transport: RemoteMacTransport?
     @State private var loading = false
     @State private var forgetting: SavedMacProfile?
+    private var forgettingDraft: Bool {
+        app.connectionMode == .mac && forgetting?.id == app.selectedMacProfileID && !app.chatDraft.trimmed.isEmpty
+    }
 
     var body: some View {
         List {
             Section {
-                Text("Sign in to the same LISA account on your Mac, then open Connect iPhone from its menu.")
+                Text("Sign in to the same Lisa account on your Mac. In Lisa’s menu, choose Connect Pocket (or Connect Lisa Pocket…), then Enable phone connections. Select your Mac here to compare codes.")
                     .foregroundStyle(.secondary)
             }
             if !app.availableMacProfiles.isEmpty {
                 Section("Saved Macs") {
                     ForEach(app.availableMacProfiles) { profile in
                         HStack {
-                            Button { app.selectSavedMac(profile.id) } label: {
+                            Button { app.requestSavedMac(profile.id) } label: {
                                 VStack(alignment: .leading, spacing: 4) {
                                     Label(profile.name, systemImage: app.connectionMode == .mac && app.selectedMacProfileID == profile.id
                                           ? "checkmark.circle.fill" : "desktopcomputer")
@@ -54,7 +57,10 @@ struct MacConnectionsView: View {
             }
             if app.savedCloudConfig.token == nil {
                 Section {
-                    Button("Sign in to LISA") { app.setConnectionMode(.cloud); dismiss() }
+                    Button("Sign in to LISA") {
+                        if app.connectionMode == .cloud { dismiss() }
+                        else { app.requestSwitch(to: .cloud) }
+                    }
                 }
             } else if needsSignIn {
                 Section {
@@ -102,11 +108,11 @@ struct MacConnectionsView: View {
                             Text("Require Secure Pairing is on, so Pocket won't add this Mac. Update LISA on your Mac, then select it again.")
                         } else if !comparable {
                             // No button: without a code on the Mac there is nothing to verify.
-                            Text("Your Mac already allows this iPhone, but its older LISA shows no code to compare, so Pocket can't verify it. On your Mac, open Connect iPhone and disconnect this iPhone, then select your Mac here again.")
+                            Text("Your Mac already allows this iPhone, but its older Lisa shows no code to compare. On your Mac, open Connect Pocket (or Connect Lisa Pocket…) → Authorized devices. Remove this iPhone, then select your Mac here again.")
                         } else if confirmed {
-                            Text(authorized ? "Connecting…" : "Now choose Allow on your Mac. Keep this screen open until connected.")
+                            Text(authorized ? "Connecting…" : "On your Mac, choose Compare codes & approve…, then Codes match — allow. Keep this screen open until connected.")
                         } else {
-                            Text("Check that your Mac shows exactly this code. If it does, tap Codes Match and choose Allow on your Mac. If it doesn't, tap Cancel.")
+                            Text("If your Mac shows this exact code, tap Codes Match. If the codes differ, tap Cancel.")
                             Button("Codes Match") { confirmed = true }
                         }
                     } else { ProgressView("Connecting…") }
@@ -135,7 +141,7 @@ struct MacConnectionsView: View {
         .navigationTitle("Connect your Mac")
         .confirmationDialog("Forget this saved Mac?", isPresented: Binding(
             get: { forgetting != nil }, set: { if !$0 { forgetting = nil } }), titleVisibility: .visible) {
-                Button("Forget", role: .destructive) {
+                Button(forgettingDraft ? "Discard draft and forget Mac" : "Forget", role: .destructive) {
                     if let forgetting { app.forgetSavedMac(forgetting.id) }
                     forgetting = nil
                 }
@@ -169,18 +175,18 @@ struct MacConnectionsView: View {
                 code = pairing.code; secure = pairing.secure; authorized = pairing.authorized
                 comparable = pairing.comparable
                 if !pairing.open {
-                    status = "Your Mac has no open request from this iPhone (it was dismissed or expired). Select your Mac to try again."
+                    status = String(localized: "Your Mac has no open request from this iPhone (it was dismissed or expired). Select your Mac to try again.")
                     cancelPairing()
                     return
                 }
                 if (!pairing.secure && requireSecurePairing) || !pairing.comparable { status = ""; return }
                 if pairing.mayConnect(confirmed: confirmed, requireSecure: requireSecurePairing) {
                     guard app.connectRemoteMac(target) else { return }
-                    self.selected = nil; self.transport = nil
+                    self.selected = nil; self.transport = nil; status = ""
                     await transport.invalidate()
                     return
                 }
-                status = pairing.authorized ? "" : "Waiting for approval on your Mac."
+                status = pairing.authorized ? "" : String(localized: "Waiting for approval on your Mac.")
             } catch RemoteLinkError.pairingRestarted {
                 code = ""; confirmed = false
                 status = RemoteLinkError.pairingRestarted.localizedDescription
@@ -263,7 +269,7 @@ struct SavedMacPicker: View {
         if app.availableMacProfiles.count > 1 {
             Menu {
                 ForEach(app.availableMacProfiles) { profile in
-                    Button { app.selectSavedMac(profile.id) } label: {
+                    Button { app.requestSavedMac(profile.id) } label: {
                         Label(profile.name + " · " + (profile.remoteMac.map { String($0.id.prefix(8)) } ?? profile.host),
                               systemImage: app.connectionMode == .mac && app.selectedMacProfileID == profile.id
                               ? "checkmark" : "desktopcomputer")

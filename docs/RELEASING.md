@@ -22,6 +22,12 @@ published npm tarball, so npm must go first).
 
 ---
 
+## npm credentials
+
+The tag workflow reads the repository Actions secret `NPM_TOKEN`. Before a release, verify its expiry in the maintainer’s npm account. For a rotation, [create a granular token](https://docs.npmjs.com/creating-and-viewing-access-tokens/) limited to `@oratis/lisa` with direct publish access, the shortest practical lifetime and no organization management permissions. The unattended job needs a token permitted to publish without an interactive challenge. Respect enforced 2FA. [npm’s token policy](https://docs.npmjs.com/about-access-tokens/) is changing, so migrate to trusted publishing before direct publishing with these tokens is retired.
+
+Update the existing [Actions secret](https://github.com/oratis/LISA/settings/secrets/actions) without putting its value in logs, issues or chat. If the tag’s publish job failed, verify that the exact version is absent from the registry, fix authorization, then rerun only failed jobs on the original tag run. Verify the published version before updating Homebrew.
+
 ## Cutting a release
 
 1. **Prepare a release branch.** Run `npm version minor --no-git-tag-version` (or patch/major as appropriate). Write `docs/RELEASE_vX.Y.Z.md`, update both READMEs, then run `npm run changelog`. The release note is the source for the generated changelog. Do not create a tag yet.

@@ -44,6 +44,9 @@ test("dashboard lists every connector with truthful status and keeps setup draft
   await page.locator(".dc-toolbar input").fill("Obsidian");
   await expect(page.locator(".dc-card")).toHaveCount(1);
   await page.locator(".dc-card button").click();
+  await expect(page.getByRole("dialog", { name: "预览提问" })).toContainText("Obsidian");
+  await expect(page.locator("#input")).toHaveValue("");
+  await page.getByRole("button", { name: "插入聊天草稿" }).click();
   await expect(page.locator("#input")).toHaveValue(
     "检索我选定的 Obsidian 保险库并总结 Markdown 笔记。",
   );

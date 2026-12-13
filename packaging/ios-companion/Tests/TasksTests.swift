@@ -1,7 +1,41 @@
 import XCTest
 @testable import LisaPocket
 
+/// Intercept requests at the existing client boundary. An artifact's display
+/// metadata must never choose the origin or URL that receives credentials.
+private final class TaskArtifactStub: URLProtocol {
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        guard let url = request.url else { return }
+        XCTAssertEqual(request.httpMethod, "GET")
+        XCTAssertEqual(url.host, "tasks.example")
+        XCTAssertEqual(url.path, "/api/tasks/brief/runs/latest/artifacts/result")
+        XCTAssertNil(url.query)
+        let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil,
+                                       headerFields: ["Content-Type": "text/markdown; charset=utf-8"])!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data("# Daily brief".utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+    override func stopLoading() {}
+}
+
 final class TasksTests: XCTestCase {
+    func testPreviewUsesOnlyTheBoundTaskRunAndArtifact() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [TaskArtifactStub.self]
+        let session = URLSession(configuration: configuration)
+        defer { session.invalidateAndCancel() }
+        let client = LisaClient(config: ServerConfig(host: "tasks.example", port: 443, scheme: "https"), session: session)
+        let file = LisaTaskArtifact(id: "result", kind: "file", title: nil, value: nil, filename: "brief.md",
+                                    previewUrl: "https://other.example/preview", downloadUrl: "https://other.example/download")
+        let preview = try await client.taskArtifactPreview(taskId: "brief", runId: "latest", artifact: file)
+        XCTAssertEqual(preview.title, "brief.md")
+        XCTAssertEqual(preview.text, "# Daily brief")
+        XCTAssertNil(preview.linkURL)
+    }
+
     func testClientCapabilitiesDecodeTruthfullyIncludingUnknownStatuses() throws {
         let json = """
         {
@@ -37,6 +71,15 @@ final class TasksTests: XCTestCase {
         XCTAssertEqual(mac.location, "mac")
     }
 
+    func testErrorsAndCapabilityLimitsNeverBecomeFirstUse() {
+        guard case .failed = TaskListContent.failed("offline").filtered(by: "goal"),
+              case .loading = TaskListContent.loading.filtered(by: "all"),
+              case .unavailable = TaskListContent.unavailable("disabled").filtered(by: "goal"),
+              case .empty = TaskListContent.results([]).filtered(by: "goal") else {
+            return XCTFail("Filtering must preserve the server state")
+        }
+    }
+
     func testTaskGoalMilestonesAndSafeArtifactDecoding() throws {
         let taskJson = """
         {
@@ -58,6 +101,12 @@ final class TasksTests: XCTestCase {
         XCTAssertEqual(task.scheduleDisplay, "weekdays:09:00 (America/Los_Angeles)")
         XCTAssertEqual(task.goalMilestones?.count, 2)
         XCTAssertEqual(task.goalMilestones?.first?.evidence, "metrics.csv verified")
+        let content = TaskListContent.results([task])
+        guard case .noMatches = content.filtered(by: "watcher"),
+              case .results(let items) = content.filtered(by: "all") else {
+            return XCTFail("An empty category must not hide other tasks")
+        }
+        XCTAssertEqual(items.map(\.id), ["tsk_1"])
 
         let runJson = """
         {

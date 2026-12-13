@@ -8,7 +8,7 @@ import { homeScope } from "../paths.js";
 import type { Provider } from "../providers/types.js";
 import { TaskRunner } from "../tasks/runner.js";
 import { confirmationKey, isEnvelopeConfirmed, taskDigest } from "../tasks/confirmation.js";
-import { createTask, getTask, listTasks } from "../tasks/store.js";
+import { createTask, getTask, listTasks, tasksDir } from "../tasks/store.js";
 import { runTaskNow, runTasksCommand } from "./tasks.js";
 
 async function withHome<T>(fn: () => Promise<T>): Promise<T> {
@@ -71,6 +71,19 @@ test("list: empty, then one line per task", async () => {
     assert.match(listed.out[0]!, new RegExp(task.id));
     assert.match(listed.out[0]!, /draft, off/);
     assert.match(listed.out[0]!, /daily:08:00 \(UTC\)/);
+  });
+});
+
+test("enable refuses a stored schedule that cannot run", async () => {
+  await withHome(async () => {
+    const task = await createTask(routine);
+    const file = path.join(tasksDir(), task.id + ".json");
+    const legacy = JSON.stringify({ ...task, schedule: { expr: "cron:0 9 31 2 *" } });
+    await fsp.writeFile(file, legacy);
+    const result = capture();
+    assert.equal(await runTasksCommand(["enable", task.id], result.io), 2);
+    assert.match(result.err.join("\n"), /No matching time/);
+    assert.equal(await fsp.readFile(file, "utf8"), legacy);
   });
 });
 

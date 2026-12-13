@@ -71,7 +71,7 @@ test.describe("mobile app shell", () => {
     await page.goto(lisa.baseURL);
     await page.locator('[data-mobile-view="control"]').click();
     await expect(page.locator("#viewControl")).toBeVisible();
-    await expect(page.getByRole("tab", { name: "Remote Macs" })).toBeVisible();
+    await expect(page.getByRole("tab", { name: "Fleet workbench" })).toBeVisible();
     await expect(page.locator('[data-mobile-view="control"]')).toHaveAttribute(
       "aria-current",
       "page",

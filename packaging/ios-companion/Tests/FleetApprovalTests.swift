@@ -1,12 +1,14 @@
 import XCTest
+import SwiftUI
 @testable import LisaPocket
 
 final class FleetApprovalTests: XCTestCase {
     private func makeRun(id: String = "task", host: String = "mac", approvalID: String = "request", granted: Bool = true,
-                     expires: Double = Date().addingTimeInterval(60).timeIntervalSince1970 * 1000) -> FleetTask {
-        FleetTask(id: id, hostId: host, workspaceName: "Project", state: "approval", createdAt: 1,
+                     expires: Double? = Date().addingTimeInterval(60).timeIntervalSince1970 * 1000,
+                     workspace: String = "Project", file: String = "notes.txt") -> FleetTask {
+        FleetTask(id: id, hostId: host, workspaceName: workspace, state: "approval", createdAt: 1,
                   updatedAt: 2, lastSeq: 1, result: "", truncated: false,
-                  approval: FleetTask.Approval(tool: "Edit", target: "notes.txt", expiresAt: expires,
+                  approval: FleetTask.Approval(tool: "Edit", target: file, expiresAt: expires,
                                                id: approvalID, digest: "digest-\(approvalID)", preview: "{\"new_string\":\"new\"}"),
                   capabilities: FleetActions(observe: true, append: false, cancel: false, approve: granted, resume: false, handoff: false))
     }
@@ -27,6 +29,55 @@ final class FleetApprovalTests: XCTestCase {
             return FleetDecisionReceipt(operationId: decision.operationId, status: status)
         }
     }
+    @MainActor func testFleetCardsFitAtCompactWidth() throws {
+        let now = Date()
+        let fixtures = [
+            makeRun(id: "5c4d291a", workspace: "LISA", file: "src/nav.ts"),
+            makeRun(id: "b04f375e", granted: false, workspace: "Website", file: "src/header.ts"),
+            makeRun(id: "a918561f", expires: now.addingTimeInterval(-360).timeIntervalSince1970 * 1000,
+                    workspace: "Notes", file: "src/sidebar.ts")
+        ]
+        for scheme in [ColorScheme.light, .dark] {
+            let cards = VStack(spacing: 12) {
+                ForEach(fixtures) { run in
+                    FleetTaskCard(run: run, access: run.access(at: now))
+                }
+            }.padding(16).frame(width: 360).background(Theme.bgDeep)
+                .environment(\.colorScheme, scheme)
+            let renderer = ImageRenderer(content: cards)
+            renderer.scale = 2
+            let image = try XCTUnwrap(renderer.uiImage)
+            XCTAssertEqual(image.size.width, 360)
+            let artifact = XCTAttachment(image: image)
+            artifact.name = "ios-after-fleet-\(scheme)"
+            artifact.lifetime = .keepAlways
+            add(artifact)
+        }
+    }
+
+    func testExpiryIsIndependentOfReadOnlyStatus() {
+        let before = Date(timeIntervalSince1970: 10)
+        XCTAssertEqual(makeRun(granted: false, expires: 20_000).access(at: before), .readOnly)
+        XCTAssertEqual(makeRun(expires: 10_000).access(at: before), .expired)
+        XCTAssertEqual(makeRun(granted: false, expires: 10_000).access(at: before), .expired)
+        XCTAssertEqual(makeRun(expires: 0).access(at: before), .unavailable)
+        XCTAssertEqual(makeRun(expires: nil).access(at: before), .unavailable)
+        XCTAssertEqual(makeRun(granted: false, expires: nil).access(at: before), .readOnly)
+        XCTAssertEqual(makeRun(approvalID: "", expires: 20_000).access(at: before), .unavailable)
+        XCTAssertEqual(makeRun(expires: 20_000).access(at: before), .review)
+    }
+
+    @MainActor func testSettledRequestLeavesActionableGroupEvenBeforeHostRefresh() async {
+        let task = makeRun(), client = Client(task), model = FleetPocketModel()
+        model.selection = task.id
+        await model.refresh(client)
+        _ = await model.decide(client, run: task, allow: true)
+        model.selection = nil
+        await model.refresh(client)
+        XCTAssertEqual(model.access(task, at: .now), .sent)
+        XCTAssertEqual(model.access(makeRun(approvalID: "new"), at: .now), .review)
+    }
+
     func testOnlyAnExplicitGrantAndCompleteUnexpiredRequestEnableApproval() throws {
         XCTAssertFalse(makeRun(granted: false).canApprove)
         XCTAssertFalse(makeRun(expires: 1).canApprove)

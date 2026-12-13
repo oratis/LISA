@@ -190,3 +190,17 @@ func cloudWindow(title: String, height: CGFloat = 650) -> NSWindow {
     window.center()
     return window
 }
+
+/// Compact action for the status menu and native utility windows.
+struct CompactPrimaryButton: ButtonStyle {
+    @Environment(\.isEnabled) private var enabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.font(.system(size: 13, weight: .medium))
+            .padding(.horizontal, 13).padding(.vertical, 6)
+            .foregroundStyle(CloudStyle.onAccent)
+            .background(CloudStyle.accent, in: RoundedRectangle(cornerRadius: 7))
+            .opacity(!enabled ? 0.5 : configuration.isPressed ? 0.8 : 1)
+            .contentShape(Rectangle())
+    }
+}

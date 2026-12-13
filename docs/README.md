@@ -102,6 +102,7 @@ several are cited by name from source comments.
 
 | Plan | Shipped as |
 |---|---|
+| [Web, Mac and Pocket UX plan (中文)](./archive/plans/PLAN_UX_2026-12-13.zh-CN.md) | [Lisa 0.36.0 and Pocket 1.6](./RELEASE_v0.36.0.md) · [Implementation, 19 comparisons and verification](./design/2026-12-13-ux/implementation.md). |
 | [PLAN_AUTH_OTP_GOOGLE_v1.0.md](./archive/plans/PLAN_AUTH_OTP_GOOGLE_v1.0.md) | Email-OTP + Google Sign-In (status: IMPLEMENTED, 2026-07-24). |
 | [PLAN_KNOWLEDGE_BASE_v1.0.md](./archive/plans/PLAN_KNOWLEDGE_BASE_v1.0.md) | The 3-layer personal knowledge base (PRs #235–#242). |
 | [PLAN_KNOWLEDGE_BASE_v2.0.md](./archive/plans/PLAN_KNOWLEDGE_BASE_v2.0.md) | Knowledge base v2: URL ingest, the daily brief, the link graph. |
@@ -121,6 +122,8 @@ several are cited by name from source comments.
 
 ## Releases
 
+- [v0.36.0 — Chat, task workflows and Fleet approvals](./RELEASE_v0.36.0.md)
+- [v0.35.0 — Fleet coding-agent workbench](./RELEASE_v0.35.0.md)
 - [v0.34.0 — Always-on Tasks, Hardened Warden, Portable MCP, and Improve LISA](./RELEASE_v0.34.0.md)
 - [v0.33.0 — Game libraries and app connectors](./RELEASE_v0.33.0.md)
 - [v0.32.0 — Follow the work, review each turn](./RELEASE_v0.32.0.md) · [release checklist](./RELEASE_CHECKLIST_v0.32.0.md)
@@ -171,6 +174,7 @@ Point-in-time assessments. Each names its baseline commit; read the newest first
 
 | Review | Baseline |
 |---|---|
+| [Web, Mac and Pocket UX review (中文)](./REVIEW_UX_v0.35.0.zh-CN.md) | v0.35.0 (`275d36ac`), 2026-12-13. [Baseline evidence and prototypes](./design/2026-12-13-ux/README.md) for the Web shell, native Mac windows, Lisa Pocket and Fleet. |
 | [REVIEW_DESIGN_MAC_WEB_v0.31.0.md](./REVIEW_DESIGN_MAC_WEB_v0.31.0.md) | v0.31.0 (`ae84d9a7`), 2026-11-13: visual and interaction design of the Mac app and the web shell. 20 findings with before/after [mockups](./design/2026-11-13-mac-web-review/README.md). Proposals only, awaiting confirmation. |
 | [REVIEW_SKILLS_IMPORT_2026-11-07.md](./REVIEW_SKILLS_IMPORT_2026-11-07.md) | Installed Mac backend 0.29.1: 28 personal skill entries deduplicated to 17; two skill executions in one real chat. |
 | [PROJECT_REVIEW_AND_OPTIMIZATION_v0.21.0.md](./PROJECT_REVIEW_AND_OPTIMIZATION_v0.21.0.md) | Whole-project review, 2026-07-26. |
@@ -178,9 +182,8 @@ Point-in-time assessments. Each names its baseline commit; read the newest first
 | [PRODUCT_REVIEW_v0.9.md](./PRODUCT_REVIEW_v0.9.md) | Product capability review at v0.9. |
 | [PRODUCT_REVIEW_v0.3.md](./PRODUCT_REVIEW_v0.3.md) | The first capability review + tuning plan. |
 
-The current pair — `PROJECT_REVIEW_UX_v0.24.0.md` and
-`PROJECT_REVIEW_TECH_v0.24.0.md` (2026-09-05, baseline `26266a5`) — are the
-newest and supersede the v0.21.0 review.
+The [v0.24.0 UX](./PROJECT_REVIEW_UX_v0.24.0.md) and [technical reviews](./PROJECT_REVIEW_TECH_v0.24.0.md)
+(2026-09-05, baseline `26266a5`) superseded the v0.21.0 review.
 
 ## Runbooks
 
@@ -220,6 +223,7 @@ Smaller, self-contained design write-ups that aren't plans with phases.
 
 | Note | Subject |
 |---|---|
+| [Interactive design review (中文)](./design/2026-12-13-ux/README.md) | [Open the 19 scenarios locally](./design/2026-12-13-ux/index.html) to compare v0.35.0, interactive prototypes and [implementation captures](./design/2026-12-13-ux/index.html?view=implemented). [Cross-platform coverage](./design/2026-12-13-ux/coverage.md) lists the behaviors to preserve. |
 | [DESIGN_CROSS_PLATFORM_ASSISTANT_v1.0.md](./DESIGN_CROSS_PLATFORM_ASSISTANT_v1.0.md) | Proposed layouts and interaction states for tasks, approvals and results across App, Mac and Web. |
 | [DESIGN_COMPRESSION_GATE.md](./DESIGN_COMPRESSION_GATE.md) | The compression-gain consolidation gate. |
 | [DESIGN_CONCEPT_BENCH.md](./DESIGN_CONCEPT_BENCH.md) | A constructed-language benchmark that turns misunderstanding into a controlled variable. |

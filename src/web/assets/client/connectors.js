@@ -1,7 +1,12 @@
 // Shared connection card. Provider data is always text; login URLs are verified again here.
 const githubCards = new Map();
 const githubSelections = new Map();
-let githubRefreshing = false;
+let githubRefreshing = null;
+let githubRefreshQueued = null;
+// Card rendering can lag behind history and a just-finished turn. Only a
+// complete read from both APIs can rule out pending requests in this log.
+let connectorSnapshot = null;
+let connectorReading, confirmingConnection;
 let githubHistoryDirty = false;
 let githubLastSession = '';
 const workspaceCards = new Map();
@@ -460,13 +465,14 @@ function githubRender(request, provider) {
   card.dataset.connectorKey = key;
   if (isGitHub) card.dataset.githubRequest = request.id;
   card.setAttribute('aria-label', isGitHub ? tr('github.label') : tr('connector.label', { name }));
+  if (provider === 'google-drive') card.setAttribute('aria-description', info.detail);
   const header = githubNode('div', '', 'github-card-header');
   const mark = connectorMark(provider);
   const identity = githubNode('div', '', 'connector-identity');
   identity.appendChild(githubNode('strong', name));
   const accountName = request.account ? info.account(request.account) : '';
   if (!selecting && accountName) identity.appendChild(githubNode('span', accountName, 'github-account'));
-  const badge = githubNode('span', tr('github.readonly'), 'github-readonly');
+  const badge = githubNode('span', tr(provider === 'google-drive' ? 'connector.driveBadge' : 'github.readonly'), 'github-readonly');
   badge.prepend(connectorGlyph('connector-ui-lock'));
   header.append(mark, identity, badge);
   card.appendChild(header);
@@ -528,22 +534,41 @@ function githubRender(request, provider) {
   if (footer.childElementCount) card.appendChild(footer);
   return card;
 }
-async function githubRefresh() {
+let connectorRetry;
+async function githubRefresh(attempt = 0) {
   const sid = window.lisaActiveSessionId;
-  if (!sid || githubRefreshing) return;
-  githubRefreshing = true;
+  if (!sid || !historyFetched || !browseConnectors) return;
+  const generation = chatGeneration;
+  connectorSnapshot = null;
+  // A status event can arrive during the initial catalog read, before
+  // there is a waiting card to trigger polling. Coalesce it into one reread.
+  if (githubRefreshing === generation) { githubRefreshQueued = generation; return; }
+  clearTimeout(connectorRetry);
+  githubRefreshing = generation;
+  let settle = () => {};
+  connectorReading = new Promise(resolve => { settle = () => resolve(true); });
+  let retry = false;
   try {
     const [github, catalog] = await Promise.all([
       fetch('/api/connectors/github/requests?sessionId=' + encodeURIComponent(sid)),
       fetch('/api/connectors?sessionId=' + encodeURIComponent(sid)),
     ]);
+    retry = catalog.status >= 500 || github.status >= 500;
     const data = catalog.ok ? await catalog.json() : {connectors:[], requests:[]};
-    gamingModelName = data.gameModel || '';
-    for (const app of data.connectors) if (app.workspace) workspaceCards.set(app.id,app);
+    const complete = github.ok && catalog.ok && Array.isArray(data.requests) && !data.unavailableProviders?.length;
+    if (!complete && catalog.ok && github.ok) retry = true;
     const entries = github.ok ? (await github.json()).requests.map(request => ({request,provider:'github'})) : [];
     entries.push(...(data.requests || []));
-    if (sid !== window.lisaActiveSessionId) return;
-    if (githubLastSession !== sid) { githubCards.clear(); githubSelections.clear(); githubLastSession = sid; }
+    if (sid !== window.lisaActiveSessionId || generation !== chatGeneration) return;
+    gamingModelName = data.gameModel || '';
+    for (const app of data.connectors) if (app.workspace) workspaceCards.set(app.id,app);
+    updateCalendarStarter(data.connectors);
+    if (githubLastSession !== sid) {
+      githubHistoryDirty = false;
+      githubCards.clear();
+      githubSelections.clear();
+      githubLastSession = sid;
+    }
     for (const { request, provider } of entries) {
       const key = provider + ':' + request.id;
       const prior = githubCards.get(key);
@@ -556,17 +581,126 @@ async function githubRefresh() {
       }
       githubCards.set(key, { status: request.status, fingerprint });
     }
+    const pending = entries.some(({ request }) => !['completed', 'cancelled', 'expired'].includes(request.status));
+    if (complete || pending) connectorSnapshot = { generation, pending };
     if (githubHistoryDirty && !sendBtn.disabled) {
       githubHistoryDirty = false;
       window.lisaResetChatLog();
     }
-  } catch { /* Offline: keep the last server-confirmed card, retry on reconnect. */ }
-  finally { githubRefreshing = false; }
+  } catch { retry = true; }
+  finally {
+    settle();
+    if (githubRefreshing === generation) {
+      githubRefreshing = null;
+      if (githubRefreshQueued === generation && chatGeneration === generation) {
+        githubRefreshQueued = null;
+        void githubRefresh();
+      } else if (retry && attempt < 3 && chatGeneration === generation) {
+        // The first card may not exist yet, so active-card polling alone
+        // cannot recover a failed read. Retry reads only, never the question.
+        connectorRetry = setTimeout(() => {
+          if (generation === chatGeneration && sid === window.lisaActiveSessionId)
+            void githubRefresh(attempt + 1);
+        }, 500 * 2 ** attempt);
+      }
+    }
+  }
 }
 // Poll while a card is active: SSE loss/reconnect must not lose a continuation result.
 setInterval(() => {
   if (!document.hidden && [...githubCards.values()].some(r => !['completed', 'cancelled', 'expired'].includes(r.status))) void githubRefresh();
 }, 3000);
+
+function updateCalendarStarter(apps) {
+  const available = !!browseConnectors && apps.some(app =>
+    app.id === 'google-calendar' && app.available === true && app.connection?.status !== 'unavailable');
+  if (calendarStarterAvailable === available) return;
+  calendarStarterAvailable = available;
+  renderChatEmpty();
+}
+
+function needsConnectionConfirmation(message, files, expression) {
+  // /connectors [filter] is a side-effect-free lookup. Like browsing the
+  // catalog, it does not supersede a waiting request (connectorCatalogReply).
+  if (!expression && !files?.length && /^\/connectors(?:[ \t]+[^\r\n]{1,100})?$/i.test(message.trim())) return false;
+  return !!browseConnectors && (connectorSnapshot?.generation !== chatGeneration || connectorSnapshot.pending);
+}
+
+// The server cancels unfinished requests on a new turn. Confirm before the
+// draft leaves this document. Closing, Escape, or switching sessions cancels.
+function connectorDialog(title, contents, cancel, accept) {
+  return new Promise(resolve => {
+    const dialog = document.createElement('dialog');
+    dialog.className = 'connector-dialog';
+    dialog.setAttribute('aria-label', title);
+    const actions = githubNode('div', '', 'connector-dialog-actions');
+    const back = githubNode('button', cancel, 'btn-secondary');
+    const proceed = githubNode('button', accept, 'view-act');
+    back.type = proceed.type = 'button';
+    back.autofocus = true;
+    back.onclick = () => dialog.close();
+    proceed.onclick = () => dialog.close('confirm');
+    actions.append(back, proceed);
+    dialog.append(githubNode('h2', title), ...contents, actions);
+    const switched = () => dialog.close();
+    window.addEventListener('lisa-session-change', switched);
+    dialog.onclose = () => {
+      window.removeEventListener('lisa-session-change', switched);
+      dialog.remove();
+      resolve(dialog.returnValue === 'confirm');
+    };
+    document.body.append(dialog);
+    dialog.showModal();
+  });
+}
+async function confirmReplacingConnection() {
+  const generation = chatGeneration;
+  if (confirmingConnection === generation) return false;
+  confirmingConnection = generation;
+  try {
+    // Give a normal first catalog read time to finish. A stalled or partial
+    // snapshot still requires an explicit decision, never a silent replace.
+    if (githubRefreshing === generation && !connectorSnapshot) {
+      let timer;
+      const timeout = new Promise(resolve => { timer = setTimeout(resolve, 800); });
+      try {
+        while (githubRefreshing === generation && chatGeneration === generation) {
+          const settled = await Promise.race([connectorReading, timeout]);
+          if (!settled) break;
+        }
+      } finally {
+        clearTimeout(timer);
+      }
+      if (generation !== chatGeneration) return false;
+      if (connectorSnapshot?.generation === generation && !connectorSnapshot.pending) return true;
+    }
+    return await askToReplaceConnection();
+  } finally {
+    if (confirmingConnection === generation) confirmingConnection = undefined;
+  }
+}
+function askToReplaceConnection() {
+  if (connectorSnapshot?.generation !== chatGeneration) {
+    return connectorDialog(tr('connector.statusUnknown'), [githubNode('p', tr('connector.supersede'))],
+      tr('connector.cancelPreview'), tr('connector.sendAnyway'));
+  }
+  return connectorDialog(tr('connector.changeQuestion'), [githubNode('p', tr('connector.supersede'))],
+    tr('connector.keep'), tr('connector.replace'));
+}
+async function previewConnector(app) {
+  const sid = activeSessionId;
+  const info = app.workspace ? workspaceCard(app) : connectorCard(app.id);
+  const example = app.example[LISA_LOCALE];
+  const name = githubNode('div', '', 'connector-dialog-app');
+  name.append(connectorMark(app.id), githubNode('strong', app.name));
+  const authorized = app.connection?.status === 'authorized';
+  const body = [name, githubNode('blockquote', example), githubNode('p', info.detail),
+    githubNode('p', tr(authorized ? 'connector.exampleAuthorized' : 'connector.exampleInfo'), 'connector-dialog-hint')];
+  const insert = await connectorDialog(tr('connector.preview'), body, tr('connector.cancelPreview'), tr('connector.draft'));
+  if (!insert || sid !== activeSessionId) return;
+  window.lisaShowView('chat');
+  appendComposerExample(example);
+}
 
 // Browsing the catalog does not start authorization or change the active task.
 const browseConnectors = document.getElementById('pmConnectors');
@@ -594,7 +728,7 @@ function showConnectorCatalog() {
       pick.setAttribute('aria-label', app.name + ' · ' + tr('connector.pick'));
       pick.addEventListener('click', () => {
         closeModal();
-        window.lisaPrefillComposer(input.value.trim() ? input.value + '\n' + example : example);
+        appendComposerExample(example);
       });
       copy.appendChild(pick);
       modalBody.appendChild(row);
@@ -616,6 +750,7 @@ async function loadDashboardConnectors() {
     const data = await response.json();
     if (!root.isConnected) return;
     const apps = data.connectors;
+    updateCalendarStarter(apps);
     root.replaceChildren();
     const heading = githubNode('div', '', 'dc-heading');
     const title = githubNode('div');
@@ -675,13 +810,11 @@ async function loadDashboardConnectors() {
           : tr('dashboard.connectors.choose.your.account.and.reading.scope.in.chat');
         card.append(githubNode('p', scope, 'dc-caption'));
         if (app.connection?.lastError) card.append(githubNode('p', githubErrorText(app.connection.lastError), 'dc-error'));
-        const action = githubNode('button', canConnect ? tr(state === 'authorized' ? 'dashboard.connectors.use' : 'dashboard.connectors.connect') : tr('dashboard.connectors.setup.details'), 'github-button');
+        const action = githubNode('button', canConnect ? tr('connector.preview') : tr('dashboard.connectors.setup.details'), 'github-button');
         action.type = 'button';
         action.addEventListener('click', () => {
           if (canConnect) {
-            window.lisaShowView('chat');
-            const example = app.example[LISA_LOCALE];
-            window.lisaPrefillComposer(input.value.trim() ? input.value + '\n' + example : example);
+            void previewConnector(app);
           } else {
             openModal(app.name, '');
             modalBody.append(githubNode('p', tr('dashboard.connectors.this.connector.is.included.but.sign.in.is.not.configured.on.this.mac.an.administrator.must.configure.its.oauth.application.and.restart.lisa.before.you.can.connect')));

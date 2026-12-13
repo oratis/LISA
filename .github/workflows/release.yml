@@ -124,9 +124,9 @@ jobs:
   # in package.json's `prepublishOnly` (api-contract + typecheck + test +
   # build), which `npm publish` runs on its own — so this job stays thin.
   #
-  # One-time setup: add an npm automation token as the NPM_TOKEN repo secret
-  # (npmjs.com → Access Tokens → Generate → Automation; it bypasses 2FA, which
-  # an interactive OTP prompt can't do in CI).
+  # NPM_TOKEN is a short-lived granular token scoped to @oratis/lisa.
+  # For this direct-publish job it must permit publishing from CI. See
+  # docs/RELEASING.md for rotation and failed-job recovery.
   npm-publish:
     needs: build
     # Tag pushes only. workflow_dispatch exists to rebuild artifacts for a tag
