@@ -103,6 +103,7 @@ export function mainHtmlCsp(nonce: string): string {
 export function renderMainHtml(
   opts: {
     nonce?: string;
+    accountScope?: string;
     remoteFleet?: boolean;
     connectorCatalog?: boolean;
     chatControls?: boolean;
@@ -111,7 +112,7 @@ export function renderMainHtml(
   const nonceAttr = opts.nonce ? ` nonce="${opts.nonce}"` : "";
   return `<!doctype html>
 <html lang="en"><head>
-<meta charset="utf-8">
+<meta charset="utf-8">${opts.accountScope && /^[a-f0-9]{24}$/.test(opts.accountScope) ? `<meta name="lisa-account-scope" content="${opts.accountScope}">` : ""}
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>LISA</title>
 <link rel="manifest" href="/manifest.webmanifest">

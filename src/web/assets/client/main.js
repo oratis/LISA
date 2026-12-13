@@ -3272,7 +3272,8 @@ let chatGeneration = 0;
 let calendarStarterAvailable = false;
 let historyPage = 0;
 let historyRequest = null;
-let historyAccountScope;
+// Tie even a prefilled or offline draft to the authenticated document.
+const historyAccountScope = document.querySelector('meta[name="lisa-account-scope"]')?.content ?? null;
 let historyExhausted = false;
 // The empty-state card may only be drawn once we KNOW the log is empty — i.e.
 // after the first /api/history answer. Before that an empty #log just means
@@ -3404,14 +3405,13 @@ async function loadHistoryPage() {
     if (!current()) throw new Error('Superseded history');
     if (res.status === 401 || res.status === 403) forgetChatDrafts();
     const scope = res.headers.get('X-Lisa-Account-Scope');
-    if (historyAccountScope !== undefined && (res.ok || scope) && scope !== historyAccountScope) {
+    if ((res.ok || scope) && scope !== historyAccountScope) {
       // Rebuild the authenticated document instead of mixing the old account's
       // drafts, open tools and selections with the new account's history.
       reloadChatAccount();
       throw new Error('Account changed');
     }
     if (!res.ok) throw new Error('History unavailable');
-    historyAccountScope = scope;
     return res.json();
   }
   if (!historyFetched) sendBtn.disabled = true;
@@ -4399,13 +4399,14 @@ function previewInput(name, input) {
 async function send(message) {
   // Voice summaries can also reach this path while history is unavailable.
   if (sendBtn.disabled || !historyFetched) { appendComposerExample(message); return; }
-  if (needsConnectionConfirmation(message, composerDraft.files)) {
+  const sticker = window.LisaExpressions.selected();
+  if (needsConnectionConfirmation(message, composerDraft.files, sticker)) {
     const generation = chatGeneration;
     const draft = composerDraft;
     const text = input.value;
     const files = draft.files.slice();
     if (!await confirmReplacingConnection() || generation !== chatGeneration || sendBtn.disabled ||
-        draft !== composerDraft || text !== input.value || files.length !== draft.files.length ||
+        sticker !== window.LisaExpressions.selected() || draft !== composerDraft || text !== input.value || files.length !== draft.files.length ||
         files.some((file, i) => file !== draft.files[i])) return;
   }
   const expression = window.LisaExpressions.take();
@@ -4480,7 +4481,7 @@ function showError(detail, message, filesToSend, expression) {
   retry.textContent = tr('err.retry');
   retry.addEventListener('click', async () => {
     if (sendBtn.disabled) return;
-    if (needsConnectionConfirmation(message, filesToSend) && !await confirmReplacingConnection()) return;
+    if (needsConnectionConfirmation(message, filesToSend, expression) && !await confirmReplacingConnection()) return;
     if (sendBtn.disabled || !block.isConnected) return;
     block.remove();
     runChat(message, filesToSend, expression);

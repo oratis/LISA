@@ -99,16 +99,55 @@ test("a failed history read cannot welcome or send, and A → B → A drops stal
   expect(lisa.stub!.requestCount).toBe(calls);
 });
 
+// Inject the authenticated document scope while using the loopback test server.
+async function scopedShell(page: import("@playwright/test").Page, scope: string) {
+  await page.route(
+    lisa.baseURL + "/",
+    async (route) => {
+      const response = await route.fetch();
+      const body = (await response.text()).replace(
+        "<head>",
+        `<head><meta name="lisa-account-scope" content="${scope}">`,
+      );
+      await route.fulfill({ response, body });
+    },
+    { times: 1 },
+  );
+}
+
+test("an account switch after the first session read failed discards the old draft and files", async ({
+  page,
+}) => {
+  await scopedShell(page, "old-account");
+  await page.route("**/session", (route) => route.abort(), { times: 1 });
+  await page.goto(lisa.baseURL);
+  await expect(page.locator("#historyRetry")).toBeVisible();
+  await page.locator("#input").fill("A 账号草稿");
+  await page.locator("#fileInput").setInputFiles({
+    name: "A.txt",
+    mimeType: "text/plain",
+    buffer: Buffer.from("A"),
+  });
+  await expect(page.locator(".attach-chip")).toHaveCount(1);
+  const reload = page.waitForEvent("domcontentloaded");
+  await page.locator("#historyRetry").click();
+  await reload;
+  await expect(page.locator("#sendBtn")).toBeEnabled();
+  await expect(page.locator("#input")).toHaveValue("");
+  await expect(page.locator("#attachPreview")).toBeEmpty();
+});
+
 test("an account change during recovery clears drafts and opens a fresh authenticated page", async ({
   page,
 }) => {
+  await scopedShell(page, "old");
   let documents = 0;
   page.on("request", (req) => {
     if (req.isNavigationRequest() && req.frame() === page.mainFrame()) documents++;
   });
   await page.route("**/session", (route) => {
     return route.fulfill({
-      headers: { "x-lisa-account-scope": documents === 1 ? "old" : "new" },
+      headers: documents === 1 ? { "x-lisa-account-scope": "old" } : {},
       json: { id: "fixture" },
     });
   });
@@ -117,7 +156,6 @@ test("an account change during recovery clears drafts and opens a fresh authenti
     reads++;
     if (reads === 1) return route.abort();
     return route.fulfill({
-      headers: { "x-lisa-account-scope": "new" },
       json: { messages: [{ role: "user", content: "新账号" }], hasMore: false },
     });
   });
@@ -133,6 +171,7 @@ test("a cookie change after successful history rejects a stale draft and files b
   page,
 }) => {
   const calls = lisa.stub!.requestCount;
+  await scopedShell(page, "old-account");
   // The first document sees a signed-in account. For the POST and the reload
   // the real test server sees its normal, unscoped local session.
   for (const route of ["**/session", "**/api/history?*"]) {
@@ -339,6 +378,14 @@ test("connector preview is reversible, a waiting request requires confirmation b
   await expect(card).toContainText("连接主日历，只看忙闲");
   expect(interrupted).toBe(true);
   await expect(card).toContainText("连接日历，读取日程详情");
+  await page.locator("#expressionPickerBtn").click();
+  await page.locator('[data-asset-id="sticker-hug"]').click();
+  await page.locator("#input").fill("/connectors");
+  await page.locator("#sendBtn").click();
+  await page.getByRole("button", { name: "继续连接" }).click();
+  await expect(page.locator("#expressionDraft")).toBeVisible();
+  expect(sends).toBe(1);
+  await page.locator("#expressionDraft button").click();
   await page.locator("#input").fill("换一个问题");
   await page.locator("#sendBtn").click();
   await page.getByRole("button", { name: "继续连接" }).click();

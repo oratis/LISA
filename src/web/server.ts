@@ -3033,16 +3033,17 @@ export async function startWebServer(opts: WebServerOptions): Promise<http.Serve
       req.method === "GET" && (url === "/session" || url.startsWith("/api/history"));
     const writesChat =
       req.method === "POST" && (url === "/chat" || url === "/api/voice/transcribe");
+    const chatScope = () =>
+      accountUid && sessionSecret
+        ? crypto
+            .createHmac("sha256", sessionSecret)
+            .update("lisa-chat-scope:")
+            .update(accountUid)
+            .digest("hex")
+            .slice(0, 24)
+        : "unscoped";
     if (readsChat || writesChat) {
-      const scope =
-        accountUid && sessionSecret
-          ? crypto
-              .createHmac("sha256", sessionSecret)
-              .update("lisa-chat-scope:")
-              .update(accountUid)
-              .digest("hex")
-              .slice(0, 24)
-          : "unscoped";
+      const scope = chatScope();
       if (readsChat) {
         res.setHeader("Cache-Control", "no-store");
         if (accountUid) res.setHeader("X-Lisa-Account-Scope", scope);
@@ -3921,6 +3922,7 @@ export async function startWebServer(opts: WebServerOptions): Promise<http.Serve
       res.end(
         renderMainHtml({
           nonce: cspNonce,
+          accountScope: accountUid ? chatScope() : undefined,
           remoteFleet: localOwnerPage,
           connectorCatalog: !!githubConnector && localOwnerPage,
           chatControls: localOwnerPage,

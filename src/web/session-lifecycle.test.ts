@@ -103,6 +103,10 @@ test("session and history share an opaque cache-free scope that changes with the
     const scope = session.headers.get("X-Lisa-Account-Scope");
     assert.match(scope ?? "", /^[0-9a-f]{24}$/);
     assert.notEqual(scope, uid);
+    const shell = await fetch(base + "/", { headers });
+    assert.equal(shell.status, 200);
+    assert.equal(shell.headers.get("cache-control"), "no-store");
+    assert.ok((await shell.text()).includes(`<meta name="lisa-account-scope" content="${scope}">`));
     assert.equal(session.headers.get("cache-control"), "no-store");
     const { id } = (await session.json()) as { id: string };
     const history = await fetch(base + "/api/history?sessionId=" + encodeURIComponent(id), {
@@ -196,7 +200,9 @@ describe("GET /api/auth/me reports the presented session's expiry (#484)", () =>
 describe("POST /api/auth/refresh (#484)", () => {
   test("mints a fresh session for a Bearer account session", async () => {
     const { uid, sv } = await account("refresh@example.com");
-    const old = mintSession(uid, secret, { sv });
+    // A renewal retains its session ID. Issue the original at a distinct
+    // timestamp even when the loopback request finishes in under 1 ms.
+    const old = mintSession(uid, secret, { sv, now: Date.now() - 1000 });
     const before = Date.now();
     const res = await refresh(bearer(old));
     assert.equal(res.status, 200);

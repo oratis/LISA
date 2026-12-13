@@ -6,6 +6,7 @@ let githubRefreshQueued = null;
 // Card rendering can lag behind history and a just-finished turn. Only a
 // complete read from both APIs can rule out pending requests in this log.
 let connectorSnapshot = null;
+let connectorReading, confirmingConnection;
 let githubHistoryDirty = false;
 let githubLastSession = '';
 const workspaceCards = new Map();
@@ -544,6 +545,8 @@ async function githubRefresh(attempt = 0) {
   if (githubRefreshing === generation) { githubRefreshQueued = generation; return; }
   clearTimeout(connectorRetry);
   githubRefreshing = generation;
+  let settle = () => {};
+  connectorReading = new Promise(resolve => { settle = () => resolve(true); });
   let retry = false;
   try {
     const [github, catalog] = await Promise.all([
@@ -586,6 +589,7 @@ async function githubRefresh(attempt = 0) {
     }
   } catch { retry = true; }
   finally {
+    settle();
     if (githubRefreshing === generation) {
       githubRefreshing = null;
       if (githubRefreshQueued === generation && chatGeneration === generation) {
@@ -615,10 +619,10 @@ function updateCalendarStarter(apps) {
   renderChatEmpty();
 }
 
-function needsConnectionConfirmation(message, files) {
+function needsConnectionConfirmation(message, files, expression) {
   // /connectors [filter] is a side-effect-free lookup. Like browsing the
   // catalog, it does not supersede a waiting request (connectorCatalogReply).
-  if (!files?.length && /^\/connectors(?:[ \t]+[^\r\n]{1,100})?$/i.test(message.trim())) return false;
+  if (!expression && !files?.length && /^\/connectors(?:[ \t]+[^\r\n]{1,100})?$/i.test(message.trim())) return false;
   return !!browseConnectors && (connectorSnapshot?.generation !== chatGeneration || connectorSnapshot.pending);
 }
 
@@ -649,7 +653,33 @@ function connectorDialog(title, contents, cancel, accept) {
     dialog.showModal();
   });
 }
-function confirmReplacingConnection() {
+async function confirmReplacingConnection() {
+  const generation = chatGeneration;
+  if (confirmingConnection === generation) return false;
+  confirmingConnection = generation;
+  try {
+    // Give a normal first catalog read time to finish. A stalled or partial
+    // snapshot still requires an explicit decision, never a silent replace.
+    if (githubRefreshing === generation && !connectorSnapshot) {
+      let timer;
+      const timeout = new Promise(resolve => { timer = setTimeout(resolve, 800); });
+      try {
+        while (githubRefreshing === generation && chatGeneration === generation) {
+          const settled = await Promise.race([connectorReading, timeout]);
+          if (!settled) break;
+        }
+      } finally {
+        clearTimeout(timer);
+      }
+      if (generation !== chatGeneration) return false;
+      if (connectorSnapshot?.generation === generation && !connectorSnapshot.pending) return true;
+    }
+    return await askToReplaceConnection();
+  } finally {
+    if (confirmingConnection === generation) confirmingConnection = undefined;
+  }
+}
+function askToReplaceConnection() {
   if (connectorSnapshot?.generation !== chatGeneration) {
     return connectorDialog(tr('connector.statusUnknown'), [githubNode('p', tr('connector.supersede'))],
       tr('connector.cancelPreview'), tr('connector.sendAnyway'));
