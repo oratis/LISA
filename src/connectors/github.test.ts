@@ -343,6 +343,7 @@ test("v1 migration preserves completed markers and waiting tasks, with an unchan
   t.after(() => migrated.stop());
   await migrated.start();
   const cards = await migrated.list("session_a");
+  await migrated.stop(); // The queue scan must end before the fixture removes the home.
   assert.deepEqual(
     cards.map((r) => [r.id, r.status]),
     [

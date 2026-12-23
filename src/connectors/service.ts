@@ -172,54 +172,68 @@ export class ReadonlyConnector<A, R> {
       throw error;
     }
   }
+  /**
+   * The state on disk and its exact text (undefined before the first write).
+   * Writers replace the file by rename, so this is one complete version even
+   * without the lock. Only views may read it that way: anything that releases
+   * a credential or changes a request goes through state().
+   */
+  private async load(): Promise<{ state: State<A, R>; text?: string }> {
+    const file = path.join(this.dir, "state.json");
+    try {
+      if ((await fs.stat(file)).size > 4_000_000)
+        throw new ConnectorError("connector_state_corrupt");
+      const text = await fs.readFile(file, "utf8");
+      const raw = JSON.parse(text) as State<A, R> & {
+        version: number;
+      };
+      if (Number(raw.version) === 1 && this.options.driver.id === "github") {
+        const legacy = raw as unknown as {
+          version: number;
+          requests: Array<Record<string, unknown>>;
+          connection?: Record<string, unknown>;
+        };
+        for (const request of legacy.requests) {
+          request.resources = request.repositories;
+          delete request.repositories;
+        }
+        if (legacy.connection) {
+          legacy.connection.resources = legacy.connection.repositories;
+          delete legacy.connection.repositories;
+        }
+        legacy.version = 2;
+        validate(legacy, this.options.driver);
+        try {
+          await fs.copyFile(file, `${file}.v1.bak`, fs.constants.COPYFILE_EXCL);
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+        }
+      }
+      return { state: validate(raw, this.options.driver), text };
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT")
+        return { state: { version: 2, requests: [] } };
+      throw new ConnectorError("connector_state_corrupt");
+    }
+  }
   private async state<T>(fn: (s: State<A, R>) => Promise<T> | T, write = true): Promise<T> {
     await fs.mkdir(this.dir, { recursive: true, mode: 0o700 });
     await fs.chmod(this.dir, 0o700);
     return withFileLock(path.join(this.dir, "state.lock"), async () => {
       const file = path.join(this.dir, "state.json");
-      let state: State<A, R>;
-      try {
-        if ((await fs.stat(file)).size > 4_000_000)
-          throw new ConnectorError("connector_state_corrupt");
-        const raw = JSON.parse(await fs.readFile(file, "utf8")) as State<A, R> & {
-          version: number;
-        };
-        if (Number(raw.version) === 1 && this.options.driver.id === "github") {
-          const legacy = raw as unknown as {
-            version: number;
-            requests: Array<Record<string, unknown>>;
-            connection?: Record<string, unknown>;
-          };
-          for (const request of legacy.requests) {
-            request.resources = request.repositories;
-            delete request.repositories;
-          }
-          if (legacy.connection) {
-            legacy.connection.resources = legacy.connection.repositories;
-            delete legacy.connection.repositories;
-          }
-          legacy.version = 2;
-          validate(legacy, this.options.driver);
-          try {
-            await fs.copyFile(file, `${file}.v1.bak`, fs.constants.COPYFILE_EXCL);
-          } catch (error) {
-            if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-          }
-        }
-        state = validate(raw, this.options.driver);
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === "ENOENT")
-          state = { version: 2, requests: [] };
-        else throw new ConnectorError("connector_state_corrupt");
-      }
+      const { state, text } = await this.load();
       const result = await fn(state);
       if (write) {
         validate(state, this.options.driver);
+        const next = JSON.stringify(state);
+        // The queue scan runs every few seconds and rarely changes anything.
+        // Its sync would hold the lock, and everyone waiting on it, for nothing.
+        if (next === text) return result;
         const tmp = `${file}.${randomUUID()}.tmp`;
         try {
           const handle = await fs.open(tmp, "wx", 0o600);
           try {
-            await handle.writeFile(JSON.stringify(state));
+            await handle.writeFile(next);
             await handle.sync();
           } finally {
             await handle.close();
@@ -290,30 +304,26 @@ export class ReadonlyConnector<A, R> {
     const configured = (await this.options.driver.configured?.()) ?? true;
     const disconnected = configured ? ("disconnected" as const) : ("unavailable" as const);
     if (!(await this.hasState())) return { status: disconnected, resourceCount: 0 };
-    return this.state((s) => {
-      const pending = s.requests.some(
-        (r) =>
-          ["waiting", "authorizing", "selecting"].includes(r.status) && r.expiresAt > this.now(),
-      );
-      const latest = s.requests.at(-1);
-      return {
-        status: s.connection
-          ? ("authorized" as const)
-          : pending
-            ? ("pending" as const)
-            : disconnected,
-        resourceCount: s.connection?.resources.length ?? 0,
-        ...(latest?.error && latest.status === "failed" ? { lastError: latest.error } : {}),
-      };
-    }, false);
+    const { state: s } = await this.load();
+    const pending = s.requests.some(
+      (r) => ["waiting", "authorizing", "selecting"].includes(r.status) && r.expiresAt > this.now(),
+    );
+    const latest = s.requests.at(-1);
+    return {
+      status: s.connection
+        ? ("authorized" as const)
+        : pending
+          ? ("pending" as const)
+          : disconnected,
+      resourceCount: s.connection?.resources.length ?? 0,
+      ...(latest?.error && latest.status === "failed" ? { lastError: latest.error } : {}),
+    };
   }
   async list(sessionId: string): Promise<ConnectionRequestView<A, R>[]> {
     if (!idOK(sessionId)) throw new ConnectorError("invalid_session");
     if (!(await this.hasState())) return [];
-    return this.state(
-      (s) => s.requests.filter((r) => r.sessionId === sessionId).map((r) => this.view(r, s)),
-      false,
-    );
+    const { state: s } = await this.load();
+    return s.requests.filter((r) => r.sessionId === sessionId).map((r) => this.view(r, s));
   }
   async create(
     sessionId: string,

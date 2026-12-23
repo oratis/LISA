@@ -58,7 +58,9 @@ test("CSV preview saves only explicitly selected games and columns, then asks fo
     expect(lisa.stub?.requestCount).toBe(0);
     await page.reload();
     await card.getByRole("checkbox", { name: /#1.*同名.*Steam/ }).check();
+    const confirmed = page.waitForResponse((res) => res.url().endsWith("/confirm"));
     await confirm.click();
+    expect((await confirmed).status()).toBe(200);
     await expect(card.getByText("原任务已完成", { exact: true })).toBeVisible();
     const stateFile = path.join(lisa.home, "connectors", "game-library", "state.json");
     const state = JSON.parse(await fs.readFile(stateFile, "utf8"));
@@ -71,10 +73,12 @@ test("CSV preview saves only explicitly selected games and columns, then asks fo
     await expect(cards).toHaveCount(2);
     await expect(cards.last().getByLabel("选择游戏库 CSV")).toBeVisible();
     expect(lisa.stub?.requestCount).toBe(callsAfterFirstFile);
+    // The server answers once both files are durable. The secret goes first, so
+    // an empty store alone does not mean state.json was rewritten yet.
+    const disconnected = page.waitForResponse((res) => res.url().endsWith("/disconnect"));
     await card.getByRole("button", { name: "断开 LISA 连接" }).click();
-    await expect
-      .poll(async () => Object.keys(JSON.parse(await fs.readFile(storeFile, "utf8")).secrets))
-      .toHaveLength(0);
+    expect((await disconnected).status()).toBe(200);
+    expect(Object.keys(JSON.parse(await fs.readFile(storeFile, "utf8")).secrets)).toHaveLength(0);
     expect(await fs.readFile(stateFile, "utf8")).not.toMatch(/Steam|GOG|PRIVATE-NOTE/);
   } finally {
     await lisa.stop();

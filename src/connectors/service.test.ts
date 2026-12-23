@@ -10,6 +10,7 @@ import { ConnectorError } from "./types.js";
 import { GameImportDriver } from "./gaming/import.js";
 import type { Resource } from "./workspace/data.js";
 import { MemorySecretStore } from "../warden/secrets.js";
+import { withFileLock } from "../soul/lock.js";
 
 async function until(check: () => Promise<boolean>) {
   const deadline = Date.now() + 5000;
@@ -436,4 +437,55 @@ test("a disconnect in another service instance blocks a pending game read, its t
   assert.equal(traces, 0);
   assert.equal(commits, 0);
   assert.equal((await first.list("chat"))[0]?.status, "cancelled");
+});
+
+test("a queue scan that changes nothing leaves state.json alone", async (t) => {
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), "lisa-idle-scan-"));
+  t.after(() => fs.rm(home, { recursive: true, force: true }));
+  const options = {
+    home,
+    driver: new GameImportDriver(),
+    secrets: new MemorySecretStore(),
+    changed: () => {},
+    resume: async () => assert.fail("nothing to resume"),
+  };
+  const first = new ReadonlyConnector(options);
+  await first.create("chat", "Read my games");
+  await first.stop();
+  const version = async () => {
+    const { ino, mtimeNs } = await fs.stat(path.join(home, "connectors/game-library/state.json"), {
+      bigint: true,
+    });
+    return { ino, mtimeNs };
+  };
+  const before = await version();
+  const second = new ReadonlyConnector(options);
+  await second.start(); // recovery pass, then the first queue scan
+  await second.stop(); // waits for that scan
+  assert.deepEqual(await version(), before);
+});
+
+test("cards and saved status stay readable while a write holds the state lock", async (t) => {
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), "lisa-read-during-write-"));
+  const service = new ReadonlyConnector({
+    home,
+    driver: new GameImportDriver(),
+    secrets: new MemorySecretStore(),
+    changed: () => {},
+    resume: async () => assert.fail("nothing to resume"),
+  });
+  t.after(async () => {
+    await service.stop();
+    await fs.rm(home, { recursive: true, force: true });
+  });
+  const { id } = await service.create("chat", "Read my games");
+  await service.stop();
+  await withFileLock(path.join(home, "connectors/game-library/state.lock"), async () => {
+    // Waiting for the lock would time out here, since only this callback frees it.
+    assert.deepEqual(
+      (await service.list("chat")).map((r) => [r.id, r.status]),
+      [[id, "waiting"]],
+    );
+    assert.equal((await service.summary()).status, "pending");
+  });
 });
