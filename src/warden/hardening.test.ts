@@ -229,17 +229,21 @@ describe("Ed25519 challenge-bound signed approvals and pluggable inbox store", (
     let queuedId = "";
     let queuedExpiresAt = 0;
 
-    const pendingPromise = inbox.request(req, {
-      home,
-      reason: "Test signed approval",
-      payload: { command: "ls" },
-      onQueued: (item) => {
-        queuedId = item.id;
-        queuedNonce = item.challengeNonce ?? "";
-        queuedExpiresAt = Date.parse(item.expiresAt);
-      },
+    // Queued means written to disk: wait for that, not for a guessed delay.
+    let pendingPromise!: ReturnType<typeof inbox.request>;
+    await new Promise<void>((queued) => {
+      pendingPromise = inbox.request(req, {
+        home,
+        reason: "Test signed approval",
+        payload: { command: "ls" },
+        onQueued: (item) => {
+          queuedId = item.id;
+          queuedNonce = item.challengeNonce ?? "";
+          queuedExpiresAt = Date.parse(item.expiresAt);
+          queued();
+        },
+      });
     });
-    await new Promise((r) => setTimeout(r, 10));
     assert.ok(queuedId);
     assert.ok(queuedNonce.length >= 32);
 
