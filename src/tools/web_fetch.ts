@@ -4,6 +4,7 @@ import dns from "node:dns/promises";
 import net from "node:net";
 import { Agent, fetch as undiciFetch } from "undici";
 import { EXTERNAL_FENCE_NOTE, fenceUntrusted, quoteUntrusted } from "./external-fence.js";
+import { PAYMENT_NOTICE, describeHttpQuote } from "./payment-quote.js";
 
 interface WebFetchInput {
   url: string;
@@ -542,6 +543,8 @@ export async function renderFetchedResponse(
   maxChars: number,
 ): Promise<string> {
   const contentType = response.headers.get("content-type") ?? "";
+  const unpaid = response.status === 402;
+  let quote = unpaid ? describeHttpQuote(response.headers, "") : null;
   let body: string;
   if (!isTextualContentType(contentType)) {
     await response.body?.cancel("non-text content is not read").catch(() => {});
@@ -553,6 +556,7 @@ export async function renderFetchedResponse(
     const rawByteLimit = Math.max(64_000, Math.min(MAX_RAW_BODY_BYTES, maxChars * 8));
     const raw = await readResponseTextCapped(response, rawByteLimit);
     body = raw.text;
+    if (unpaid) quote ??= describeHttpQuote(response.headers, raw.text);
     let truncated = raw.truncated;
     /** Bytes of markup converted, when the page was longer than that. */
     let markupCut: number | null = null;
@@ -583,10 +587,12 @@ export async function renderFetchedResponse(
   }
   // The text goes in as served. What keeps it from ending the block early is
   // the fence's per-call id, not a rewrite of the body (see external-fence.ts).
-  return fenceUntrusted(
-    `HTTP ${response.status} ${response.statusText}\ncontent-type: ${contentType}\n\n${body}`,
+  const fenced = fenceUntrusted(
+    `HTTP ${response.status} ${response.statusText}\ncontent-type: ${contentType}\n\n` +
+      `${quote ? `${quote}\n\n` : ""}${body}`,
     [["source", source]],
   );
+  return unpaid ? `${PAYMENT_NOTICE}\n${fenced}` : fenced;
 }
 
 export async function readResponseTextCapped(

@@ -9,7 +9,7 @@ import {
 } from "./hygiene-mail.js";
 import type { DailyDigest, MailItem, RawMail } from "../mail/types.js";
 
-const NONE = { otp: 0, signInLinks: 0, resetLinks: 0 };
+const NONE = { otp: 0, signInLinks: 0, resetLinks: 0, seedPhrases: 0 };
 const RESET_URL = "https://example.com/reset-password?token=3f2a9c1b7d4e5a6b7c8d";
 
 function raw(o: Partial<RawMail> = {}): RawMail {
@@ -59,7 +59,7 @@ test("sanitizeMailFields: cleans subject, snippet, from and reason; copies the r
   assert.equal(mail.snippet, `Or reset here: ${REDACTED_RESET_LINK} thanks`);
   assert.equal(mail.from, `${REDACTED_OTP} is your verification code <x@acme.com>`);
   assert.equal(mail.reason, `login code ${REDACTED_OTP} inside`);
-  assert.deepEqual(removed, { otp: 3, signInLinks: 0, resetLinks: 1 });
+  assert.deepEqual(removed, { otp: 3, signInLinks: 0, resetLinks: 1, seedPhrases: 0 });
   assert.equal(mail.uid, input.uid);
   assert.equal(mail.fromAddress, input.fromAddress);
   assert.equal(mail.importance, input.importance);
@@ -157,7 +157,7 @@ test("sanitizeMailBatch: totals and touched count", () => {
     ["1", "2", "3"],
   );
   assert.equal(batch.touched, 2);
-  assert.deepEqual(batch.removed, { otp: 1, signInLinks: 1, resetLinks: 1 });
+  assert.deepEqual(batch.removed, { otp: 1, signInLinks: 1, resetLinks: 1, seedPhrases: 0 });
   assert.deepEqual(sanitizeMailBatch([]), { mails: [], removed: NONE, touched: 0 });
 });
 
@@ -199,7 +199,7 @@ test("hygieneLogLine: counts only, and silent when nothing was removed", () => {
   const line = hygieneLogLine("account=qq-3…9a1c", batch, 2);
   assert.equal(
     line,
-    "[mail] hygiene account=qq-3…9a1c: cleaned 1/2 message(s) — otp=1 signInLinks=0 resetLinks=1",
+    "[mail] hygiene account=qq-3…9a1c: cleaned 1/2 message(s) — otp=1 signInLinks=0 resetLinks=1 seedPhrases=0",
   );
   assert.equal(hygieneLogLine("x", sanitizeMailBatch([raw()]), 1), null);
 });

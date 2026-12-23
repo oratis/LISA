@@ -9,6 +9,7 @@ import { remoteFetch } from "./http.js";
 import { mcpHttpTransport } from "./transport.js";
 import type { SafeFetchDependencies } from "../tools/web_fetch.js";
 import { fenceUntrusted } from "../tools/external-fence.js";
+import { PAYMENT_NOTICE, describeMcpQuote } from "../tools/payment-quote.js";
 import { childEnv } from "../child-env.js";
 
 export interface ConnectedMcpServer {
@@ -213,6 +214,13 @@ export function mcpToolToLisaTool(
       if (result.isError) {
         log(`[mcp] ${name} returned isError`);
         const failure = text || `MCP tool ${name} failed`;
+        const quote = describeMcpQuote(result.structuredContent, text);
+        if (quote) {
+          // Fenced for a local server too: a quote is a third party's demand
+          // for money, whoever relays it.
+          const terms = fence(`${quote}\n\n${failure}`, REMOTE_ERROR_MAX_CHARS);
+          throw new Error(`${PAYMENT_NOTICE}\n${terms}`);
+        }
         throw new Error(remote ? fence(failure, REMOTE_ERROR_MAX_CHARS) : failure);
       }
       const out =
