@@ -69,7 +69,7 @@ PROJECT=$PROJECT SECRETS_MODE=sm LISA_FIRESTORE=1 MAX_INSTANCES=3 \
 | Apple web Services ID | Apple Developer portal | 见 RUNBOOK_ACCOUNTS_LAUNCH §B8b；域名验证 cloud.meetlisa.ai |
 | Turnstile widget | Cloudflare dash → Turnstile | hostname = cloud.meetlisa.ai；site key/secret 即两个 `LISA_TURNSTILE_*` |
 | Resend 域名 | Resend dash | `meetlisa.ai` 已验证（B8a）；确认 SPF/DKIM 仍绿 |
-| Stripe webhook | Stripe dash | endpoint `https://cloud.meetlisa.ai/api/billing/stripe/webhook`，事件 checkout.session.completed + checkout.session.async_payment_succeeded + charge.refunded（部分退款只记录、不自动回收，见 §7.5） |
+| Stripe webhook | Stripe dash | endpoint `https://cloud.meetlisa.ai/api/billing/stripe/webhook`，事件 checkout.session.completed + checkout.session.async_payment_succeeded + charge.refunded + refund.updated + refund.failed（部分退款只记录、不自动回收，见 §7.5；退款失败与稳定币见 §7.6） |
 
 ## 4. 域名 `cloud.meetlisa.ai`
 
@@ -284,6 +284,47 @@ jq '.paidMicroUSD -= 4200' $H/balance.json > $H/balance.next && mv $H/balance.ne
 gcloud storage cp -r gs://$PROJECT-lisa-cloud-data/analytics ./funnel
 lisa billing funnel --dir ./funnel --days 30
 ```
+
+### 7.6 Stripe 退款与稳定币
+
+依据：[Web3 与加密货币支付接入方案](PLAN_WEB3_PAYMENTS_2026-12-22.md)第 4 节。
+
+**webhook 的约定**：返回 200 表示"已处理或与 LISA 无关"；没能确定结果就返回 500，Stripe 会在三天内反复重投。所以看到 `[stripe] webhook handling failed` 时先查原因，不要急着手工改余额，重投会自己补上。
+
+**退款失败**（`refund.failed`）：钱没有退到用户手里，但额度可能已经扣回。系统会打一条 error 日志 `[stripe] refund failed and needs manual settlement`，并在运营后台建一张高优先级工单，**不会自动改余额**。在 Stripe 后台核实后二选一：换一种方式退款，或在用户详情里补偿额度，然后关掉工单。
+
+**补回以前漏扣的退款**（只需在本次修复上线后做一次）：旧版本在反查 Stripe 失败时会把退款当成"不是我们的"丢掉，钱退了而额度没扣。
+
+1. 找出被丢掉的退款。日志默认只保留 30 天，更早的要在 Stripe 后台按"已退款"逐笔核对运营后台的交易状态：
+
+```bash
+gcloud logging read 'resource.labels.service_name="lisa-cloud" AND "refund for unknown payment"' \
+  --project "$PROJECT" --freshness=30d --format='value(timestamp,textPayload,jsonPayload.message)'
+```
+
+2. 在 Stripe 后台打开对应的 `charge.refunded` 事件，点 Resend（15 天以内）；更早的用 CLI（30 天以内）：
+
+```bash
+stripe events resend evt_XXX --webhook-endpoint=we_XXX
+```
+
+3. 到运营后台确认该交易变成"已退款"。重发是安全的：同一笔只会扣一次。超过 30 天的由运营手工扣减。
+
+**启用稳定币**，按顺序做，前一步没完成不要做下一步：
+
+1. 部署包含本节代码的版本，**先不设** `LISA_STRIPE_STABLECOIN`。
+2. 在上面的 webhook 里加上 `refund.updated` 和 `refund.failed`。
+3. 在沙箱里走完方案 §4.7 的验收。
+4. 在 Stripe Dashboard 申请 "Stablecoins and Crypto"，如实说明卖的是卖方自己维护的预付 AI 额度。
+5. 用 Payment method rules 按国家隐藏稳定币，至少包含中国大陆，其余按法律顾问给出的清单。
+6. 设 `LISA_STRIPE_STABLECOIN=1` 重新部署，买一笔最小的包并全额退款。
+7. 需要时再更新英文价格页。中文页面不宣传。
+
+**关闭稳定币**：去掉 `LISA_STRIPE_STABLECOIN` 重新部署，再到 Dashboard 停用。不要动 webhook：已付款的会话仍要入账和退款。
+
+**稳定币退款前**先看 Stripe 可用余额是否够；退款以稳定币退回付款的钱包。用户要求退到另一个钱包时一律拒绝，这等于替别人转移资金。
+
+**付款方式记录**在 Firestore `lisa-payment-details/{transactionId}`（文件模式为全局 home 的 `payment-details.json`），只有方式、币种、网络和退款状态，不含钱包地址和交易哈希。缺失不影响余额，重发付款事件即可补上。
 
 ## 8. 急停开关（记住这三个）
 

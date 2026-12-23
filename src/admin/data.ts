@@ -13,6 +13,8 @@ import {
   TIER2_WINDOW,
 } from "../billing/quota.js";
 import { listPaymentTransactions } from "../billing/iap.js";
+import { listPaymentDetails, type PaymentDetails } from "../billing/payment-details.js";
+import { stripeConfig } from "../billing/stripe.js";
 import { readAdminState, roleFor } from "./store.js";
 import { PRICES_VERSION, explicitPriceForModel, normalizeModelId } from "../billing/prices.js";
 import { firestoreEnabled } from "../cloud/firestore.js";
@@ -79,6 +81,11 @@ export async function consoleSnapshot(days: number, now = Date.now()) {
   const warnings: string[] = paymentPage.truncated
     ? ["交易列表已达上限；当前总额为已读取记录合计"]
     : [];
+  // Descriptive only: the console must still open when these cannot be read.
+  const paymentDetails = await listPaymentDetails().catch(() => {
+    warnings.push("付款方式明细暂不可读，不影响金额");
+    return new Map<string, PaymentDetails>();
+  });
   const dayMs = 86400000,
     since = Math.floor(now / dayMs) * dayMs - (days - 1) * dayMs;
   const today = Math.floor(now / dayMs) * dayMs;
@@ -339,7 +346,17 @@ export async function consoleSnapshot(days: number, now = Date.now()) {
   for (const d of daily) d.active = activeDays.get(d.day)?.size ?? 0;
   const payments = paymentPage.rows
     .filter((p) => p.at >= since && p.at <= now)
-    .map((p) => ({ ...p, channel: paymentChannel(p.transactionId) }));
+    .map((p) => {
+      const how = paymentDetails.get(p.transactionId);
+      return {
+        ...p,
+        channel: paymentChannel(p.transactionId),
+        method: how?.method ?? null,
+        token: how?.token ?? null,
+        network: how?.network ?? null,
+        refundState: how?.refundState ?? null,
+      };
+    });
   for (const p of payments) {
     if (p.status !== "credited" || !["apple", "stripe"].includes(p.channel)) continue;
     const day = dayMap.get(new Date(p.at).toISOString().slice(0, 10));
@@ -493,6 +510,7 @@ export async function consoleSnapshot(days: number, now = Date.now()) {
       rpm: Number(process.env.LISA_RPM_LIMIT ?? 20),
       billingKill: process.env.LISA_BILLING_KILL === "1",
       stripe: !!process.env.STRIPE_SECRET_KEY,
+      stripeStablecoin: !!stripeConfig().secretKey && !!stripeConfig().stablecoin,
       google: !!process.env.LISA_GOOGLE_WEB_CLIENT_ID,
       apple: process.env.LISA_CLOUD_APPLE_SIGNIN === "1",
       email: !!process.env.RESEND_API_KEY,

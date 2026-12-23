@@ -134,6 +134,11 @@ export const HOME_ENTRIES: Readonly<Record<string, HomeEntryCoverage>> = {
   "billing-global.json": { forget: "no_user_text", what: "global spend counters" },
   "iap-transactions.json": { forget: "no_user_text", what: "in-app purchase transaction ids" },
   "iap-transactions.lock": { forget: "no_user_text", what: "lock" },
+  "payment-details.json": {
+    forget: "no_user_text",
+    what: "how each web purchase was paid (method, token, network) and its refund state",
+  },
+  "payment-details.lock": { forget: "no_user_text", what: "lock" },
   "welcome-grants.json": {
     forget: "no_user_text",
     what: "one-way hashes of sign-in identities that have had the welcome credit",

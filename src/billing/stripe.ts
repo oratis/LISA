@@ -14,24 +14,33 @@
  * (`stripe-<sessionId>`), so replays and cross-account double-credits are
  * impossible by construction. A FULL `charge.refunded` claws the pack back via
  * a session lookup; a partial refund is reported for an operator to settle,
- * never clawed back in full.
+ * never clawed back in full. Events are applied in stripe-webhook.ts.
+ *
+ * Stablecoins (docs/PLAN_WEB3_PAYMENTS_2026-12-22.md): Checkout picks payment
+ * methods from the Stripe Dashboard, so turning crypto on there would show it
+ * at once. Every session therefore excludes it until LISA_STRIPE_STABLECOIN=1.
  *
  * Zero deps: Checkout sessions via form-encoded REST; webhook signatures are
  * HMAC-SHA256 over `${t}.${payload}` (Stripe-Signature v1 scheme).
  *
- * Env: STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET.
+ * Env: STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET, LISA_STRIPE_STABLECOIN.
  */
 import crypto from "node:crypto";
+import { logError } from "../log.js";
+import type { PaymentMethodDetails, RefundState } from "./payment-details.js";
 
 export interface StripeConfig {
   secretKey: string | null;
   webhookSecret: string | null;
+  /** Offer stablecoins at Checkout. Off unless LISA_STRIPE_STABLECOIN=1. */
+  stablecoin?: boolean;
 }
 
 export function stripeConfig(env: Record<string, string | undefined> = process.env): StripeConfig {
   return {
     secretKey: env.STRIPE_SECRET_KEY?.trim() || null,
     webhookSecret: env.STRIPE_WEBHOOK_SECRET?.trim() || null,
+    stablecoin: env.LISA_STRIPE_STABLECOIN?.trim() === "1",
   };
 }
 
@@ -44,6 +53,18 @@ export const STRIPE_PACKS: Record<
   "10": { usdCents: 999, faceMicroUSD: 10_500_000, name: "LISA Credits — $10.50 (+5%)" },
   "20": { usdCents: 1999, faceMicroUSD: 22_000_000, name: "LISA Credits — $22.00 (+10%)" },
 };
+
+const EXCLUDE_CRYPTO = "excluded_payment_method_types[0]";
+
+/** Did Stripe refuse the request because of the exclusion parameter? */
+function rejectsExclusion(errorBody: string): boolean {
+  try {
+    const { error } = JSON.parse(errorBody) as { error?: { param?: unknown } };
+    return typeof error?.param === "string" && error.param.startsWith("excluded_payment_method");
+  } catch {
+    return false;
+  }
+}
 
 /**
  * Create a hosted Checkout session for `uid`/`pack`. Returns the redirect URL.
@@ -70,19 +91,33 @@ export async function createCheckoutSession(
     "line_items[0][price_data][unit_amount]": String(p.usdCents),
     "line_items[0][price_data][product_data][name]": p.name,
   });
-  const res = await fetchFn("https://api.stripe.com/v1/checkout/sessions", {
-    method: "POST",
-    headers: {
-      authorization: `Bearer ${cfg.secretKey}`,
-      "content-type": "application/x-www-form-urlencoded",
-    },
-    body: form.toString(),
-  });
+  if (!cfg.stablecoin) form.set(EXCLUDE_CRYPTO, "crypto");
+  const create = (): Promise<Response> =>
+    fetchFn("https://api.stripe.com/v1/checkout/sessions", {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${cfg.secretKey}`,
+        "content-type": "application/x-www-form-urlencoded",
+      },
+      body: form.toString(),
+    });
+  let res = await create();
   if (!res.ok) {
-    console.error(
-      `[stripe] checkout create failed (${res.status}): ${(await res.text()).slice(0, 200)}`,
-    );
-    return null;
+    let detail = await res.text();
+    if (res.status === 400 && form.has(EXCLUDE_CRYPTO) && rejectsExclusion(detail)) {
+      // An account on an old API version may not know the exclusion. Dropping
+      // it could show crypto, and giving up would stop card top-ups, so name
+      // cards as the only method instead.
+      logError("[stripe] this account's API version rejects the crypto exclusion; cards only");
+      form.delete(EXCLUDE_CRYPTO);
+      form.set("payment_method_types[0]", "card");
+      res = await create();
+      if (!res.ok) detail = await res.text();
+    }
+    if (!res.ok) {
+      console.error(`[stripe] checkout create failed (${res.status}): ${detail.slice(0, 200)}`);
+      return null;
+    }
   }
   const body = (await res.json()) as { id?: string; url?: string };
   if (!body.id || !body.url) return null;
@@ -126,15 +161,32 @@ export function verifyStripeSignature(
 
 /** The bits of a webhook event we act on. */
 export interface StripeEventSummary {
-  kind: "credit" | "refund" | "partial_refund" | "ignore";
-  /** checkout session id (credit) or payment_intent id (refund). */
+  kind: "credit" | "refund" | "partial_refund" | "refund_update" | "ignore";
+  /** checkout session id (credit) or payment_intent id (refunds). */
   id: string;
   uid?: string;
   pack?: string;
+  /** Credit: the payment behind the session, to look up how it was paid. */
+  paymentIntent?: string;
   /** Partial refund: cents refunded so far, of the charge's `amount`. */
   refundedCents?: number;
   amountCents?: number;
+  /** Refund update: which refund, and where it stands (`refundedCents` = its amount). */
+  refundId?: string;
+  refundState?: RefundState;
 }
+
+/**
+ * Stripe's refund status → ours. A cancelled refund is a failed one here: the
+ * money went back to our balance, not to the customer.
+ */
+const REFUND_STATES: Record<string, RefundState> = {
+  pending: "pending",
+  requires_action: "pending",
+  succeeded: "succeeded",
+  failed: "failed",
+  canceled: "failed",
+};
 
 /** Classify a parsed webhook event (pure). */
 export function classifyStripeEvent(evt: Record<string, unknown>): StripeEventSummary {
@@ -156,6 +208,22 @@ export function classifyStripeEvent(evt: Record<string, unknown>): StripeEventSu
       id: String(object.id ?? ""),
       uid: typeof meta.uid === "string" ? meta.uid : undefined,
       pack: typeof meta.pack === "string" ? meta.pack : undefined,
+      ...(typeof object.payment_intent === "string"
+        ? { paymentIntent: object.payment_intent }
+        : {}),
+    };
+  }
+  if (type === "refund.updated" || type === "refund.failed") {
+    const status = String(object.status ?? "");
+    const state = type === "refund.failed" ? "failed" : REFUND_STATES[status];
+    if (!state || typeof object.id !== "string" || typeof object.payment_intent !== "string")
+      return { kind: "ignore", id: "" };
+    return {
+      kind: "refund_update",
+      id: object.payment_intent,
+      refundId: object.id,
+      refundState: state,
+      ...(typeof object.amount === "number" ? { refundedCents: object.amount } : {}),
     };
   }
   if (type === "charge.refunded") {
@@ -172,18 +240,86 @@ export function classifyStripeEvent(evt: Record<string, unknown>): StripeEventSu
   return { kind: "ignore", id: "" };
 }
 
-/** Find the checkout session id behind a payment_intent (refund clawback). */
-export async function sessionIdForPaymentIntent(
+/** The Checkout session behind a payment, with the metadata we put on it. */
+export interface StripeSessionRef {
+  id: string;
+  uid?: string;
+  pack?: string;
+}
+
+/**
+ * GET a Stripe list. Throws unless Stripe answered it: callers act on "there is
+ * none", so an outage, a bad key or a garbled reply must never look like that.
+ */
+async function stripeList(
+  path: string,
+  cfg: StripeConfig,
+  fetchFn: typeof fetch,
+  timeoutMs: number,
+): Promise<Array<Record<string, unknown>>> {
+  if (!cfg.secretKey) throw new Error("Stripe lookup needs STRIPE_SECRET_KEY");
+  const res = await fetchFn(`https://api.stripe.com/v1/${path}`, {
+    headers: { authorization: `Bearer ${cfg.secretKey}` },
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+  if (!res.ok) throw new Error(`Stripe lookup failed (HTTP ${res.status})`);
+  const body = (await res.json()) as { data?: unknown };
+  if (!Array.isArray(body?.data)) throw new Error("Stripe lookup returned no list");
+  return body.data as Array<Record<string, unknown>>;
+}
+
+/**
+ * Find the Checkout session behind a payment_intent. Null means Stripe
+ * confirmed there is none; not being able to ask throws.
+ */
+export async function sessionForPaymentIntent(
   paymentIntent: string,
   cfg: StripeConfig = stripeConfig(),
   fetchFn: typeof fetch = fetch,
-): Promise<string | null> {
-  if (!cfg.secretKey || !paymentIntent) return null;
-  const res = await fetchFn(
-    `https://api.stripe.com/v1/checkout/sessions?payment_intent=${encodeURIComponent(paymentIntent)}&limit=1`,
-    { headers: { authorization: `Bearer ${cfg.secretKey}` } },
+): Promise<StripeSessionRef | null> {
+  const [session] = await stripeList(
+    `checkout/sessions?payment_intent=${encodeURIComponent(paymentIntent)}&limit=1`,
+    cfg,
+    fetchFn,
+    10_000,
   );
-  if (!res.ok) return null;
-  const body = (await res.json()) as { data?: Array<{ id?: string }> };
-  return body.data?.[0]?.id ?? null;
+  if (!session) return null;
+  if (typeof session.id !== "string" || !session.id)
+    throw new Error("Stripe lookup returned a session without an id");
+  const meta = (session.metadata ?? {}) as Record<string, unknown>;
+  return {
+    id: session.id,
+    ...(typeof meta.uid === "string" ? { uid: meta.uid } : {}),
+    ...(typeof meta.pack === "string" ? { pack: meta.pack } : {}),
+  };
+}
+
+/** Provider labels only (`usdc`, `base`); anything else is dropped. */
+function label(value: unknown): string | undefined {
+  return typeof value === "string" && /^[a-z0-9_]{1,32}$/.test(value) ? value : undefined;
+}
+
+/**
+ * How a payment was made. The charge also carries the payer's wallet address
+ * and the transaction hash; only the method, token and network leave here.
+ */
+export async function paymentMethodForIntent(
+  paymentIntent: string,
+  cfg: StripeConfig = stripeConfig(),
+  fetchFn: typeof fetch = fetch,
+): Promise<PaymentMethodDetails | null> {
+  const charges = await stripeList(
+    `charges?payment_intent=${encodeURIComponent(paymentIntent)}&limit=10`,
+    cfg,
+    fetchFn,
+    5_000,
+  );
+  const details = charges.find((c) => c.paid === true)?.payment_method_details as
+    { type?: unknown; crypto?: { token_currency?: unknown; network?: unknown } } | null | undefined;
+  if (typeof details?.type !== "string") return null;
+  if (details.type === "card") return { method: "card" };
+  if (details.type !== "crypto") return { method: "other" };
+  const token = label(details.crypto?.token_currency);
+  const network = label(details.crypto?.network);
+  return { method: "stablecoin", ...(token ? { token } : {}), ...(network ? { network } : {}) };
 }
