@@ -148,7 +148,7 @@ import Base from "../layouts/Base.astro";
           write them; no third-party analytics service or client SDK is involved, and nothing
           is collected from local or self-hosted installs. Deleting your account removes your
           balance and usage history; the pseudonymous event records stay as aggregate history,
-          purchase transaction records are kept so refunds and accounting still work, and a
+          purchase transaction records (including how you paid) are kept so refunds and accounting still work, and a
           one-way hash of your sign-in identity is kept so the one-time welcome credit is not
           issued again to the same person.
         </li>
@@ -160,6 +160,10 @@ import Base from "../layouts/Base.astro";
           function, such as an email address for a sign-in email, an account identifier
           for authentication, or transaction identifiers and purchase receipts for credits.
           We do not receive your full payment card details from Apple or Stripe.
+          Where Stripe offers payment by stablecoin and you choose it, Stripe and its
+          partners process your wallet address and the on-chain transaction, which is public
+          by nature. For web purchases we store how you paid (card, stablecoin or other),
+          the token and network if any, and the refund status. We do not store your wallet address.
         </li>
         <li>
           <strong>Operational data</strong> — service logs can include request IP addresses,

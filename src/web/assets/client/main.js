@@ -912,6 +912,9 @@ const LISA_STRINGS = {
     'kb.failed': 'Save failed',
     'err.request': '⚠ Request failed',
     'err.retry': '↻ Retry',
+    'err.addCredits': 'Add credits',
+    'err.quota_exhausted': 'Your free allowance is used up for now. Add credits to keep going, or wait for it to reset.',
+    'err.premium_requires_balance': 'This model needs credits on your account. Add credits or choose another model.',
     'conn.reconnecting': 'reconnecting…',
     'chat.waiting': '⋯ waiting for the backend',
     'copy': 'Copy',
@@ -1764,6 +1767,9 @@ const LISA_STRINGS = {
     'kb.failed': '保存失败',
     'err.request': '⚠ 请求出错',
     'err.retry': '↻ 重试',
+    'err.addCredits': '充值额度',
+    'err.quota_exhausted': '免费额度暂时用完了。可以充值后继续，或等额度重置。',
+    'err.premium_requires_balance': '这个模型需要账号里有充值额度。请充值，或换一个模型。',
     'conn.reconnecting': '重新连接…',
     'chat.waiting': '⋯ 正在等待后端',
     'copy': '复制',
@@ -4465,7 +4471,7 @@ function maybeOfferKbIngest(message) {
 // On failure, show the error detail with a retry button that re-runs the same
 // turn. Kept separate from send() so retry never re-appends the user's bubble
 // or re-reads the (already-cleared) attachment tray.
-function showError(detail, message, filesToSend, expression) {
+function showError(detail, message, filesToSend, expression, needsCredits) {
   const block = el('div', 'err-block', null);
   const head = document.createElement('div');
   head.className = 'err-head';
@@ -4487,7 +4493,30 @@ function showError(detail, message, filesToSend, expression) {
     runChat(message, filesToSend, expression);
   });
   block.appendChild(retry);
+  if (needsCredits) {
+    // Same tab on purpose: the Mac app keeps same-site links in its own window.
+    const topUp = document.createElement('a');
+    topUp.className = 'err-topup';
+    topUp.href = '/account';
+    topUp.textContent = tr('err.addCredits');
+    block.appendChild(topUp);
+  }
   log.scrollTop = log.scrollHeight;
+}
+
+// The refusals that buying credits fixes. `service_paused` is also a 402 and
+// must never send anyone to pay.
+const CREDIT_ERRORS = ['quota_exhausted', 'premium_requires_balance'];
+
+/** A refused /chat request as an Error worth showing, not the raw JSON body. */
+async function chatRefusal(res) {
+  const raw = await res.text();
+  let body = null;
+  try { body = JSON.parse(raw); } catch { /* not JSON: show it as it came */ }
+  const code = body && typeof body.error === 'string' ? body.error : '';
+  const needsCredits = res.status === 402 && CREDIT_ERRORS.includes(code);
+  const text = needsCredits ? tr('err.' + code) : (body && typeof body.message === 'string' && body.message) || raw;
+  return Object.assign(new Error(text || ('HTTP ' + res.status)), { needsCredits });
 }
 
 async function runChat(message, filesToSend, expression) {
@@ -4537,19 +4566,19 @@ async function runChat(message, filesToSend, expression) {
   // The agent emits an error event AND the server re-sends it from its turn
   // catch — dedupe so one failure renders exactly one error block.
   let errored = false;
-  const fail = (detail) => {
+  const fail = (detail, needsCredits) => {
     if (errored || gen !== chatGeneration) return;
     errored = true;
     hideReplyWait(waitRow);
     setChatStatus(tr('chat.failed'));
-    showError(detail, message, filesToSend, expression);
+    showError(detail, message, filesToSend, expression, needsCredits);
   };
   try {
     const res = await postComposer('/chat', {
       message, files: filesToSend, sessionId: sid, expressions: true, expression, controls: await composerControls?.forTurn(sid),
     });
     if (!res) return;
-    if (!res.ok) throw new Error(await res.text() || ('HTTP ' + res.status));
+    if (!res.ok) throw await chatRefusal(res);
     const reader = res.body.getReader();
     const decoder = new TextDecoder();
     let buf = '';
@@ -4629,7 +4658,7 @@ async function runChat(message, filesToSend, expression) {
       }
     }
   } catch (err) {
-    fail(err.message);
+    fail(err.message, err.needsCredits);
   } finally {
     // The turn is over one way or another — never let the 2s escalation fire
     // onto a finished (or failed) turn.
@@ -7622,6 +7651,11 @@ if ('serviceWorker' in navigator) {
         '<div style="display:flex;gap:10px;align-items:center"><button class="view-act" id="setKeySave">Save</button><span class="set-err" id="setKeyMsg"></span></div>' +
         '<div class="set-note">Saved on the machine running Lisa. Leave the key blank to keep your existing connection.</div></div>';
       html += '</div>';
+    }
+    if (edName === 'cloud') {
+      html += '<div class="view-sec-label">LISA account</div><div class="set-card">' +
+        '<div class="set-row"><div class="set-main"><div class="set-name">Allowance and credits</div><div class="set-sub">See what is left and add credits</div></div>' +
+        '<a class="set-chip" id="setAccount" href="/account">open</a></div></div>';
     }
     html += '<div class="view-sec-label">Automation</div><div class="set-card">';
     html += '<div class="set-row"><div class="set-main"><div class="set-name">Proactive mode</div><div class="set-sub">Let Lisa watch your agents, tasks and signals and act when you are away</div></div>' + sw('setProactiveToggle', proactiveOn, 'Proactive mode') + '</div>';

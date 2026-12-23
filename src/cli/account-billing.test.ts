@@ -37,4 +37,5 @@ test("the allowance line names the reset date, not just a time of day", async ()
   assert.ok(allowance.includes(new Date(resetAt).toLocaleString()), allowance);
   assert.ok(allowance.includes(new Date(resetAt).toLocaleDateString()), allowance);
   assert.ok(lines.some((line) => line.startsWith("welcome:") && line.includes("$2.00")));
+  assert.ok(lines.includes("add credits: https://cloud.example.com/account"), lines.join("\n"));
 });
