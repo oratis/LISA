@@ -89,10 +89,13 @@ function merge(
   }
   if (patch.refund) {
     const { id, state } = patch.refund;
+    // A failed refund stays visible even if another one is tried: an operator
+    // has to know that this payment once failed to go back.
     const stale =
-      current?.refundId === id &&
-      current.refundState !== undefined &&
-      REFUND_RANK[current.refundState] >= REFUND_RANK[state];
+      current?.refundState === "failed" ||
+      (current?.refundId === id &&
+        current.refundState !== undefined &&
+        REFUND_RANK[current.refundState] >= REFUND_RANK[state]);
     if (!stale) {
       next.refundId = id;
       next.refundState = state;

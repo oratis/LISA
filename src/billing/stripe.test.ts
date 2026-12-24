@@ -96,16 +96,25 @@ describe("checkout session creation", () => {
     assert.equal(bodies[1]!.get("payment_method_types[0]"), "card");
   });
 
-  test("any other refusal is not retried", async () => {
-    for (const reply of [
-      [400, { error: { param: "line_items", message: "bad" } }],
-      [500, { error: { param: "excluded_payment_method_types" } }],
-      [400, "not an object"],
-    ] as Array<[number, unknown]>) {
-      const { bodies, fetchFn } = stripeStub(reply, created);
-      assert.equal(await buy({}, fetchFn), null);
-      assert.equal(bodies.length, 1);
-    }
+  test("a refusal that names no parameter gets the same single retry", async () => {
+    const { bodies, fetchFn } = stripeStub([400, "not an object"], created);
+    assert.equal((await buy({}, fetchFn))?.id, "cs_1");
+    assert.equal(bodies[1]!.get("payment_method_types[0]"), "card");
+
+    const refused: [number, unknown] = [400, { error: { param: "line_items" } }];
+    const twice = stripeStub(refused, refused, created);
+    assert.equal(await buy({}, twice.fetchFn), null);
+    assert.equal(twice.bodies.length, 2);
+  });
+
+  test("an outage is not retried, and neither is a refusal without the exclusion", async () => {
+    const down = stripeStub([500, { error: {} }], created);
+    assert.equal(await buy({}, down.fetchFn), null);
+    assert.equal(down.bodies.length, 1);
+
+    const refused = stripeStub([400, { error: {} }], created);
+    assert.equal(await buy({ stablecoin: true }, refused.fetchFn), null);
+    assert.equal(refused.bodies.length, 1);
   });
 
   test("unknown pack or missing key → null, no network call", async () => {

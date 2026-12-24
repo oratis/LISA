@@ -116,9 +116,13 @@ beforeEach(() => {
   charges = { status: 200, body: { data: [cryptoCharge] } };
 });
 
-async function deliver(type: string, object: Record<string, unknown>): Promise<number> {
-  const raw = JSON.stringify({ type, data: { object } });
+async function deliver(
+  type: string,
+  object: Record<string, unknown>,
+  ageHours = 0,
+): Promise<number> {
   const t = Math.floor(Date.now() / 1000);
+  const raw = JSON.stringify({ type, created: t - ageHours * 3600, data: { object } });
   const v1 = crypto.createHmac("sha256", WEBHOOK_SECRET).update(`${t}.${raw}`).digest("hex");
   const res = await fetch(`${base}/api/billing/stripe/webhook`, {
     method: "POST",
@@ -135,19 +139,18 @@ const paid = () =>
     payment_intent: payment,
     metadata: { uid, pack: "5" },
   });
-const refunded = () =>
-  deliver("charge.refunded", {
-    payment_intent: payment,
-    amount: 499,
-    amount_refunded: 499,
-    refunded: true,
-  });
+const refunded = (ageHours = 0) =>
+  deliver(
+    "charge.refunded",
+    { payment_intent: payment, amount: 499, amount_refunded: 499, refunded: true },
+    ageHours,
+  );
 const refundEvent = (type: string, status: string, id = `re_${n}`) =>
   deliver(type, { id, payment_intent: payment, amount: 499, status });
 const balance = async () =>
   (await homeScope.run(homeForUid(uid), () => readBalance())).paidMicroUSD;
-const tickets = async () =>
-  (await readAdminState()).tickets.filter((t) => t.id === `stripe-refund-re_${n}`);
+const tickets = async (id = `stripe-refund-re_${n}`) =>
+  (await readAdminState()).tickets.filter((t) => t.id === id);
 
 test("a refund whose lookup fails is retried, then clawed back once", async () => {
   assert.equal(await paid(), 200);
@@ -172,6 +175,39 @@ test("a refund that overtakes its payment waits for the credit", async () => {
   assert.equal(await paid(), 200);
   assert.equal(await balance(), 5_000_000);
   assert.equal(await refunded(), 200);
+  assert.equal(await balance(), 0);
+});
+
+test("a refund whose credit never comes ends as one ticket, not endless failures", async () => {
+  const id = `stripe-refund-uncredited-${transactionId}`;
+  assert.equal(await refunded(23), 500);
+  assert.equal((await tickets(id)).length, 0);
+  assert.equal(await refunded(25), 200);
+  assert.equal(await refunded(30), 200);
+  assert.equal((await tickets(id)).length, 1);
+  assert.equal(await balance(), 0);
+});
+
+test("a dispute opens one ticket and leaves the balance alone", async () => {
+  assert.equal(await paid(), 200);
+  const dispute = { id: `dp_${n}`, payment_intent: payment, amount: 499 };
+  const found = sessions;
+  sessions = { status: 503, body: {} };
+  assert.equal(await deliver("charge.dispute.created", dispute), 500);
+  sessions = { status: 200, body: { data: [] } };
+  assert.equal(await deliver("charge.dispute.created", dispute), 200); // another product's
+  assert.equal((await tickets(`stripe-dispute-dp_${n}`)).length, 0);
+  sessions = found;
+  assert.equal(await deliver("charge.dispute.created", dispute), 200);
+  assert.equal(await deliver("charge.dispute.created", dispute), 200);
+  assert.equal((await tickets(`stripe-dispute-dp_${n}`)).length, 1);
+  assert.equal(await balance(), 5_000_000);
+});
+
+test("a payment for a pack we stopped selling is reported, not dropped", async () => {
+  const object = { id: session, payment_status: "paid", metadata: { uid, pack: "retired" } };
+  assert.equal(await deliver("checkout.session.completed", object), 200);
+  assert.equal((await tickets(`stripe-unknown-pack-${session}`)).length, 1);
   assert.equal(await balance(), 0);
 });
 
@@ -246,6 +282,23 @@ test("a failed refund opens one ticket and leaves the balance to an operator", a
   await new Promise((r) => setTimeout(r, 50)); // recordFunnel appends asynchronously
   const failures = readFunnel(funnelDir(), 0).filter((r) => r.event === "refund_failed");
   assert.equal(failures.length, 1);
+});
+
+test("a refund that failed stays marked failed when another one succeeds", async () => {
+  assert.equal(await paid(), 200);
+  assert.equal(await refundEvent("refund.failed", "failed"), 200);
+  assert.equal(await refundEvent("refund.updated", "succeeded", `re_second_${n}`), 200);
+  assert.equal((await readPaymentDetails(transactionId))?.refundState, "failed");
+});
+
+test("a refund refused over a dispute warns against paying twice", async () => {
+  assert.equal(await paid(), 200);
+  const failure_reason = "charge_for_pending_refund_disputed";
+  const object = { id: `re_${n}`, payment_intent: payment, status: "failed", failure_reason };
+  assert.equal(await deliver("refund.failed", object), 200);
+  const [ticket] = await tickets();
+  assert.match(ticket!.note, new RegExp(failure_reason));
+  assert.match(ticket!.note, /不要另外退款/);
 });
 
 test("a failed refund that cannot be looked up is retried, not dropped", async () => {

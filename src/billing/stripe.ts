@@ -56,16 +56,6 @@ export const STRIPE_PACKS: Record<
 
 const EXCLUDE_CRYPTO = "excluded_payment_method_types[0]";
 
-/** Did Stripe refuse the request because of the exclusion parameter? */
-function rejectsExclusion(errorBody: string): boolean {
-  try {
-    const { error } = JSON.parse(errorBody) as { error?: { param?: unknown } };
-    return typeof error?.param === "string" && error.param.startsWith("excluded_payment_method");
-  } catch {
-    return false;
-  }
-}
-
 /**
  * Create a hosted Checkout session for `uid`/`pack`. Returns the redirect URL.
  * Ad-hoc price_data — no dashboard products to maintain.
@@ -104,11 +94,12 @@ export async function createCheckoutSession(
   let res = await create();
   if (!res.ok) {
     let detail = await res.text();
-    if (res.status === 400 && form.has(EXCLUDE_CRYPTO) && rejectsExclusion(detail)) {
+    if (res.status === 400 && form.has(EXCLUDE_CRYPTO)) {
       // An account on an old API version may not know the exclusion. Dropping
       // it could show crypto, and giving up would stop card top-ups, so name
-      // cards as the only method instead.
-      logError("[stripe] this account's API version rejects the crypto exclusion; cards only");
+      // cards as the only method instead. Any 400 gets this one retry: Stripe
+      // does not always say which parameter it refused.
+      logError(`[stripe] checkout refused, retrying with cards only: ${detail.slice(0, 200)}`);
       form.delete(EXCLUDE_CRYPTO);
       form.set("payment_method_types[0]", "card");
       res = await create();
@@ -161,7 +152,7 @@ export function verifyStripeSignature(
 
 /** The bits of a webhook event we act on. */
 export interface StripeEventSummary {
-  kind: "credit" | "refund" | "partial_refund" | "refund_update" | "ignore";
+  kind: "credit" | "refund" | "partial_refund" | "refund_update" | "dispute" | "ignore";
   /** checkout session id (credit) or payment_intent id (refunds). */
   id: string;
   uid?: string;
@@ -174,6 +165,10 @@ export interface StripeEventSummary {
   /** Refund update: which refund, and where it stands (`refundedCents` = its amount). */
   refundId?: string;
   refundState?: RefundState;
+  /** Failed refund: why, in Stripe's words. */
+  failureReason?: string;
+  /** Dispute: which one (`refundedCents` = the disputed amount). */
+  disputeId?: string;
 }
 
 /**
@@ -223,6 +218,17 @@ export function classifyStripeEvent(evt: Record<string, unknown>): StripeEventSu
       id: object.payment_intent,
       refundId: object.id,
       refundState: state,
+      ...(typeof object.amount === "number" ? { refundedCents: object.amount } : {}),
+      ...(label(object.failure_reason) ? { failureReason: label(object.failure_reason) } : {}),
+    };
+  }
+  if (type === "charge.dispute.created") {
+    if (typeof object.id !== "string" || typeof object.payment_intent !== "string")
+      return { kind: "ignore", id: "" };
+    return {
+      kind: "dispute",
+      id: object.payment_intent,
+      disputeId: object.id,
       ...(typeof object.amount === "number" ? { refundedCents: object.amount } : {}),
     };
   }
@@ -296,7 +302,7 @@ export async function sessionForPaymentIntent(
 
 /** Provider labels only (`usdc`, `base`); anything else is dropped. */
 function label(value: unknown): string | undefined {
-  return typeof value === "string" && /^[a-z0-9_]{1,32}$/.test(value) ? value : undefined;
+  return typeof value === "string" && /^[a-z0-9_]{1,64}$/.test(value) ? value : undefined;
 }
 
 /**

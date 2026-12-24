@@ -10,7 +10,7 @@
  * used to return the money while the credit stayed on the balance.
  */
 import { logError, logInfo, logWarn, redactId } from "../log.js";
-import { appendAudit, consoleEnabled, mutateAdminState } from "../admin/store.js";
+import { openSystemTicket } from "../admin/system-ticket.js";
 import { recordFunnel } from "./funnel.js";
 import { creditExternalTransaction, IapError, refundTransaction } from "./iap.js";
 import { readPaymentDetails, recordPaymentDetails } from "./payment-details.js";
@@ -26,6 +26,13 @@ import {
 
 const transactionIdFor = (sessionId: string): string => `stripe-${sessionId}`;
 
+/**
+ * How long a refund may wait for its credit. Stripe disables an endpoint that
+ * keeps failing for days, which would lose every later payment, so one refund
+ * whose credit never comes must become a ticket well before that.
+ */
+const REFUND_WAIT_MS = 24 * 3_600_000;
+
 export async function applyStripeEvent(
   event: Record<string, unknown>,
   cfg: StripeConfig = stripeConfig(),
@@ -36,11 +43,11 @@ export async function applyStripeEvent(
     case "credit":
       return credit(summary, cfg, fetchFn);
     case "refund":
-      return clawBack(summary, cfg, fetchFn);
+      return clawBack(summary, eventAgeMs(event), cfg, fetchFn);
     case "partial_refund":
       // Clawing back the whole pack would take more than was refunded; a
       // partial refund is settled by an operator against the ledger.
-      if (!summary.id) return;
+      if (!summary.id || !(await transactionForPayment(summary.id, cfg, fetchFn))) return;
       recordFunnel("refund", { props: { source: "stripe", partial: true } });
       logError(
         `[stripe] partial refund needs manual settlement: ${summary.refundedCents} of ${summary.amountCents} cents on payment ${redactId(summary.id)}`,
@@ -48,9 +55,16 @@ export async function applyStripeEvent(
       return;
     case "refund_update":
       return refundProgress(summary, cfg, fetchFn);
+    case "dispute":
+      return reportDispute(summary, cfg, fetchFn);
     case "ignore":
       return;
   }
+}
+
+/** 0 when Stripe did not date the event, so an undated one is never given up on. */
+function eventAgeMs(event: Record<string, unknown>): number {
+  return typeof event.created === "number" ? Date.now() - event.created * 1000 : 0;
 }
 
 async function credit(
@@ -59,8 +73,19 @@ async function credit(
   fetchFn: typeof fetch,
 ): Promise<void> {
   const { uid, pack } = summary;
-  if (!uid || !pack || !Object.hasOwn(STRIPE_PACKS, pack)) return;
+  if (!uid || !pack) return;
   const transactionId = transactionIdFor(summary.id);
+  if (!Object.hasOwn(STRIPE_PACKS, pack)) {
+    // Our checkout, but a pack this build no longer sells: they paid, so say so.
+    await reportForSettlement({
+      id: `stripe-unknown-pack-${summary.id}`,
+      uid,
+      title: "Stripe 付款未入账：未知的充值包",
+      note: `交易 ${transactionId} 已付款，但充值包 ${pack} 已不再销售，系统没有入账。请核实后在用户详情里补偿额度，或在 Stripe 后台退款。`,
+      reason: "paid for an unknown pack",
+    });
+    return;
+  }
   let credited: number | null = null;
   try {
     credited = await creditExternalTransaction(
@@ -130,6 +155,7 @@ async function transactionForPayment(
 
 async function clawBack(
   summary: StripeEventSummary,
+  ageMs: number,
   cfg: StripeConfig,
   fetchFn: typeof fetch,
 ): Promise<void> {
@@ -142,7 +168,18 @@ async function clawBack(
   const undone = await refundTransaction(own.transactionId);
   // Our pack, but no credit yet: the refund overtook the payment event. Fail
   // so Stripe brings it back once the credit has landed.
-  if (!undone) throw new Error(`refund arrived before its credit (${redactId(summary.id)})`);
+  if (!undone) {
+    if (ageMs < REFUND_WAIT_MS)
+      throw new Error(`refund arrived before its credit (${redactId(summary.id)})`);
+    await reportForSettlement({
+      id: `stripe-refund-uncredited-${own.transactionId}`,
+      uid: own.uid,
+      title: "Stripe 已退款，但这笔付款从未入账",
+      note: `交易 ${own.transactionId} 已全额退款，系统里没有对应的入账，余额未变。如果之后又收到这笔付款的入账，需要手工扣回。请在 Stripe 后台查看付款事件为什么没有送达。`,
+      reason: "refund without a credit",
+    });
+    return;
+  }
   recordFunnel("refund", { uid: undone.uid, props: { source: "stripe", partial: false } });
   logInfo(`[stripe] refund: clawed back ${undone.microUSD} micro-USD from ${redactId(undone.uid)}`);
 }
@@ -157,7 +194,7 @@ async function refundProgress(
   const own = await transactionForPayment(id, cfg, fetchFn);
   if (!own) return;
   const { transactionId } = own;
-  if (refundState === "failed") await reportFailedRefund(own, refundId, summary.refundedCents);
+  if (refundState === "failed") await reportFailedRefund(own, refundId, summary);
   try {
     await recordPaymentDetails(transactionId, { refund: { id: refundId, state: refundState } });
   } catch (e) {
@@ -168,53 +205,70 @@ async function refundProgress(
 }
 
 /**
+ * Money only an operator can settle: a ticket, and an error log for deployments
+ * without the console. The ticket id comes from the Stripe object, so a
+ * redelivery cannot open a second. Never touches a balance.
+ */
+async function reportForSettlement(ticket: {
+  id: string;
+  uid: string;
+  title: string;
+  note: string;
+  reason: string;
+}): Promise<boolean> {
+  const isNew = await openSystemTicket({ ...ticket, actor: "system:stripe" });
+  if (isNew) logError(`[stripe] needs manual settlement: ${ticket.reason} (${ticket.id})`);
+  return isNew;
+}
+
+const dollars = (cents: number | undefined): string =>
+  cents === undefined ? "" : `，金额 $${(cents / 100).toFixed(2)}`;
+
+/**
  * The customer did not get their money, but `charge.refunded` may already have
  * clawed the credit back. Which way to make them whole — refund again another
- * way, or restore the credit — is an operator's decision, so this opens a
- * console ticket and never touches the balance.
- *
- * The ticket id comes from the refund id, so a redelivery cannot open a second.
+ * way, or restore the credit — is an operator's decision.
  */
 async function reportFailedRefund(
   { transactionId, uid }: OwnTransaction,
   refundId: string,
-  cents: number | undefined,
+  { refundedCents, failureReason }: StripeEventSummary,
 ): Promise<void> {
-  const ticketId = `stripe-refund-${refundId}`;
-  let isNew = true;
-  if (consoleEnabled()) {
-    isNew = await mutateAdminState((state) => {
-      if (state.tickets.some((t) => t.id === ticketId)) return false;
-      const at = Date.now();
-      state.tickets = [
-        ...state.tickets,
-        {
-          id: ticketId,
-          uid,
-          title: "Stripe 退款失败，需要人工处理",
-          note:
-            `交易 ${transactionId}，退款 ${refundId}` +
-            (cents === undefined ? "" : `，金额 $${(cents / 100).toFixed(2)}`) +
-            "。用户没有收到退款，但额度可能已经扣回。请在 Stripe 后台核实后，换一种方式退款，或在用户详情里补偿额度。",
-          status: "open",
-          priority: "high",
-          assignee: "",
-          createdAt: at,
-          updatedAt: at,
-        },
-      ];
-      appendAudit(state, {
-        actor: "system:stripe",
-        action: "ticket",
-        target: ticketId,
-        reason: "refund failed",
-      });
-      return true;
-    });
-  }
-  if (!isNew) return;
-  recordFunnel("refund_failed", { props: { source: "stripe" } });
-  logError(
-    `[stripe] refund failed and needs manual settlement: refund ${redactId(refundId)} on ${redactId(transactionId)}`,
-  );
+  const disputed = failureReason === "charge_for_pending_refund_disputed";
+  const isNew = await reportForSettlement({
+    id: `stripe-refund-${refundId}`,
+    uid,
+    title: "Stripe 退款失败，需要人工处理",
+    note:
+      `交易 ${transactionId}，退款 ${refundId}${dollars(refundedCents)}` +
+      (failureReason ? `，原因 ${failureReason}` : "") +
+      "。用户没有收到退款，但额度可能已经扣回。" +
+      (disputed
+        ? "这笔付款正在争议中：只在 Stripe 后台处理争议，不要另外退款，否则会付两次。"
+        : "请在 Stripe 后台核实后二选一：换一种方式退款，或在用户详情里补偿额度。补偿后不要再退款，系统不会再次扣回。"),
+    reason: "refund failed",
+  });
+  if (isNew) recordFunnel("refund_failed", { props: { source: "stripe" } });
+}
+
+/**
+ * A chargeback takes the money but leaves the credit. It can still be won, so
+ * the balance waits for an operator.
+ */
+async function reportDispute(
+  summary: StripeEventSummary,
+  cfg: StripeConfig,
+  fetchFn: typeof fetch,
+): Promise<void> {
+  const { id, disputeId, refundedCents } = summary;
+  if (!id || !disputeId) return;
+  const own = await transactionForPayment(id, cfg, fetchFn);
+  if (!own) return;
+  await reportForSettlement({
+    id: `stripe-dispute-${disputeId}`,
+    uid: own.uid,
+    title: "Stripe 付款被拒付，需要处理争议",
+    note: `交易 ${own.transactionId}，争议 ${disputeId}${dollars(refundedCents)}。款项已被暂扣，用户的额度没有变化。请在 Stripe 后台限期内回应；如果败诉，再决定是否暂停账户。不要另外退款。`,
+    reason: "payment disputed",
+  });
 }
