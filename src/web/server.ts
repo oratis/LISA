@@ -162,6 +162,7 @@ import { funnelRouteFor, recordFunnel, recordFunnelOutcome } from "../billing/fu
 import { stripeConfig, verifyStripeSignature, createCheckoutSession } from "../billing/stripe.js";
 import { applyStripeEvent } from "../billing/stripe-webhook.js";
 import {
+  findWalletQuote,
   formatUnits,
   pokeWalletPayments,
   startWalletSettler,
@@ -3498,8 +3499,8 @@ export async function startWebServer(opts: WebServerOptions): Promise<http.Serve
       return;
     }
 
-    // Pay from a wallet (wallet-pay.ts). `quote` returns this account's own
-    // amount; `check` is the same answer after looking for new payments.
+    // Pay from a wallet (wallet-pay.ts). `quote` gives this account its own
+    // amount; `check` looks for new payments and only ever reads it back.
     if (
       req.method === "POST" &&
       (url === "/api/billing/wallet/quote" || url === "/api/billing/wallet/check")
@@ -3514,9 +3515,17 @@ export async function startWebServer(opts: WebServerOptions): Promise<http.Serve
       const body = await readJsonBody(req, res);
       if (!body) return; // 413 already sent
       try {
-        if (url.endsWith("/check")) await pokeWalletPayments();
-        const quote = await walletQuote(accountUid, String(body.pack ?? ""));
-        if (!quote) return reply(400, { error: "unknown_pack" });
+        const pack = String(body.pack ?? "");
+        const isCheck = url.endsWith("/check");
+        if (isCheck) await pokeWalletPayments(5_000);
+        // Amounts are limited and kept for a year, so not for throwaway sign-ups.
+        else if (!(await getAccount(accountUid))?.verified)
+          return reply(403, { error: "verified_account_required" });
+        const quote = await (isCheck
+          ? findWalletQuote(accountUid, pack)
+          : walletQuote(accountUid, pack));
+        if (!quote)
+          return reply(isCheck ? 404 : 400, { error: isCheck ? "no_quote" : "unknown_pack" });
         return reply(200, {
           pack: quote.pack,
           amount: formatUnits(quote.units),

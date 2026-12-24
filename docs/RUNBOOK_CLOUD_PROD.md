@@ -51,12 +51,14 @@ PROJECT=$PROJECT SECRETS_MODE=sm LISA_FIRESTORE=1 MAX_INSTANCES=3 \
   LISA_WEB_TOKEN=… ZHIPU_API_KEY=… ANTHROPIC_API_KEY=… \
   RESEND_API_KEY=… LISA_MAIL_FROM='LISA <no-reply@meetlisa.ai>' \
   STRIPE_SECRET_KEY=… STRIPE_WEBHOOK_SECRET=… \
+  LISA_XLAYER_ADDRESS=… \
   LISA_CLOUD_APPLE_SIGNIN=1 LISA_CLOUD_APPLE_WEB_SID=… \
   LISA_GOOGLE_WEB_CLIENT_ID=… LISA_GOOGLE_IOS_CLIENT_ID=… \
   LISA_TURNSTILE_SITE_KEY=… LISA_TURNSTILE_SECRET=… \
   deploy/deploy.sh
 ```
 
+- 脚本会**整体替换**环境变量：漏写哪一项，那项功能就随这次部署关闭，包括钱包收款（§7.7）。
 - `SECRETS_MODE=sm`：敏感值进 Secret Manager（每次部署推新版本），容器经
   `--set-secrets` 引用，控制台 env 页不再可见明文。
 - 部署脚本自带护栏：`MAX_INSTANCES>1` 必须配 `LISA_FIRESTORE=1`。
@@ -341,11 +343,17 @@ stripe events resend evt_XXX --webhook-endpoint=we_XXX
 
 **关闭**：去掉 `LISA_XLAYER_ADDRESS` 重新部署。关闭后不再扫描，**在途的付款也不会入账**；如果只是暂停收款，用后台的"充值"开关，它停止报价但继续入账。重新打开同一地址会从停下的区块接着扫。
 
-**换地址**：新地址从启用那一刻开始扫描。旧地址上迟到的转账不会入账，要人工处理。
+**换地址**：写成 `LISA_XLAYER_ADDRESS=新地址,旧地址`。用户只会看到第一个，两个地址上的付款都会入账；已打开的付款页会提示重新选包。如果直接删掉旧地址，之后转到那里的钱不会入账，也不会有工单。任何一个地址写错，整个功能保持关闭。
 
-**退款**：先从收款钱包转回**付款的那个钱包**，再点"标记已退款"。系统不会替你转账，也不会核对你是否真的转了。用户要求退到别的钱包时一律拒绝。付款来自交易所时，先向用户确认该地址能收款，否则退款可能丢失。
+**退款**：先从收款钱包转回**付款的那个钱包**，再点"标记已退款"。系统不会替你转账，也不会核对你是否真的转了。账号已注销时第一次点会报错，再点一次即可。用户要求退到别的钱包时一律拒绝。付款来自交易所时，先向用户确认该地址能收款，否则退款可能丢失。
 
 **工单"钱包收到一笔对不上账号的付款"**：多半是用户改了金额，或交易所从金额里扣了手续费。请用户提供交易哈希，并确认是从自己的账户发出的，再补偿额度或原路退回。链上记录是公开的，**只有交易哈希不能证明是本人付的**。
+
+**工单"钱包付款已收到，但无法入账"**：付款人明确，但该账号的余额记录损坏。修复后在用户详情里补偿额度，系统不会自动重试这一笔。
+
+**工单"有区块的转账太多，读不出来"**：多半是有人刷垃圾转账，系统已跳过那个区块。只有用户反映没到账时才需要去区块浏览器核对。
+
+**工单"钱包收款已停止入账超过 1 小时"**：先看最近的 `[wallet]` 日志。节点故障就换 `LISA_XLAYER_RPC`；存储故障先恢复存储。如果总是卡在同一个区块，先在区块浏览器核对该区块里有没有付款，再把 Firestore `lisa-wallet-scan/{小写 0x 地址}` 的 `block` 改成那个区块号，系统会从下一块继续。
 
 **日志**：`[wallet] payments not read, will retry` 是节点或存储暂时不可用，会自动重试；`[wallet] N blocks still to read` 长时间不下降时检查节点。默认用 OKX 的两个公共节点，可用 `LISA_XLAYER_RPC=https://a,https://b` 替换。
 

@@ -7,7 +7,8 @@
  * derived from L1, so a credit is never based on a block the sequencer can
  * still take back. It costs the customer about four minutes.
  *
- * Env: LISA_XLAYER_ADDRESS (0x… or OKX's XKO… spelling of the same account),
+ * Env: LISA_XLAYER_ADDRESS (0x… or OKX's XKO… spelling of the same account;
+ * after a change of wallet, `new,old` keeps watching the old one), and
  * LISA_XLAYER_RPC (optional, comma-separated node URLs).
  */
 
@@ -33,8 +34,10 @@ const TRANSFER_TOPIC = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a
 const RPC_TIMEOUT_MS = 10_000;
 
 export interface XLayerConfig {
-  /** Lower-case 0x address, or null when wallet payments are off. */
+  /** Where to pay, as a lower-case 0x address; null when wallet payments are off. */
   address: string | null;
+  /** Every address whose transfers are credited: `address` and earlier ones. */
+  watched: string[];
   rpc: string[];
 }
 
@@ -49,8 +52,13 @@ export function xlayerConfig(env: Record<string, string | undefined> = process.e
     .split(",")
     .map((url) => url.trim())
     .filter((url) => url.startsWith("https://"));
+  // One bad entry turns the whole thing off: better no payments than a typo.
+  const parsed = (env.LISA_XLAYER_ADDRESS ?? "").split(",").map(parseWalletAddress);
+  const watched = parsed.filter((address) => address !== null);
+  const valid = watched.length === parsed.length;
   return {
-    address: parseWalletAddress(env.LISA_XLAYER_ADDRESS ?? ""),
+    address: valid ? watched[0]! : null,
+    watched: valid ? [...new Set(watched)] : [],
     rpc: rpc.length ? rpc : DEFAULT_RPC,
   };
 }
@@ -71,6 +79,23 @@ export interface XLayerNode {
   blockTimeMs(block: number): Promise<number>;
 }
 
+/**
+ * The node took the query and gave no result. For a log query that mostly
+ * means the range holds more than it will return, or can return in time.
+ */
+export class NodeRefusal extends Error {
+  constructor(
+    method: string,
+    public readonly reason: string,
+  ) {
+    super(`X Layer node refused ${method}: ${reason.slice(0, 120)}`);
+    this.name = "NodeRefusal";
+  }
+  get tooLarge(): boolean {
+    return /max results|too large|response size/i.test(this.reason);
+  }
+}
+
 const hex = (n: number): string => `0x${n.toString(16)}`;
 
 function quantity(value: unknown, what: string): number {
@@ -79,19 +104,39 @@ function quantity(value: unknown, what: string): number {
   return n;
 }
 
+type Answer = { result?: unknown; error?: { message?: unknown } } | null;
+function parseAnswer(text: string): Answer {
+  try {
+    return JSON.parse(text) as Answer;
+  } catch {
+    return null;
+  }
+}
+
 function nodeAt(url: string, fetchFn: typeof fetch): XLayerNode & { chainId(): Promise<number> } {
   const call = async (method: string, params: unknown[]): Promise<unknown> => {
-    const res = await fetchFn(url, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
-      signal: AbortSignal.timeout(RPC_TIMEOUT_MS),
-    });
-    if (!res.ok) throw new Error(`X Layer node failed ${method} (HTTP ${res.status})`);
-    const body = (await res.json()) as { result?: unknown; error?: { code?: unknown } };
+    let status: number;
+    let text: string;
+    try {
+      const res = await fetchFn(url, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+        signal: AbortSignal.timeout(RPC_TIMEOUT_MS),
+      });
+      status = res.status;
+      text = await res.text();
+    } catch (err) {
+      if ((err as Error).name === "TimeoutError") throw new NodeRefusal(method, "timed out");
+      throw err;
+    }
+    if (status === 429) throw new Error(`X Layer node is busy (HTTP 429)`);
+    const body = parseAnswer(text);
+    if (status !== 200 || body?.error)
+      throw new NodeRefusal(method, String(body?.error?.message ?? `HTTP ${status}`));
     // "Nothing there" is an empty list, never a missing result.
-    if (body.error || body.result === undefined || body.result === null)
-      throw new Error(`X Layer node failed ${method} (code ${String(body.error?.code ?? "none")})`);
+    if (body?.result === undefined || body.result === null)
+      throw new Error(`X Layer node returned nothing for ${method}`);
     return body.result;
   };
   const block = async (tag: string): Promise<{ number?: unknown; timestamp?: unknown }> =>
@@ -155,7 +200,7 @@ function parseTransfer(
 /** Run `fn` against the first configured node that works from start to end. */
 export async function withXLayerNode<T>(
   cfg: XLayerConfig,
-  fn: (node: XLayerNode) => Promise<T>,
+  fn: (node: XLayerNode, isLast: boolean) => Promise<T>,
   fetchFn: typeof fetch = fetch,
 ): Promise<T> {
   let last: unknown = new Error("no X Layer node configured");
@@ -164,7 +209,7 @@ export async function withXLayerNode<T>(
       const node = nodeAt(url, fetchFn);
       const id = await node.chainId();
       if (id !== XLAYER_CHAIN_ID) throw new Error(`node is on chain ${id}, not X Layer`);
-      return await fn(node);
+      return await fn(node, url === cfg.rpc.at(-1));
     } catch (err) {
       last = err;
     }

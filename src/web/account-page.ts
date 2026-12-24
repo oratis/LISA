@@ -48,7 +48,8 @@ export const ACCOUNT_HTML = `<!doctype html>
   #wallet-panel code { display: block; overflow-wrap: anywhere; font-size: 14px; user-select: all; }
   #wallet-panel .copyrow { display: flex; align-items: center; gap: 10px; margin: 4px 0 12px; }
   #wallet-panel .copyrow code { flex: 1; }
-  #wallet-panel .copyrow button { width: auto; margin: 0; padding: 6px 12px; }
+  #wallet-panel .copyrow button { width: auto; margin: 0; padding: 6px 12px; align-items: center; }
+  #wallet-status { margin-top: 12px; }
   .ok { color: var(--page-success); font-size: 13px; margin-bottom: 10px; display: none; }
 </style>
 <script>${PAGE_APPEARANCE_JS}</script>
@@ -159,7 +160,8 @@ export const ACCOUNT_HTML = `<!doctype html>
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ pack }),
     }).catch(() => null);
-    return res && res.ok ? res.json().catch(() => null) : null;
+    const body = res && res.ok ? await res.json().catch(() => null) : null;
+    return { status: res ? res.status : 0, body };
   }
   function walletError(text) {
     $("wallet-error").textContent = text;
@@ -170,8 +172,15 @@ export const ACCOUNT_HTML = `<!doctype html>
     const watched = quote;
     polling = setInterval(async () => {
       if (document.hidden) return;
-      const now = await askWallet("check", watched.pack);
-      if (quote !== watched || !now || now.payments <= watched.payments) return;
+      const { status, body: now } = await askWallet("check", watched.pack);
+      if (quote !== watched) return;
+      if (status === 404 || (now && now.address !== watched.address)) {
+        clearInterval(polling);
+        $("wallet-panel").hidden = true;
+        walletError("These payment details are no longer valid. Do not send anything to the old address. Choose a pack again. If you have already paid and your credits do not arrive, contact support with the transaction hash.");
+        return;
+      }
+      if (!now || now.payments <= watched.payments) return;
       clearInterval(polling);
       $("wallet-status").textContent = "✓ Payment received. Your credits have been added.";
       refresh();
@@ -181,12 +190,16 @@ export const ACCOUNT_HTML = `<!doctype html>
     btn.addEventListener("click", async () => {
       walletError("");
       btn.disabled = true;
-      const next = await askWallet("quote", btn.dataset.walletPack);
+      const { status, body: next } = await askWallet("quote", btn.dataset.walletPack);
       btn.disabled = false;
       if (!next) {
         $("wallet-panel").hidden = true;
         clearInterval(polling);
-        walletError("Wallet payments are not available right now. Nothing has been charged. Try again in a moment.");
+        walletError(
+          status === 403
+            ? "Confirm your email address first: sign out, then sign in with an emailed code."
+            : "Wallet payments are not available right now. Nothing has been charged. Try again in a moment.",
+        );
         return;
       }
       quote = next;
@@ -195,6 +208,7 @@ export const ACCOUNT_HTML = `<!doctype html>
       $("wallet-status").textContent =
         "Waiting for your payment. It usually takes about five minutes to confirm.";
       $("wallet-send").hidden = !wallet;
+      $("wallet-send").disabled = false;
       $("wallet-send").querySelector("b").textContent = quote.amount + " " + quote.tokens[0].symbol;
       $("wallet-panel").hidden = false;
       watchPayment();
@@ -221,11 +235,12 @@ export const ACCOUNT_HTML = `<!doctype html>
       const data = "0xa9059cbb" + pad(address.slice(2)) + pad(BigInt(units).toString(16));
       await wallet.request({ method: "eth_sendTransaction", params: [{ from, to: tokens[0].contract, value: "0x0", data }] });
       $("wallet-status").textContent = "Payment sent. Waiting for the network to confirm it, about five minutes.";
+      return; // still disabled: a second click would pay again
     } catch (err) {
       walletError(
         err && err.code === 4001
           ? "You cancelled the payment in your wallet. Nothing was sent."
-          : "Your wallet did not send the payment. Check that it is on X Layer and holds enough " + tokens[0].symbol + ", or copy the amount and address instead.",
+          : "Your wallet reported a problem. Check its history before you try again: the payment may have gone out. It needs enough " + tokens[0].symbol + " on X Layer, and some OKB for the fee.",
       );
     }
     $("wallet-send").disabled = false;

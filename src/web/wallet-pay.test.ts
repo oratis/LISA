@@ -29,7 +29,7 @@ for (const name of ["LISA_FIRESTORE", "LISA_REVIEWER_SEED", "STRIPE_SECRET_KEY"]
   delete process.env[name];
 
 const { startWebServer } = await import("./server.js");
-const { ensureSeededAccount } = await import("./accounts.js");
+const { createEmailAccount, ensureSeededAccount } = await import("./accounts.js");
 const { loadOrCreateSessionSecret, mintSession } = await import("./sessions-auth.js");
 const { consoleSecret } = await import("../admin/http.js");
 const { mutateAdminState, readAdminState } = await import("../admin/store.js");
@@ -162,6 +162,21 @@ test("quote, pay, credit, refund", async () => {
   assert.equal(await balance(), 0);
   const { audit } = await readAdminState();
   assert.ok(audit.some((a) => a.action === "wallet_refund" && a.target === member.uid));
+});
+
+test("an unconfirmed sign-up takes no amount, and checking hands none out", async () => {
+  const fresh = await createEmailAccount("new@example.com", "wallet-test-password");
+  const token = mintSession(fresh.uid, loadOrCreateSessionSecret(), { sv: fresh.sessionVersion });
+  const refused = await post(
+    "/api/billing/wallet/quote",
+    { pack: "5" },
+    { authorization: `Bearer ${token}` },
+  );
+  assert.equal(refused.status, 403);
+  assert.equal(refused.body.error, "verified_account_required");
+  const unknown = await post("/api/billing/wallet/check", { pack: "20" });
+  assert.equal(unknown.status, 404);
+  assert.equal(unknown.body.error, "no_quote");
 });
 
 test("the operator's checkout switch stops new amounts, not credits on the way", async () => {

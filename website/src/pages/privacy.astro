@@ -164,7 +164,9 @@ import Base from "../layouts/Base.astro";
           partners process your wallet address and the on-chain transaction, which is public
           by nature. Where we offer payment straight from your own wallet, the
           transaction is on a public blockchain; we store its transaction hash, amount and
-          token with your purchase record to credit and refund it.
+          token with your purchase record to credit and refund it. To tell payments apart we
+          reserve a payment amount for your account when you choose a pack; it is unlinked
+          from you when you delete the account.
           For web purchases we store how you paid (card, stablecoin or other),
           the token and network if any, and the refund status. We do not store your wallet address.
         </li>

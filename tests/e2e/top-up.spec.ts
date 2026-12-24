@@ -88,8 +88,8 @@ test.describe("top-up entry points", () => {
 
   const quote = {
     pack: "5",
-    amount: "4.994210",
-    units: "4994210",
+    amount: "4.994213",
+    units: "4994213",
     address: `0x${"ab".repeat(20)}`,
     chainId: 196,
     tokens: [{ symbol: "USDC", contract: `0x${"cd".repeat(20)}` }],
@@ -109,7 +109,7 @@ test.describe("top-up entry points", () => {
       route.fulfill({ json: { ...quote, payments } }),
     );
     await page.locator('[data-wallet-pack="5"]').click();
-    await expect(page.locator("#wallet-amount")).toHaveText("4.994210");
+    await expect(page.locator("#wallet-amount")).toHaveText("4.994213");
     await expect(page.locator("#wallet-address")).toHaveText(quote.address);
     await expect(page.locator("#wallet-send")).toBeHidden(); // no wallet in this browser
 
@@ -148,6 +148,7 @@ test.describe("top-up entry points", () => {
     await expect(page.locator("#wallet-error")).toContainText("Nothing was sent");
     await page.locator("#wallet-send").click();
     await expect(page.locator("#wallet-status")).toContainText("Payment sent");
+    await expect(page.locator("#wallet-send")).toBeDisabled(); // a second click would pay twice
     const calls = await page.evaluate(
       () => (window as unknown as { calls: Array<{ method: string; params?: unknown[] }> }).calls,
     );
@@ -158,12 +159,37 @@ test.describe("top-up entry points", () => {
         from: `0x${"11".repeat(20)}`,
         to: quote.tokens[0]!.contract,
         value: "0x0",
-        data: `0xa9059cbb${"0".repeat(24)}${"ab".repeat(20)}${(4994210).toString(16).padStart(64, "0")}`,
+        data: `0xa9059cbb${"0".repeat(24)}${"ab".repeat(20)}${(4994213).toString(16).padStart(64, "0")}`,
       },
     ]);
     expect(calls.find((c) => c.method === "wallet_switchEthereumChain")?.params).toEqual([
       { chainId: "0xc4" },
     ]);
+  });
+
+  for (const [what, answer] of [
+    ["changes", { json: { ...quote, address: `0x${"ef".repeat(20)}` } }],
+    ["is switched off", { status: 404, json: { error: "wallet_not_configured" } }],
+  ] as const)
+    test(`an open page drops the old address when it ${what}`, async ({ page }) => {
+      await page.clock.install();
+      await account(page, { wallet: true });
+      await page.route("**/api/billing/wallet/quote", (route) => route.fulfill({ json: quote }));
+      await page.route("**/api/billing/wallet/check", (route) => route.fulfill(answer));
+      await page.locator('[data-wallet-pack="5"]').click();
+      await expect(page.locator("#wallet-panel")).toBeVisible();
+      await page.clock.runFor(16_000);
+      await expect(page.locator("#wallet-panel")).toBeHidden();
+      await expect(page.locator("#wallet-error")).toContainText("no longer valid");
+    });
+
+  test("an unconfirmed account is told to confirm its address", async ({ page }) => {
+    await account(page, { wallet: true });
+    await page.route("**/api/billing/wallet/quote", (route) =>
+      route.fulfill({ status: 403, json: { error: "verified_account_required" } }),
+    );
+    await page.locator('[data-wallet-pack="5"]').click();
+    await expect(page.locator("#wallet-error")).toContainText("Confirm your email");
   });
 
   test("no amount is shown when wallet payments are down", async ({ page }) => {

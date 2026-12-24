@@ -187,7 +187,12 @@ export async function setDoc(
     headers: b.headers,
     body: JSON.stringify({ writes: [write] }),
   });
-  if (!res.ok) throw new FirestoreError(res.status, `commit ${path} failed (${res.status})`);
+  if (res.ok) return;
+  // A version that moved on is FAILED_PRECONDITION, which Google's REST APIs
+  // send as a plain 400. Name it what callers retry on; other 400s are bugs.
+  const lost = res.status === 400 && (await res.text()).includes("FAILED_PRECONDITION");
+  const status = lost ? 412 : res.status;
+  throw new FirestoreError(status, `commit ${path} failed (${res.status})`);
 }
 
 export async function deleteDoc(path: string, fetchFn: typeof fetch = fetch): Promise<void> {
