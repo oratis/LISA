@@ -4,9 +4,18 @@ import assert from "node:assert/strict";
 process.env.LISA_FIRESTORE_PROJECT = "test-project";
 
 const {
-  toFsFields, fromFsFields, toFsValue, fromFsValue,
-  getDoc, setDoc, casUpdate, acquireLease, releaseLease, renewLease,
-  FirestoreError, _resetFirestoreCachesForTests,
+  toFsFields,
+  fromFsFields,
+  toFsValue,
+  fromFsValue,
+  getDoc,
+  setDoc,
+  casUpdate,
+  acquireLease,
+  releaseLease,
+  renewLease,
+  FirestoreError,
+  _resetFirestoreCachesForTests,
 } = await import("./firestore.js");
 
 /**
@@ -20,14 +29,19 @@ function fakeFirestore() {
     const u = String(url);
     if (u.includes("metadata.google.internal")) {
       if (u.endsWith("/token")) {
-        return new Response(JSON.stringify({ access_token: "tok", expires_in: 3600 }), { status: 200 });
+        return new Response(JSON.stringify({ access_token: "tok", expires_in: 3600 }), {
+          status: 200,
+        });
       }
       return new Response("test-project", { status: 200 });
     }
     const docsBase = "/databases/(default)/documents";
     if (u.includes(":commit")) {
       const body = JSON.parse(String(init?.body)) as {
-        writes: Array<{ update: { name: string; fields: Record<string, unknown> }; currentDocument?: { exists?: boolean; updateTime?: string } }>;
+        writes: Array<{
+          update: { name: string; fields: Record<string, unknown> };
+          currentDocument?: { exists?: boolean; updateTime?: string };
+        }>;
       };
       const w = body.writes[0]!;
       const path = w.update.name.split(`${docsBase}/`)[1]!;
@@ -36,7 +50,11 @@ function fakeFirestore() {
       if (pre) {
         if (pre.updateTime !== undefined) {
           if (!existing || existing.updateTime !== pre.updateTime) {
-            return new Response(JSON.stringify({ error: "precondition" }), { status: 409 });
+            // What Google sends: FAILED_PRECONDITION travels as a plain 400.
+            return new Response(
+              JSON.stringify({ error: { code: 400, status: "FAILED_PRECONDITION" } }),
+              { status: 400 },
+            );
           }
         } else if (pre.exists === false && existing) {
           return new Response(JSON.stringify({ error: "exists" }), { status: 409 });
@@ -53,7 +71,9 @@ function fakeFirestore() {
     if (path) {
       const doc = docs.get(path);
       if (!doc) return new Response(JSON.stringify({ error: "not found" }), { status: 404 });
-      return new Response(JSON.stringify({ fields: doc.fields, updateTime: doc.updateTime }), { status: 200 });
+      return new Response(JSON.stringify({ fields: doc.fields, updateTime: doc.updateTime }), {
+        status: 200,
+      });
     }
     return new Response("bad request", { status: 400 });
   }) as typeof fetch;
@@ -67,7 +87,11 @@ beforeEach(() => {
 describe("value codec", () => {
   test("round-trips nested objects, arrays, ints, doubles, bools, nulls", () => {
     const obj = {
-      s: "x", i: 42, d: 1.5, b: true, n: null,
+      s: "x",
+      i: 42,
+      d: 1.5,
+      b: true,
+      n: null,
       arr: [1, "two", { deep: false }],
       map: { inner: { k: "v" }, count: 7 },
     };
@@ -103,7 +127,7 @@ describe("doc ops + CAS", () => {
     const { fetchFn, docs } = fakeFirestore();
     await setDoc("col/counter", { n: 10 }, undefined, fetchFn);
     // Interfering fetch: the FIRST commit attempt is sabotaged by mutating the
-    // doc between the read and the write (stale updateTime → 409 → retry).
+    // doc between the read and the write (stale updateTime → 400 FAILED_PRECONDITION → retry).
     let sabotaged = false;
     const racing = (async (url: string | URL | Request, init?: RequestInit) => {
       if (String(url).includes(":commit") && !sabotaged) {
@@ -124,6 +148,21 @@ describe("doc ops + CAS", () => {
     assert.equal(result, 101);
     assert.equal((await getDoc("col/counter", fetchFn))?.data.n, 101);
   });
+});
+
+test("a commit that is simply wrong is not retried", async () => {
+  let commits = 0;
+  const { fetchFn } = fakeFirestore();
+  const refusing = (async (url: string | URL | Request, init?: RequestInit) => {
+    if (!String(url).includes(":commit")) return fetchFn(url, init);
+    commits++;
+    return new Response(JSON.stringify({ error: { status: "INVALID_ARGUMENT" } }), { status: 400 });
+  }) as typeof fetch;
+  await assert.rejects(
+    casUpdate("col/x", () => ({ next: { n: 1 }, result: null }), refusing),
+    (e: unknown) => e instanceof FirestoreError && e.status === 400,
+  );
+  assert.equal(commits, 1);
 });
 
 describe("turn lease", () => {
@@ -153,7 +192,10 @@ describe("turn lease", () => {
     // ...so at t0+12s — past the ORIGINAL expiry — a peer is still locked out
     assert.equal(await acquireLease("turn-u2", "owner-b", 10_000, t0 + 12_000, fetchFn), null);
     // a non-owner can't renew someone else's lease
-    assert.equal(await renewLease({ path: a.path, owner: "owner-b" }, 10_000, t0 + 13_000, fetchFn), false);
+    assert.equal(
+      await renewLease({ path: a.path, owner: "owner-b" }, 10_000, t0 + 13_000, fetchFn),
+      false,
+    );
     // once it really expires the peer takes over, and the old owner stops renewing
     assert.ok(await acquireLease("turn-u2", "owner-b", 10_000, t0 + 16_000, fetchFn));
     assert.equal(await renewLease(a, 10_000, t0 + 17_000, fetchFn), false);

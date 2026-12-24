@@ -161,6 +161,14 @@ import { eraseAccountBilling } from "../billing/erase.js";
 import { funnelRouteFor, recordFunnel, recordFunnelOutcome } from "../billing/funnel.js";
 import { stripeConfig, verifyStripeSignature, createCheckoutSession } from "../billing/stripe.js";
 import { applyStripeEvent } from "../billing/stripe-webhook.js";
+import {
+  findWalletQuote,
+  formatUnits,
+  pokeWalletPayments,
+  startWalletSettler,
+  walletQuote,
+} from "../billing/wallet-pay.js";
+import { XLAYER_CHAIN_ID, XLAYER_TOKENS, xlayerConfig } from "../billing/xlayer.js";
 import { ACCOUNT_HTML } from "./account-page.js";
 import { handleGateway } from "./gateway.js";
 import {
@@ -2085,6 +2093,8 @@ export async function startWebServer(opts: WebServerOptions): Promise<http.Serve
   // The handle is intentionally unused: the timers are unref'd and the sweep
   // is safe to abandon at shutdown (every event it did not reach stays open).
   if (isCloud()) startBillingReconciler();
+  // Wallet payments have no webhook: this reads the chain once a minute.
+  if (isCloud()) startWalletSettler();
 
   const deletingAccounts = new Set<string>();
   const accountRequests = new Map<string, Set<{ done: Promise<void>; stop: () => void }>>();
@@ -2394,6 +2404,7 @@ export async function startWebServer(opts: WebServerOptions): Promise<http.Serve
           stripe: cloud && !!stripeConfig().secretKey,
           // Lets /account explain stablecoin refunds only where they can happen.
           stripeStablecoin: cloud && !!stripeConfig().secretKey && !!stripeConfig().stablecoin,
+          wallet: cloud && !!xlayerConfig().address,
         }),
       );
       return;
@@ -2671,6 +2682,9 @@ export async function startWebServer(opts: WebServerOptions): Promise<http.Serve
         res.end(JSON.stringify({ error: "unauthorized" }));
         return;
       }
+      // Timers starve while an instance is idle; the scheduler is what
+      // guarantees that a payment made with the page closed gets credited.
+      await pokeWalletPayments();
       // The operator "reflection" switch; checked once the scheduler is authenticated.
       if (!(await featureAllowed("POST", url))) {
         res.writeHead(503, { "content-type": "application/json", "cache-control": "no-store" });
@@ -3483,6 +3497,48 @@ export async function startWebServer(opts: WebServerOptions): Promise<http.Serve
       res.writeHead(200, { "content-type": "application/json" });
       res.end(JSON.stringify({ ok: true, url: session.url }));
       return;
+    }
+
+    // Pay from a wallet (wallet-pay.ts). `quote` gives this account its own
+    // amount; `check` looks for new payments and only ever reads it back.
+    if (
+      req.method === "POST" &&
+      (url === "/api/billing/wallet/quote" || url === "/api/billing/wallet/check")
+    ) {
+      const { address } = xlayerConfig();
+      const reply = (status: number, body: unknown): void => {
+        res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" });
+        res.end(JSON.stringify(body));
+      };
+      if (!cloud || !address) return reply(404, { error: "wallet_not_configured" });
+      if (!accountUid) return reply(403, { error: "account_session_required" });
+      const body = await readJsonBody(req, res);
+      if (!body) return; // 413 already sent
+      try {
+        const pack = String(body.pack ?? "");
+        const isCheck = url.endsWith("/check");
+        if (isCheck) await pokeWalletPayments(5_000);
+        // Amounts are limited and kept for a year, so not for throwaway sign-ups.
+        else if (!(await getAccount(accountUid))?.verified)
+          return reply(403, { error: "verified_account_required" });
+        const quote = await (isCheck
+          ? findWalletQuote(accountUid, pack)
+          : walletQuote(accountUid, pack));
+        if (!quote)
+          return reply(isCheck ? 404 : 400, { error: isCheck ? "no_quote" : "unknown_pack" });
+        return reply(200, {
+          pack: quote.pack,
+          amount: formatUnits(quote.units),
+          units: String(quote.units),
+          address,
+          chainId: XLAYER_CHAIN_ID,
+          tokens: XLAYER_TOKENS,
+          payments: quote.payments,
+        });
+      } catch (e) {
+        logError(`[wallet] no quote: ${(e as Error).message}`);
+        return reply(503, { error: "wallet_unavailable" });
+      }
     }
 
     if (req.method === "GET" && url === "/api/billing/quota") {

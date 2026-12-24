@@ -136,6 +136,10 @@ addenv LISA_MAIL_FROM        "${LISA_MAIL_FROM:-}"
 addenv STRIPE_SECRET_KEY     "${STRIPE_SECRET_KEY:-}"
 addenv STRIPE_WEBHOOK_SECRET "${STRIPE_WEBHOOK_SECRET:-}"
 addenv LISA_STRIPE_STABLECOIN "${LISA_STRIPE_STABLECOIN:-}"
+#   LISA_XLAYER_ADDRESS  take USDC/USDT0 on X Layer straight to this wallet (0x… or XKO…);
+#   a public address, never a key; read RUNBOOK_CLOUD_PROD §7.7 first. LISA_XLAYER_RPC is optional
+addenv LISA_XLAYER_ADDRESS    "${LISA_XLAYER_ADDRESS:-}"
+addenv LISA_XLAYER_RPC        "${LISA_XLAYER_RPC:-}"
 #   LISA_FIRESTORE=1  move accounts/balances/tx-index/day-cap/turn-lease to Firestore
 #   (enable the API + Native-mode DB in the project first; unlocks MAX_INSTANCES>1)
 addenv LISA_FIRESTORE         "${LISA_FIRESTORE:-}"

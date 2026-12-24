@@ -65,7 +65,7 @@ Open work. Each plan carries its own status line — trust that over this table.
 |---|---|
 | [PLAN_CLOUD_v1.0.md](./PLAN_CLOUD_v1.0.md) | LISA Cloud on GCP. M0 deployed; per-user isolation still open. |
 | [PLAN_ACCOUNTS_BILLING_v1.0.md](./PLAN_ACCOUNTS_BILLING_v1.0.md) | Centralized accounts and token billing. |
-| [Web3 and crypto payments (中文)](./PLAN_WEB3_PAYMENTS_2026-12-22.md) | Phase 1 code is in and off by default: every payment touchpoint with a verdict; stablecoins through the existing Stripe Checkout first, a second rail and agent top-ups only on evidence, iOS and outbound wallets excluded. |
+| [Web3 and crypto payments (中文)](./PLAN_WEB3_PAYMENTS_2026-12-22.md) | Every payment touchpoint with a verdict. In code and off by default: stablecoins through the existing Stripe Checkout, and the owner's choice of USDC/USDT0 on X Layer straight to their own wallet. Agent top-ups wait for evidence; iOS and outbound wallets are excluded. |
 | [PLAN_IDENTITY_v1.0.md](./PLAN_IDENTITY_v1.0.md) | "One identity, two data planes" — who you are vs. where your Lisa lives. |
 | [PLAN_WEB_SIGNUP_v1.0.md](./PLAN_WEB_SIGNUP_v1.0.md) | Signup / login on meetlisa.ai and the signed-in web app. |
 

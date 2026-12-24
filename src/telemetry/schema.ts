@@ -229,7 +229,7 @@ export const DISPATCH_OUTCOMES = ["done", "error", "cancelled", "signalled"] as 
 export const CREDIT_PACK_IDS = ["5", "10", "20"] as const;
 export type CreditPackId = (typeof CREDIT_PACK_IDS)[number];
 
-export const PAYMENT_RAILS = ["stripe", "iap"] as const;
+export const PAYMENT_RAILS = ["stripe", "iap", "wallet"] as const;
 export const PREMIUM_BLOCK_REASONS = ["premium_requires_balance"] as const;
 
 export type CliCommand = NonNullable<ParsedArgs["subcommand"]> | "repl";

@@ -1,6 +1,12 @@
-import { test } from "node:test";
+import { test, after } from "node:test";
 import assert from "node:assert/strict";
+import nodeFs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 
+const home = nodeFs.mkdtempSync(path.join(os.tmpdir(), "lisa-erase-"));
+process.env.LISA_HOME = home;
+after(() => nodeFs.rmSync(home, { recursive: true, force: true }));
 process.env.LISA_FIRESTORE_PROJECT = "test-project";
 process.env.LISA_FIRESTORE_TOKEN = "tok";
 
