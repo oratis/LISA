@@ -463,6 +463,37 @@ test("seed: 12 and 24 words, in a line, numbered, or one per line", () => {
   seed(`钱包助记词：${han}`, han);
 });
 
+test("seed: other names for the phrase, and other ways to lay it out", () => {
+  for (const name of [
+    "Recovery phrases",
+    "Your recovery seed",
+    "Secret phrase",
+    "Your seedphrase",
+    "Your 12-word phrase",
+    "Seed\u00a0phrase",
+    "Recovery\nphrase",
+    "恢复词",
+    "备份短语",
+  ])
+    seed(`${name}: ${SEED_12}.`, SEED_12);
+  const words = SEED_12.split(" ");
+  const laidOut: Array<(word: string, i: number) => string> = [
+    (w) => `\n• ${w}`,
+    (w) => `\n- ${w}`,
+    (w, i) => `\n(${i + 1}) ${w}`,
+    (w, i) => `\n#${i + 1} ${w}`,
+    (w, i) => `\n${i + 1} - ${w}`,
+    (w) => ` | ${w}`,
+    (w) => `; ${w}`,
+    (w) => `-${w}`,
+  ];
+  for (const lay of laidOut) {
+    const { text, removed } = stripSensitiveTokens(`Seed phrase:${words.map(lay).join("")}`);
+    assert.equal(removed.seedPhrases, 1, lay("word", 0));
+    for (const w of words) assert.ok(!text.includes(w), `${w} survived in ${lay("word", 0)}`);
+  }
+});
+
 test("seed: talking about a phrase, or a word list with no wallet in sight, survives", () => {
   untouched(
     "Never share your recovery phrase with anyone because they could then take your crypto funds away from your wallet forever.",

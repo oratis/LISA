@@ -397,8 +397,18 @@ test("wallet tools that move money are purchases, whatever they call it", () => 
     "list_transactions",
     "get_wallet_balance",
     "get_eth_price",
+    "get_solana_stake_accounts",
+    "get_eth_swap_quote",
+    "check_eth_bridge_status",
+    "get_usdc_mint_address",
   ])
     assert.equal(cat(`mcp__x__${tool}`, {}, readOnly), "read", tool);
+  // The same words stay purchases when the name says to do it, hint or not.
+  for (const tool of ["swap_usdc", "bridge_eth", "stake_eth", "sendTransaction", "send_raw_tx"])
+    assert.equal(cat(`mcp__x__${tool}`, {}, readOnly), "purchase", tool);
+  for (const tool of ["signPermit2", "sign_psbt", "sign_eip712"])
+    assert.equal(cat(`mcp__x__${tool}`), "purchase", tool);
+  assert.equal(cat("mcp__x__send_transaction_receipt"), "send");
 });
 
 test("review 7: every MCP result taints unless the USER trusts the server; a hint never lowers it", () => {

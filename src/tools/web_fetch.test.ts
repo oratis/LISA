@@ -455,6 +455,13 @@ describe("a 402 answer is explained, never paid", () => {
     const line = inner.split("\n").find((l) => l.startsWith("- amount"))!;
     assert.match(line, /^- amount not stated,.*pay now/);
     assert.ok(line.length < 400, String(line.length));
+
+    const split = { ...offer, payTo: "y".repeat(119) + "\u{1F600}" };
+    const cut = await render(
+      { "payment-required": b64({ x402Version: 2, accepts: [split] }, "base64") },
+      "{}",
+    );
+    assert.doesNotMatch(cut.inner, /\p{Cs}/u, "half an emoji is not valid text");
   });
 
   test("an unreadable quote still says payment is required; other statuses say nothing", async () => {

@@ -11,6 +11,7 @@
  * body), x402 over MCP (`structuredContent`), and MPP (`WWW-Authenticate:
  * Payment …` with a base64url JSON `request`).
  */
+import { cutText } from "./external-fence.js";
 
 export const PAYMENT_NOTICE =
   "[payment required] This content is behind a payment and was not delivered. You cannot pay for it: " +
@@ -51,7 +52,7 @@ function field(value: unknown): string {
     .replace(/[\p{C}\s]+/gu, " ")
     .trim();
   if (!line) return "not stated";
-  return line.length > MAX_FIELD ? `${line.slice(0, MAX_FIELD)}…` : line;
+  return line.length > MAX_FIELD ? `${cutText(line, MAX_FIELD)}…` : line;
 }
 
 function render(protocol: string, offers: string[], total: number): string | null {

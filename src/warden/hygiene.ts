@@ -756,13 +756,13 @@ function stripCodes(text: string, counts: HygieneCounts): string {
 
 /** The text has to be about a recovery phrase before any word list is one. */
 const SEED_KEYWORD_RE =
-  /(?<![a-z])(?:(?:seed|recovery|backup|mnemonic)[ -](?:phrase|words?)|mnemonics?)(?![a-z])|助记词|助記詞|恢复短语|恢復短語|种子短语|種子短語|ニーモニック|シードフレーズ|リカバリーフレーズ|니모닉|시드\s?구문|복구\s?구문/gi;
+  /(?<![a-z])(?:(?:seed|recovery|backup|mnemonic|secret)[\s-]?(?:phrases?|words?)|(?:recovery|backup)[\s-]seeds?|(?:12|15|18|21|24)[\s-]words?[\s-]phrases?|mnemonics?)(?![a-z])|助记词|助記詞|恢复词|恢復詞|备份短语|備份短語|恢复短语|恢復短語|种子短语|種子短語|ニーモニック|シードフレーズ|リカバリーフレーズ|니모닉|시드\s?구문|복구\s?구문/gi;
 /**
- * Twelve or more words in a row, optionally numbered: 3–8 letters each (every
+ * Twelve or more words in a row, bulleted, numbered or quoted: 3–8 letters each (every
  * BIP-39 English word is), or single Han characters (the Chinese lists). At
  * most 24, the longest phrase there is, so matching stays linear.
  */
-const SEED_GAP = "[\\s,，、]{1,8}(?:\\d{1,2}[.):、]?\\s{0,4})?";
+const SEED_GAP = `[\\s,，、;|•*#("'-]{1,8}(?:\\d{1,2}[\\s.):、|-]{0,4})?`;
 /**
  * Common words that are in no BIP-39 list. A sentence of advice ("never share
  * your recovery phrase with anyone …") soon uses one; a real phrase cannot.

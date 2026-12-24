@@ -372,7 +372,21 @@ const PURCHASE_WORDS = new Set([
  * acts on, or a word that names a chain or a wallet.
  */
 const WALLET_VERB_OBJECTS: ReadonlyArray<readonly [verb: string, objects: ReadonlySet<string>]> = [
-  ["sign", new Set(["transaction", "tx", "txn", "typed", "permit", "calldata"])],
+  [
+    "sign",
+    new Set([
+      "transaction",
+      "tx",
+      "txn",
+      "typed",
+      "permit",
+      "permit2",
+      "calldata",
+      "psbt",
+      "eip712",
+      "userop",
+    ]),
+  ],
   ["approve", new Set(["transaction", "tx", "txn", "allowance", "spender"])],
   ["broadcast", new Set(["transaction", "tx", "txn"])],
   ["increase", new Set(["allowance"])],
@@ -409,6 +423,8 @@ function movesWalletFunds(tokens: string[]): boolean {
       ([verb, objects]) => tokens.includes(verb) && hasAny(tokens, objects),
     ) ||
     (hasAny(tokens, CHAIN_WORDS) && hasAny(tokens, CHAIN_MOVE_WORDS)) ||
+    // `sendTransaction`, `send_raw_tx`; not `send_transaction_receipt`, a mail.
+    /\bsend (?:raw |signed )?(?:transaction|tx|txn)$/.test(tokens.join(" ")) ||
     // ERC-721/1155 `setApprovalForAll`: hands over every token of a collection.
     tokens.join(" ").includes("approval for all")
   );
@@ -556,6 +572,10 @@ const NOUN_OR_VERB = new Set([
   "payment",
   "subscription",
   "deposit",
+  "swap",
+  "bridge",
+  "stake",
+  "mint",
   "sql",
   "shell",
 ]);

@@ -3,7 +3,7 @@ import { isCloud } from "../edition.js";
 import dns from "node:dns/promises";
 import net from "node:net";
 import { Agent, fetch as undiciFetch } from "undici";
-import { EXTERNAL_FENCE_NOTE, fenceUntrusted, quoteUntrusted } from "./external-fence.js";
+import { cutText, EXTERNAL_FENCE_NOTE, fenceUntrusted, quoteUntrusted } from "./external-fence.js";
 import { PAYMENT_NOTICE, describeHttpQuote } from "./payment-quote.js";
 
 interface WebFetchInput {
@@ -573,7 +573,7 @@ export async function renderFetchedResponse(
     }
     const notices: string[] = [];
     if (body.length > maxChars || truncated) {
-      body = body.slice(0, maxChars);
+      body = cutText(body, maxChars);
       notices.push(`[truncated at ${maxChars} chars]`);
     }
     if (markupCut !== null) notices.push(`[markup cut at ${Math.floor(markupCut / 1024)} KB]`);

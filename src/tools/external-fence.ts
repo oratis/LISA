@@ -71,3 +71,8 @@ export function fenceUntrusted(
     `<<<END-EXTERNAL-CONTENT id=${id}>>>`
   );
 }
+
+/** The first `max` characters, minus half an emoji if the cut lands inside one. */
+export function cutText(text: string, max: number): string {
+  return text.slice(0, max).replace(/[\uD800-\uDBFF]$/, "");
+}

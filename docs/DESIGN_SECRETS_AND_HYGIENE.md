@@ -167,7 +167,7 @@ Misses (false negatives):
 - tracker-wrapped links with no auth wording nearby;
 - languages outside EN, ZH, JA, KO, ES, FR, DE, PT, IT;
 - a code or token already split by the snippet cut;
-- a recovery phrase in a text that never calls it one, in a language written
+- a recovery phrase in a text that never calls it one (or only "wallet seed"), in a language written
   other than in Latin or Han characters, or cut below twelve words.
 
 Deliberately kept: booking-style `confirmation code` / `activation code` values
