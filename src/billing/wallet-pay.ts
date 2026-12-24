@@ -88,8 +88,11 @@ export interface WalletQuote {
 
 interface Store {
   quotes: Record<string, WalletQuote>;
-  /** The last block handled, and since when it has been impossible to get further. */
-  scans: Record<string, { block: number; stuckSince?: number }>;
+  /**
+   * The last block handled. `stuckSince`: reading on has failed since then.
+   * `idleSince`: there has been nothing further to read since then.
+   */
+  scans: Record<string, { block: number; stuckSince?: number; idleSince?: number }>;
 }
 type Kind = keyof Store;
 const COLLECTION: Record<Kind, string> = {
@@ -295,102 +298,116 @@ async function pass(cfg: XLayerConfig, fetchFn: typeof fetch, maxMs: number): Pr
   const total: WalletPass = { credited: 0, unmatched: 0, behind: 0 };
   let failed: unknown;
   for (const address of cfg.watched) {
+    const reading = { deadline: Date.now() + maxMs, span: MAX_LOG_RANGE, behind: 0, tooLarge: [] };
     try {
-      const behind = await readChain(address, cfg, fetchFn, total, Date.now() + maxMs);
-      total.behind += behind;
-      if (behind > STALL_BLOCKS) await reportBehind(address, behind);
+      await readChain(address, cfg, fetchFn, total, reading);
     } catch (err) {
       failed ??= err;
       await reportStall(address, err as Error);
     }
+    total.behind += reading.behind;
+    if (reading.behind > STALL_BLOCKS) await reportBehind(address, reading.behind);
   }
   if (failed) throw failed;
   if (total.behind) logWarn(`[wallet] ${total.behind} blocks still to read`);
   return total;
 }
 
+/** One address in one pass, on however many nodes it takes. */
+interface Reading {
+  deadline: number;
+  /** Blocks to ask for next: halved when refused, doubled when not. */
+  span: number;
+  /** Safe blocks not read yet. */
+  behind: number;
+  /** The next block, once per node that called it too large to return. */
+  tooLarge: number[];
+}
+
 /**
- * Read one address on whichever node answers. Returns how many safe blocks are
- * left. A single block that every node calls too large is skipped, or waiting
- * for it would stop everyone's credits; so is one that some node calls too
- * large while the others have given no answer for a while.
+ * Read one address on whichever node answers. A single block that every node
+ * calls too large is skipped, or waiting for it would stop everyone's credits;
+ * so is one that some node calls too large while the others have given no
+ * answer for a while.
  */
 async function readChain(
   address: string,
   cfg: XLayerConfig,
   fetchFn: typeof fetch,
   total: WalletPass,
-  deadline: number,
-): Promise<number> {
-  for (;;) {
-    const tooLarge: number[] = [];
+  reading: Reading,
+): Promise<void> {
+  do {
+    reading.tooLarge = [];
     try {
-      return await withXLayerNode(
-        cfg,
-        (node) => scan(address, node, total, tooLarge, deadline),
-        fetchFn,
-      );
+      return await withXLayerNode(cfg, (node) => scan(address, node, total, reading), fetchFn);
     } catch (err) {
-      const cursor = await markStuck(address);
+      const cursor = await mark(address, "stuckSince");
       const next = (cursor?.block ?? 0) + 1;
-      const votes = tooLarge.filter((block) => block === next).length;
+      const votes = reading.tooLarge.filter((block) => block === next).length;
       const waited = Date.now() - (cursor?.stuckSince ?? Infinity);
       if (votes < cfg.rpc.length && !(votes && waited > PATIENCE_MS)) throw err;
       await reportUnreadable(address, next);
-      await advance(address, next);
+      // Still stuck as far as the wait goes: the next block may be as crowded.
+      await advance(address, next, cursor?.stuckSince);
+      reading.behind--;
     }
-  }
+  } while (Date.now() < reading.deadline);
 }
 
 /** Move the cursor, never backwards: another instance may be further along. */
-async function advance(address: string, block: number): Promise<void> {
+async function advance(address: string, block: number, stuckSince?: number): Promise<void> {
   await update("scans", address, (current) => ({
-    next: current && current.block >= block ? null : { block },
+    next:
+      current && current.block >= block ? null : { block, ...(stuckSince ? { stuckSince } : {}) },
     result: undefined,
   }));
 }
 
-/** Note when an address first failed to get further; moving on clears it. */
-async function markStuck(address: string): Promise<Store["scans"][string] | null> {
+/** Note since when the cursor has not moved, and why; moving on clears it. */
+async function mark(
+  address: string,
+  since: "stuckSince" | "idleSince",
+): Promise<Store["scans"][string] | null> {
   return update<"scans", Store["scans"][string] | null>("scans", address, (current) => {
-    if (!current || current.stuckSince) return { next: null, result: current };
-    const next = { ...current, stuckSince: Date.now() };
+    if (!current || current[since]) return { next: null, result: current };
+    const next = { ...current, [since]: Date.now() };
     return { next, result: next };
   });
 }
 
-/** Read on from the cursor. Returns how many safe blocks are left. */
+/** Read on from the cursor until everything safe is read or time is up. */
 async function scan(
   address: string,
   node: XLayerNode,
   total: WalletPass,
-  tooLarge: number[],
-  deadline: number,
-): Promise<number> {
+  reading: Reading,
+): Promise<void> {
   const safe = await node.safeHeight();
   let done = await scanStart(address, () => Promise.resolve(safe));
+  reading.behind = Math.max(0, safe - done);
   if (safe <= done) {
-    // Normal for a few seconds. For longer, this node has stopped following.
-    const { stuckSince } = (await markStuck(address)) ?? {};
-    if (stuckSince && Date.now() - stuckSince > PATIENCE_MS)
+    // Normal for a few minutes. For longer, this node has stopped following.
+    const { idleSince } = (await mark(address, "idleSince")) ?? {};
+    if (idleSince && Date.now() - idleSince > PATIENCE_MS)
       throw new Error(`the safe height has stopped at ${safe}`);
-    return 0;
+    return;
   }
-  let span = MAX_LOG_RANGE;
   while (done < safe) {
-    const to = Math.min(done + span, safe);
+    const to = Math.min(done + reading.span, safe);
     let transfers: Transfer[];
     try {
       transfers = await node.transfersTo(address, done + 1, to);
     } catch (err) {
       if (!(err instanceof NodeRefusal)) throw err;
       if (to > done + 1) {
-        span = Math.ceil((to - done) / 2);
+        reading.span = Math.ceil((to - done) / 2);
         continue;
       }
-      if (err.tooLarge) tooLarge.push(to);
+      if (err.tooLarge) reading.tooLarge.push(to);
       throw err;
     }
+    reading.tooLarge = []; // somebody can read it, so it is never skipped
     let failed: unknown;
     for (const transfer of transfers) {
       try {
@@ -403,10 +420,10 @@ async function scan(
     if (failed) throw failed;
     await advance(address, to);
     done = to;
-    span = Math.min(MAX_LOG_RANGE, span * 2);
-    if (Date.now() >= deadline) break;
+    reading.behind = safe - done;
+    reading.span = Math.min(MAX_LOG_RANGE, reading.span * 2);
+    if (Date.now() >= reading.deadline) return;
   }
-  return safe - done;
 }
 
 /** Null: nothing to do, because it is dust or was settled before. */
@@ -545,7 +562,7 @@ async function reportUnreadable(address: string, block: number): Promise<void> {
 /** Alarm for the unforeseen: whatever the cause, credits have stopped for an hour. */
 async function reportStall(address: string, cause: Error): Promise<void> {
   try {
-    const cursor = await markStuck(address);
+    const cursor = await mark(address, "stuckSince");
     if (!cursor?.stuckSince || Date.now() - cursor.stuckSince < STALL_MS) return;
     await openTicket({
       id: `xlayer-stalled-${address}-${cursor.block}-${stamp(10)}`,
