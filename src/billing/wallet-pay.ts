@@ -61,9 +61,13 @@ export const AMOUNT_HOLD_MS = 365 * DAY_MS;
 const CLOCK_SKEW_MS = 5 * 60_000;
 /** Less than any price: spam and address poisoning, not a payment. */
 const MIN_UNITS = 1_000_000n;
-/** About 100 minutes of chain per pass; a longer gap is worked off over several. */
-const READS_PER_PASS = 60;
+/** How long a pass reads on; a longer gap is worked off over several. */
+const PASS_MS = 45_000;
+/** How long one node's word is not enough. */
+const PATIENCE_MS = 10 * 60_000;
 const STALL_MS = 3_600_000;
+/** An hour of chain at one block a second. */
+const STALL_BLOCKS = 3_600;
 /** Payments remembered per amount, to count each once. */
 const PAID_KEPT = 20;
 const MIN_PASS_INTERVAL_MS = 10_000;
@@ -84,8 +88,8 @@ export interface WalletQuote {
 
 interface Store {
   quotes: Record<string, WalletQuote>;
-  /** `at`: when the cursor last moved. */
-  scans: Record<string, { block: number; at: number }>;
+  /** The last block handled, and since when it has been impossible to get further. */
+  scans: Record<string, { block: number; stuckSince?: number }>;
 }
 type Kind = keyof Store;
 const COLLECTION: Record<Kind, string> = {
@@ -235,7 +239,7 @@ export async function findWalletQuote(uid: string, pack: string): Promise<Wallet
 async function scanStart(address: string, height: () => Promise<number>): Promise<number> {
   const known = await read("scans", address);
   if (known) return known.block;
-  const fresh = { block: await height(), at: Date.now() };
+  const fresh = { block: await height() };
   return update("scans", address, (current) =>
     current ? { next: null, result: current.block } : { next: fresh, result: fresh.block },
   );
@@ -258,8 +262,9 @@ let lastStart = 0;
 export function settleWalletPayments(
   cfg: XLayerConfig = xlayerConfig(),
   fetchFn: typeof fetch = fetch,
+  maxMs: number = PASS_MS,
 ): Promise<WalletPass> {
-  running ??= pass(cfg, fetchFn).finally(() => {
+  running ??= pass(cfg, fetchFn, maxMs).finally(() => {
     running = null;
   });
   return running;
@@ -285,17 +290,15 @@ function logPassFailure(err: unknown): void {
   logError(`[wallet] payments not read, will retry: ${(err as Error).message}`);
 }
 
-async function pass(cfg: XLayerConfig, fetchFn: typeof fetch): Promise<WalletPass> {
+async function pass(cfg: XLayerConfig, fetchFn: typeof fetch, maxMs: number): Promise<WalletPass> {
   lastStart = Date.now();
   const total: WalletPass = { credited: 0, unmatched: 0, behind: 0 };
   let failed: unknown;
   for (const address of cfg.watched) {
     try {
-      total.behind += await withXLayerNode(
-        cfg,
-        (node, isLast) => scan(address, node, isLast, total),
-        fetchFn,
-      );
+      const behind = await readChain(address, cfg, fetchFn, total, Date.now() + maxMs);
+      total.behind += behind;
+      if (behind > STALL_BLOCKS) await reportBehind(address, behind);
     } catch (err) {
       failed ??= err;
       await reportStall(address, err as Error);
@@ -306,19 +309,77 @@ async function pass(cfg: XLayerConfig, fetchFn: typeof fetch): Promise<WalletPas
   return total;
 }
 
+/**
+ * Read one address on whichever node answers. Returns how many safe blocks are
+ * left. A single block that every node calls too large is skipped, or waiting
+ * for it would stop everyone's credits; so is one that some node calls too
+ * large while the others have given no answer for a while.
+ */
+async function readChain(
+  address: string,
+  cfg: XLayerConfig,
+  fetchFn: typeof fetch,
+  total: WalletPass,
+  deadline: number,
+): Promise<number> {
+  for (;;) {
+    const tooLarge: number[] = [];
+    try {
+      return await withXLayerNode(
+        cfg,
+        (node) => scan(address, node, total, tooLarge, deadline),
+        fetchFn,
+      );
+    } catch (err) {
+      const cursor = await markStuck(address);
+      const next = (cursor?.block ?? 0) + 1;
+      const votes = tooLarge.filter((block) => block === next).length;
+      const waited = Date.now() - (cursor?.stuckSince ?? Infinity);
+      if (votes < cfg.rpc.length && !(votes && waited > PATIENCE_MS)) throw err;
+      await reportUnreadable(address, next);
+      await advance(address, next);
+    }
+  }
+}
+
+/** Move the cursor, never backwards: another instance may be further along. */
+async function advance(address: string, block: number): Promise<void> {
+  await update("scans", address, (current) => ({
+    next: current && current.block >= block ? null : { block },
+    result: undefined,
+  }));
+}
+
+/** Note when an address first failed to get further; moving on clears it. */
+async function markStuck(address: string): Promise<Store["scans"][string] | null> {
+  return update<"scans", Store["scans"][string] | null>("scans", address, (current) => {
+    if (!current || current.stuckSince) return { next: null, result: current };
+    const next = { ...current, stuckSince: Date.now() };
+    return { next, result: next };
+  });
+}
+
 /** Read on from the cursor. Returns how many safe blocks are left. */
 async function scan(
   address: string,
   node: XLayerNode,
-  isLastNode: boolean,
   total: WalletPass,
+  tooLarge: number[],
+  deadline: number,
 ): Promise<number> {
   const safe = await node.safeHeight();
   let done = await scanStart(address, () => Promise.resolve(safe));
+  if (safe <= done) {
+    // Normal for a few seconds. For longer, this node has stopped following.
+    const { stuckSince } = (await markStuck(address)) ?? {};
+    if (stuckSince && Date.now() - stuckSince > PATIENCE_MS)
+      throw new Error(`the safe height has stopped at ${safe}`);
+    return 0;
+  }
   let span = MAX_LOG_RANGE;
-  for (let i = 0; i < READS_PER_PASS && done < safe; i++) {
+  while (done < safe) {
     const to = Math.min(done + span, safe);
-    let transfers: Transfer[] = [];
+    let transfers: Transfer[];
     try {
       transfers = await node.transfersTo(address, done + 1, to);
     } catch (err) {
@@ -327,9 +388,8 @@ async function scan(
         span = Math.ceil((to - done) / 2);
         continue;
       }
-      // One block nobody will return. Waiting would stop everyone's credits.
-      if (!isLastNode || !err.tooLarge) throw err;
-      await reportUnreadable(address, to);
+      if (err.tooLarge) tooLarge.push(to);
+      throw err;
     }
     let failed: unknown;
     for (const transfer of transfers) {
@@ -341,15 +401,12 @@ async function scan(
       }
     }
     if (failed) throw failed;
-    await update("scans", address, (current) =>
-      current && current.block >= to
-        ? { next: null, result: undefined }
-        : { next: { block: to, at: Date.now() }, result: undefined },
-    );
+    await advance(address, to);
     done = to;
     span = Math.min(MAX_LOG_RANGE, span * 2);
+    if (Date.now() >= deadline) break;
   }
-  return Math.max(0, safe - done);
+  return safe - done;
 }
 
 /** Null: nothing to do, because it is dust or was settled before. */
@@ -450,9 +507,9 @@ async function noteCredited(
 }
 
 /**
- * A ticket and an error log. A full console store cannot take a ticket until
- * someone clears it, so then the log has to do; any other failure is thrown,
- * and the range is read again.
+ * A ticket and an error log. A console store that is full or damaged takes no
+ * ticket until someone repairs it, so then the log has to do; an outage is
+ * thrown, and the range is read again.
  */
 async function openTicket(ticket: {
   id: string;
@@ -465,20 +522,22 @@ async function openTicket(ticket: {
   try {
     isNew = await openSystemTicket({ ...ticket, actor: "system:wallet" });
   } catch (err) {
-    if (!(err instanceof ConsoleError && err.code === "admin_store_full")) throw err;
+    if (!(err instanceof ConsoleError)) throw err;
+    logError(`[wallet] ticket not saved (${err.code}): ${ticket.note}`);
   }
   if (isNew) logError(`[wallet] ${ticket.reason}: ${ticket.id}`);
 }
 
-const today = (): string => new Date().toISOString().slice(0, 10);
+/** `2026-12-23T14`, to repeat a ticket now and then but not every minute. */
+const stamp = (chars: 10 | 13): string => new Date().toISOString().slice(0, chars);
 
-/** One ticket a day however many blocks are flooded; the log names each. */
+/** At most one ticket an hour however many blocks are flooded; the log names each. */
 async function reportUnreadable(address: string, block: number): Promise<void> {
   logError(`[wallet] block ${block} holds too many transfers to read, skipped`);
   await openTicket({
-    id: `xlayer-unreadable-${address}-${today()}`,
+    id: `xlayer-unreadable-${address}-${stamp(13)}`,
     title: "有区块的转账太多，读不出来",
-    note: `X Layer 区块 ${block} 里转到收款地址的记录太多，节点拒绝返回，系统已跳过，之后的付款照常入账。多半是有人刷垃圾转账。当天其他被跳过的区块见日志 "holds too many transfers"。如果有用户说付了款没到账，请在区块浏览器里核对这些区块。`,
+    note: `X Layer 区块 ${block} 里转到收款地址的记录太多，节点拒绝返回，系统已跳过，之后的付款照常入账。多半是有人刷垃圾转账。同一小时内其他被跳过的区块见日志 "holds too many transfers"。如果有用户说付了款没到账，请在区块浏览器里核对这些区块。`,
     reason: "a block was skipped",
   });
 }
@@ -486,16 +545,30 @@ async function reportUnreadable(address: string, block: number): Promise<void> {
 /** Alarm for the unforeseen: whatever the cause, credits have stopped for an hour. */
 async function reportStall(address: string, cause: Error): Promise<void> {
   try {
-    const at = (await read("scans", address))?.at;
-    if (at === undefined || Date.now() - at < STALL_MS) return;
+    const cursor = await markStuck(address);
+    if (!cursor?.stuckSince || Date.now() - cursor.stuckSince < STALL_MS) return;
     await openTicket({
-      id: `xlayer-stalled-${address}-${today()}`,
+      id: `xlayer-stalled-${address}-${cursor.block}-${stamp(10)}`,
       title: "钱包收款已停止入账超过 1 小时",
-      note: `系统持续读不到或处理不了 X Layer 上的付款，用户付了款也不会到账。最近一次错误：${cause.message.slice(0, 300)}。恢复后会从停下的地方接着处理。处理期间可以先用后台的"充值"开关停止报价。`,
+      note: `系统停在 X Layer 区块 ${cursor.block}，之后的付款都没有到账。最近一次错误：${cause.message.slice(0, 300)}。恢复后会从停下的地方接着处理。处理期间可以先用后台的"充值"开关停止报价。`,
       reason: "no progress for an hour",
     });
   } catch (err) {
     logError(`[wallet] could not report the stall: ${(err as Error).message}`);
+  }
+}
+
+/** Still moving, but payments wait an hour or more: a flood, or a long time off. */
+async function reportBehind(address: string, behind: number): Promise<void> {
+  try {
+    await openTicket({
+      id: `xlayer-behind-${address}-${stamp(10)}`,
+      title: "钱包收款入账延迟超过 1 小时",
+      note: `还有 ${behind} 个 X Layer 区块没有处理，付款会晚到账，但不会丢。停用一段时间后重新开启时属于正常，会自己追上。如果数字一直变大，多半是有人刷垃圾转账。`,
+      reason: `${behind} blocks behind`,
+    });
+  } catch (err) {
+    logError(`[wallet] could not report the delay: ${(err as Error).message}`);
   }
 }
 

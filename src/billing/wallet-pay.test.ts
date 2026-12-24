@@ -59,7 +59,7 @@ let chain: {
   chainId: number;
   /** What the node does with a query for more logs than `maxLogs`. */
   maxLogs: number;
-  tooMany: () => Response;
+  tooMany: (url: string) => Response;
 };
 let docs: Map<string, { fields: unknown; updateTime: string }>;
 let storeDown: string | null;
@@ -91,7 +91,7 @@ function node(url: string, body: { method: string; params: unknown[] }): Respons
   const found = chain.logs.filter(
     (log) => log.block >= from && log.block <= to && (log.to ?? WALLET) === wallet,
   );
-  if (found.length > chain.maxLogs) return chain.tooMany();
+  if (found.length > chain.maxLogs) return chain.tooMany(url);
   return result(
     found.map((log) => ({
       address: log.token,
@@ -134,7 +134,7 @@ function firestore(url: string, init?: RequestInit): Response {
 const START = Math.floor(Date.now() / 1000) * 1000;
 let n = 0;
 let uid: string;
-const settle = () => settleWalletPayments(cfg);
+const settle = (maxMs?: number) => settleWalletPayments(cfg, globalThis.fetch, maxMs);
 const quoteFor = (who = uid, pack = "5", now = START) =>
   walletQuote(who, pack, cfg, globalThis.fetch, now);
 const pay = (units: number | bigint, over: Partial<Log> = {}): Log => {
@@ -153,6 +153,25 @@ const balance = async (who = uid) =>
   (await homeScope.run(homeForUid(who), () => readBalance())).paidMicroUSD;
 const ticket = async (log: Log) =>
   (await readAdminState()).tickets.filter((t) => t.id === idOf(log));
+
+const alarms = async (kind: string) =>
+  (await readAdminState()).tickets.filter((t) => t.id.startsWith(`xlayer-${kind}-${WALLET}`));
+/** As if the scan had been stuck for `ms` already. */
+const stuckFor = (ms: number): void => {
+  const since = Date.now() - ms;
+  const doc = docs.get(`lisa-wallet-scan/${WALLET}`);
+  if (doc) {
+    const fields = doc.fields as Record<string, unknown>;
+    assert.ok(fields.stuckSince);
+    fields.stuckSince = { integerValue: String(since) };
+    return;
+  }
+  const file = path.join(dir, "wallet-payments.json");
+  const store = JSON.parse(fs.readFileSync(file, "utf8"));
+  assert.ok(store.scans[WALLET].stuckSince);
+  store.scans[WALLET].stuckSince = since;
+  fs.writeFileSync(file, JSON.stringify(store));
+};
 
 after(() => {
   globalThis.fetch = originalFetch;
@@ -312,6 +331,9 @@ for (const backend of ["file", "firestore"] as const) {
         () => {
           throw new DOMException("slow", "TimeoutError");
         },
+        () => {
+          throw new TypeError("terminated");
+        },
       ];
       for (const [round, tooMany] of refusals.entries()) {
         const from = chain.safe;
@@ -335,10 +357,7 @@ for (const backend of ["file", "firestore"] as const) {
       pay(units, { block: crowded + 1 });
       chain.safe += 10;
       assert.equal((await settle()).credited, 1);
-      const day = new Date().toISOString().slice(0, 10);
-      const { tickets } = await readAdminState();
-      const skipped = tickets.filter((t) => t.id === `xlayer-unreadable-${WALLET}-${day}`);
-      assert.equal(skipped.length, 1);
+      assert.equal((await alarms("unreadable")).length, 1);
 
       // Any other refusal of a single block may pass, so that one is waited for.
       chain.tooMany = () => json({ error: { message: "internal error" } }, 500);
@@ -348,6 +367,43 @@ for (const backend of ["file", "firestore"] as const) {
       await assert.rejects(settle(), /internal error/);
       chain.maxLogs = Infinity;
       assert.equal((await settle()).credited, 1);
+    });
+
+    test("a crowded block is given up only when no node can read it", async () => {
+      const [first, second] = cfg.rpc as [string, string];
+      const refused = chain.tooMany;
+      const { units } = (await quoteFor())!;
+      const crowd = (): void => {
+        chain.safe += 1;
+        for (let i = 0; i < 41; i++) pay(0, { block: chain.safe });
+        pay(units, { block: chain.safe });
+      };
+      chain.maxLogs = 40;
+
+      // The first node is busy for a moment: its answer is worth waiting for.
+      crowd();
+      chain.down = new Set([first]);
+      await assert.rejects(settle(), /max results/);
+      chain.down.clear();
+      chain.tooMany = (url) => {
+        if (url === second) return refused(url);
+        chain.maxLogs = Infinity;
+        return new Response("", { status: 500 });
+      };
+      assert.equal((await settle()).credited, 1);
+      assert.equal((await alarms("unreadable")).length, 0);
+
+      // The other node stays away for ten minutes: go on without the block.
+      chain.maxLogs = 40;
+      chain.tooMany = refused;
+      crowd();
+      pay(units, { block: chain.safe + 1 });
+      chain.safe += 1;
+      chain.down = new Set([second]);
+      await assert.rejects(settle());
+      stuckFor(11 * 60_000);
+      assert.equal((await settle()).credited, 1);
+      assert.equal((await alarms("unreadable")).length, 1);
     });
 
     test("an account whose balance cannot be read does not hold up the others", async () => {
@@ -383,23 +439,43 @@ for (const backend of ["file", "firestore"] as const) {
 
     test("an hour without progress raises one alarm", async () => {
       await quoteFor();
-      const alarms = async () =>
-        (await readAdminState()).tickets.filter((t) => t.id.startsWith("xlayer-stalled-")).length;
+      chain.down = new Set(cfg.rpc);
+      chain.safe += 10;
+      await assert.rejects(settle());
+      assert.equal((await alarms("stalled")).length, 0);
+      stuckFor(2 * 3_600_000);
+      await assert.rejects(settle());
+      await assert.rejects(settle());
+      assert.equal((await alarms("stalled")).length, 1);
+
+      // Getting further ends it, so the next hiccup is not an alarm.
+      chain.down.clear();
+      await settle();
       chain.down = new Set(cfg.rpc);
       await assert.rejects(settle());
-      assert.equal(await alarms(), 0);
+      assert.equal((await alarms("stalled")).length, 1);
+    });
+
+    test("a node that stands still raises the alarm too", async () => {
+      await quoteFor();
+      await settle();
+      await settle();
+      stuckFor(2 * 3_600_000);
+      await assert.rejects(settle(), /safe height has stopped/);
+      assert.equal((await alarms("stalled")).length, 1);
+    });
+
+    test("a damaged console store costs a ticket, not the credits", async () => {
+      const { units } = (await quoteFor())!;
       if (backend === "file") {
-        const file = path.join(dir, "wallet-payments.json");
-        const store = JSON.parse(fs.readFileSync(file, "utf8"));
-        store.scans[WALLET].at -= 2 * 3_600_000;
-        fs.writeFileSync(file, JSON.stringify(store));
-      } else {
-        const fields = docs.get(`lisa-wallet-scan/${WALLET}`)!.fields as Record<string, unknown>;
-        fields.at = { integerValue: String(Date.now() - 2 * 3_600_000) };
-      }
-      await assert.rejects(settle());
-      await assert.rejects(settle());
-      assert.equal(await alarms(), 1);
+        fs.mkdirSync(path.join(dir, "admin"), { recursive: true });
+        fs.writeFileSync(path.join(dir, "admin", "state.json"), "{oops");
+      } else
+        docs.set("lisa-global/admin", { fields: { v: { stringValue: "?" } }, updateTime: "v" });
+      pay(7_000_000);
+      pay(units, { block: chain.safe + 2 });
+      chain.safe += 10;
+      assert.deepEqual(await settle(), { credited: 1, unmatched: 1, behind: 0 });
     });
 
     test("a long gap is read in ranges the nodes accept", async () => {
@@ -409,10 +485,12 @@ for (const backend of ["file", "firestore"] as const) {
       assert.equal((await settle()).credited, 1);
       assert.ok(chain.ranges.length >= 3 && Math.max(...chain.ranges) < 100);
 
-      chain.safe += 60 * 100 + 30;
+      // Out of time after one range: the next pass goes on from there.
+      chain.safe += 4_000;
       pay(units, { block: chain.safe });
-      assert.deepEqual(await settle(), { credited: 0, unmatched: 0, behind: 30 });
-      assert.equal((await settle()).credited, 1);
+      assert.deepEqual(await settle(0), { credited: 0, unmatched: 0, behind: 3_900 });
+      assert.equal((await alarms("behind")).length, 1);
+      assert.deepEqual(await settle(), { credited: 1, unmatched: 0, behind: 0 });
     });
 
     test("one node down is covered by the other; none left loses nothing", async () => {

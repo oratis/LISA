@@ -92,7 +92,7 @@ export class NodeRefusal extends Error {
     this.name = "NodeRefusal";
   }
   get tooLarge(): boolean {
-    return /max results|too large|response size/i.test(this.reason);
+    return /max results|more than \d+ results|too large|response size/i.test(this.reason);
   }
 }
 
@@ -127,8 +127,8 @@ function nodeAt(url: string, fetchFn: typeof fetch): XLayerNode & { chainId(): P
       status = res.status;
       text = await res.text();
     } catch (err) {
-      if ((err as Error).name === "TimeoutError") throw new NodeRefusal(method, "timed out");
-      throw err;
+      // Too slow, or cut off halfway: a smaller range may still get through.
+      throw new NodeRefusal(method, `${(err as Error).name}: ${(err as Error).message}`);
     }
     if (status === 429) throw new Error(`X Layer node is busy (HTTP 429)`);
     const body = parseAnswer(text);
@@ -200,7 +200,7 @@ function parseTransfer(
 /** Run `fn` against the first configured node that works from start to end. */
 export async function withXLayerNode<T>(
   cfg: XLayerConfig,
-  fn: (node: XLayerNode, isLast: boolean) => Promise<T>,
+  fn: (node: XLayerNode) => Promise<T>,
   fetchFn: typeof fetch = fetch,
 ): Promise<T> {
   let last: unknown = new Error("no X Layer node configured");
@@ -209,7 +209,7 @@ export async function withXLayerNode<T>(
       const node = nodeAt(url, fetchFn);
       const id = await node.chainId();
       if (id !== XLAYER_CHAIN_ID) throw new Error(`node is on chain ${id}, not X Layer`);
-      return await fn(node, url === cfg.rpc.at(-1));
+      return await fn(node);
     } catch (err) {
       last = err;
     }

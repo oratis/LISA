@@ -353,7 +353,9 @@ stripe events resend evt_XXX --webhook-endpoint=we_XXX
 
 **工单"有区块的转账太多，读不出来"**：多半是有人刷垃圾转账，系统已跳过那个区块。只有用户反映没到账时才需要去区块浏览器核对。
 
-**工单"钱包收款已停止入账超过 1 小时"**：先看最近的 `[wallet]` 日志。节点故障就换 `LISA_XLAYER_RPC`；存储故障先恢复存储。如果总是卡在同一个区块，先在区块浏览器核对该区块里有没有付款，再把 Firestore `lisa-wallet-scan/{小写 0x 地址}` 的 `block` 改成那个区块号，系统会从下一块继续。
+**工单"钱包收款入账延迟超过 1 小时"**：系统在追赶，付款会晚到但不会丢。停用一段时间后重新开启时会出现，属正常；数字持续变大才需要处理。
+
+**工单"钱包收款已停止入账超过 1 小时"**：先看最近的 `[wallet]` 日志。节点故障就换 `LISA_XLAYER_RPC`；存储故障先恢复存储。如果总是卡在同一个区块，先在区块浏览器核对该区块里有没有付款，再把 Firestore `lisa-wallet-scan/{小写 0x 地址}` 的 `block` 改成那个区块号，并删掉 `stuckSince`，系统会从下一块继续。
 
 **日志**：`[wallet] payments not read, will retry` 是节点或存储暂时不可用，会自动重试；`[wallet] N blocks still to read` 长时间不下降时检查节点。默认用 OKX 的两个公共节点，可用 `LISA_XLAYER_RPC=https://a,https://b` 替换。
 
