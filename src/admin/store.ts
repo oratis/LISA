@@ -488,7 +488,7 @@ export function routeFeature(method: string, url: string): Feature | null {
   if (p === "/reflect" || p === "/internal/autonomy/sweep") return "reflection";
   if (/^\/api\/(connectors|github|google|slack|notion|linear)(?:\/|$)/.test(p)) return "connectors";
   // Never block already-paid IAP fulfillment, refunds or payment webhooks.
-  if (p === "/api/billing/stripe/checkout") return "checkout";
+  if (p === "/api/billing/stripe/checkout" || p === "/api/billing/wallet/quote") return "checkout";
   return null;
 }
 export async function featureAllowed(method: string, url: string): Promise<boolean> {

@@ -139,6 +139,11 @@ export const HOME_ENTRIES: Readonly<Record<string, HomeEntryCoverage>> = {
     what: "how each web purchase was paid (method, token, network) and its refund state",
   },
   "payment-details.lock": { forget: "no_user_text", what: "lock" },
+  "wallet-payments.json": {
+    forget: "no_user_text",
+    what: "the amount each account pays per credit pack by wallet, and the last block read",
+  },
+  "wallet-payments.lock": { forget: "no_user_text", what: "lock" },
   "welcome-grants.json": {
     forget: "no_user_text",
     what: "one-way hashes of sign-in identities that have had the welcome credit",

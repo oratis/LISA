@@ -85,4 +85,94 @@ test.describe("top-up entry points", () => {
     await expect(page.locator("#topup-error")).toBeVisible();
     await expect(pack).toBeEnabled();
   });
+
+  const quote = {
+    pack: "5",
+    amount: "4.994210",
+    units: "4994210",
+    address: `0x${"ab".repeat(20)}`,
+    chainId: 196,
+    tokens: [{ symbol: "USDC", contract: `0x${"cd".repeat(20)}` }],
+    payments: 0,
+  };
+
+  test("paying from a wallet: the exact amount, then the credit arrives", async ({ page }) => {
+    await page.clock.install();
+    await account(page, { stripe: true, wallet: false });
+    await expect(page.locator("#walletpay")).toBeHidden();
+
+    await account(page, { stripe: false, wallet: true });
+    await expect(page.locator("#topup")).toBeHidden();
+    await page.route("**/api/billing/wallet/quote", (route) => route.fulfill({ json: quote }));
+    let payments = 0;
+    await page.route("**/api/billing/wallet/check", (route) =>
+      route.fulfill({ json: { ...quote, payments } }),
+    );
+    await page.locator('[data-wallet-pack="5"]').click();
+    await expect(page.locator("#wallet-amount")).toHaveText("4.994210");
+    await expect(page.locator("#wallet-address")).toHaveText(quote.address);
+    await expect(page.locator("#wallet-send")).toBeHidden(); // no wallet in this browser
+
+    await page.clock.runFor(16_000);
+    await expect(page.locator("#wallet-status")).toContainText("Waiting");
+    payments = 1;
+    await page.clock.runFor(16_000);
+    await expect(page.locator("#wallet-status")).toContainText("Payment received");
+  });
+
+  test("a browser wallet is handed the exact transfer and nothing else", async ({ page }) => {
+    await page.addInitScript(() => {
+      const calls: unknown[] = [];
+      let refuse = true;
+      Object.assign(window, {
+        calls,
+        okxwallet: {
+          request: async (call: { method: string }) => {
+            calls.push(call);
+            if (call.method === "eth_requestAccounts") return [`0x${"11".repeat(20)}`];
+            if (call.method === "eth_chainId") return "0xc4";
+            if (call.method !== "eth_sendTransaction") return null;
+            if (refuse) {
+              refuse = false;
+              throw Object.assign(new Error("rejected"), { code: 4001 });
+            }
+            return `0x${"22".repeat(32)}`;
+          },
+        },
+      });
+    });
+    await account(page, { wallet: true });
+    await page.route("**/api/billing/wallet/quote", (route) => route.fulfill({ json: quote }));
+    await page.locator('[data-wallet-pack="5"]').click();
+    await page.locator("#wallet-send").click();
+    await expect(page.locator("#wallet-error")).toContainText("Nothing was sent");
+    await page.locator("#wallet-send").click();
+    await expect(page.locator("#wallet-status")).toContainText("Payment sent");
+    const calls = await page.evaluate(
+      () => (window as unknown as { calls: Array<{ method: string; params?: unknown[] }> }).calls,
+    );
+    const sent = calls.filter((c) => c.method === "eth_sendTransaction");
+    expect(sent).toHaveLength(2);
+    expect(sent[1]!.params).toEqual([
+      {
+        from: `0x${"11".repeat(20)}`,
+        to: quote.tokens[0]!.contract,
+        value: "0x0",
+        data: `0xa9059cbb${"0".repeat(24)}${"ab".repeat(20)}${(4994210).toString(16).padStart(64, "0")}`,
+      },
+    ]);
+    expect(calls.find((c) => c.method === "wallet_switchEthereumChain")?.params).toEqual([
+      { chainId: "0xc4" },
+    ]);
+  });
+
+  test("no amount is shown when wallet payments are down", async ({ page }) => {
+    await account(page, { wallet: true });
+    await page.route("**/api/billing/wallet/quote", (route) =>
+      route.fulfill({ status: 503, json: { error: "wallet_unavailable" } }),
+    );
+    await page.locator('[data-wallet-pack="10"]').click();
+    await expect(page.locator("#wallet-error")).toContainText("Nothing has been charged");
+    await expect(page.locator("#wallet-panel")).toBeHidden();
+  });
 });

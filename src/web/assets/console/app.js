@@ -93,6 +93,8 @@ const errors = {
   grant_limit_exceeded: "超出你的单笔补偿上限（运营 $50 / 管理员 $1,000）。",
   daily_grant_limit_exceeded: "已达你 24 小时内的补偿总额上限（运营 $200 / 管理员 $5,000）。",
   account_not_found: "未找到该用户。",
+  transaction_not_found: "未找到这笔交易。",
+  invalid_transaction: "只能标记钱包付款的交易。",
   invalid_field: "请检查填写内容。",
   invalid_ticket: "请检查工单的标题、状态和优先级。",
   admin_store_full: "后台数据容量已满。请先清理用户备注或处理未关闭的工单后再试。",
@@ -462,6 +464,7 @@ const views = {
     const names = {
       apple: "Apple IAP",
       stripe: "Stripe",
+      wallet: "钱包 · X Layer",
       grant: "运营赠送",
       sandbox: "沙盒测试",
       other: "其他 / 历史",
@@ -477,13 +480,13 @@ const views = {
       t.method
         ? `<span class="cell-sub">${esc([methods[t.method] || t.method, (t.token || "").toUpperCase(), t.network].filter(Boolean).join(" · "))}</span>`
         : "";
-    return `<div class="stats">${stat("正式充值入账", money(data.summary.creditMicroUSD), "仅 Apple 正式与 Stripe · 额度面值", "payments")}${stat("充值用户", count(data.summary.paidUsers), `最近 ${days} 天独立充值用户`, "users")}${stat("运营赠送", money(data.summary.grantMicroUSD), "独立记账，不计入正式充值", "plus")}${stat("退款记录", count(data.analytics.billing.refundedTransactions), "所选期间创建的正式交易", "audit")}</div><div class="stats">${stat("正式入账笔数", count(data.analytics.billing.creditedTransactions), "Apple 正式与 Stripe · 当前状态已入账", "payments")}${stat("平均每笔充值", money(data.analytics.billing.averageCreditMicroUSD), "正式入账面值 / 入账笔数", "payments")}${stat("人均充值额度", money(data.analytics.billing.creditPerPayerMicroUSD), "正式入账面值 / 独立充值用户", "users")}${stat("待处理交易", count(data.analytics.billing.pendingTransactions), "正式交易入账中或退款处理中", "audit")}</div><div class="section-grid">${panel(
+    return `<div class="stats">${stat("正式充值入账", money(data.summary.creditMicroUSD), "Apple 正式、Stripe 与钱包 · 额度面值", "payments")}${stat("充值用户", count(data.summary.paidUsers), `最近 ${days} 天独立充值用户`, "users")}${stat("运营赠送", money(data.summary.grantMicroUSD), "独立记账，不计入正式充值", "plus")}${stat("退款记录", count(data.analytics.billing.refundedTransactions), "所选期间创建的正式交易", "audit")}</div><div class="stats">${stat("正式入账笔数", count(data.analytics.billing.creditedTransactions), "Apple 正式、Stripe 与钱包 · 当前状态已入账", "payments")}${stat("平均每笔充值", money(data.analytics.billing.averageCreditMicroUSD), "正式入账面值 / 入账笔数", "payments")}${stat("人均充值额度", money(data.analytics.billing.creditPerPayerMicroUSD), "正式入账面值 / 独立充值用户", "users")}${stat("待处理交易", count(data.analytics.billing.pendingTransactions), "正式交易入账中或退款处理中", "audit")}</div><div class="section-grid">${panel(
       "正式支付渠道",
       "当前已入账交易",
       table(
         ["渠道", "笔数", "额度面值"],
         data.analytics.billing.channels.map((c) => [
-          c.channel === "apple" ? "Apple IAP" : "Stripe",
+          names[c.channel] || c.channel,
           count(c.transactions),
           money(c.creditMicroUSD),
         ]),
@@ -501,11 +504,12 @@ const views = {
         ["all", "全部渠道"],
         ["apple", "Apple IAP"],
         ["stripe", "Stripe"],
+        ["wallet", "钱包 · X Layer"],
         ["grant", "运营赠送"],
         ["sandbox", "沙盒测试"],
         ["other", "其他 / 历史"],
       ],
-    )}${paginated(["交易 / 商品", "用户", "渠道", "入账面值", "状态", "时间"], p, (t) => [`<span class="mono">${esc(t.transactionId)}</span><span class="cell-sub">${esc(t.productId)}</span>`, esc(userName(t.uid)), tag(names[t.channel], t.channel === "sandbox" ? "warn" : t.channel === "grant" ? "gray" : "") + paidWith(t), money(t.microUSD), tag(statuses[t.status] || t.status, t.status === "refunded" ? "gray" : t.status !== "credited" ? "warn" : "") + (t.refundState === "failed" ? tag("退款失败", "warn") : ""), time(t.at)])}</section><p class="note">需要为用户补偿额度时，请进入「用户管理 → 用户详情 → 补偿额度」。退款由支付平台处理并通过已有回调同步。</p>`;
+    )}${paginated(["交易 / 商品", "用户", "渠道", "入账面值", "状态", "时间"], p, (t) => [`<span class="mono">${esc(t.transactionId)}</span><span class="cell-sub">${esc(t.productId)}</span>`, esc(userName(t.uid)), tag(names[t.channel], t.channel === "sandbox" ? "warn" : t.channel === "grant" ? "gray" : "") + paidWith(t), money(t.microUSD), tag(statuses[t.status] || t.status, t.status === "refunded" ? "gray" : t.status !== "credited" ? "warn" : "") + (t.refundState === "failed" ? tag("退款失败", "warn") : "") + (isAdmin() && t.channel === "wallet" && ["credited", "refund_pending"].includes(t.status) ? `<button type="button" data-wallet-refund="${esc(t.transactionId)}">标记已退款</button>` : ""), time(t.at)])}</section><p class="note">需要为用户补偿额度时，请进入「用户管理 → 用户详情 → 补偿额度」。Apple 与 Stripe 的退款由支付平台处理并自动同步；钱包付款要先从收款钱包原路退回，再点「标记已退款」扣回额度。</p>`;
   },
   usage() {
     const usage = data.usage.filter((u) => matches(u.model, u.source, userName(u.uid)));
@@ -725,6 +729,15 @@ function creditDialog(uid) {
       }),
   );
 }
+function walletRefundDialog(id) {
+  const t = data.payments.find((t) => t.transactionId === id);
+  if (!t) return;
+  showDialog(
+    "标记钱包付款已退款",
+    `<p class="subtitle break">${esc(id)}</p><p class="subtitle">从 ${esc(userName(t.uid))} 的余额扣回 ${money(t.microUSD)}，不能撤销。系统不会替你转账：请先从收款钱包把钱退回付款的那个钱包，再在这里确认。</p>${reasonField()}`,
+    (f) => action({ action: "wallet_refund", id, reason: f.get("reason") }),
+  );
+}
 function modelDialog(model) {
   const disabled = !!data.models.find((m) => m.model === model)?.disabled;
   showDialog(
@@ -913,6 +926,7 @@ document.addEventListener("click", async (e) => {
     roleDialog(b.dataset.role);
     return;
   }
+  if (b.dataset.walletRefund) walletRefundDialog(b.dataset.walletRefund);
   if (b.dataset.revoke) {
     const uid = b.dataset.revoke;
     showDialog(

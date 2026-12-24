@@ -15,6 +15,7 @@ import {
 import { listPaymentTransactions } from "../billing/iap.js";
 import { listPaymentDetails, type PaymentDetails } from "../billing/payment-details.js";
 import { stripeConfig } from "../billing/stripe.js";
+import { WALLET_TX_PREFIX } from "../billing/wallet-pay.js";
 import { readAdminState, roleFor } from "./store.js";
 import { PRICES_VERSION, explicitPriceForModel, normalizeModelId } from "../billing/prices.js";
 import { firestoreEnabled } from "../cloud/firestore.js";
@@ -65,10 +66,13 @@ async function countFiles(
 }
 const num = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : 0);
 const str = (v: unknown): string => (typeof v === "string" ? v : "");
+/** Channels where a customer paid real money. */
+const PAID_CHANNELS = ["apple", "stripe", "wallet"];
 export function paymentChannel(id: string): string {
   if (id.startsWith("admin:")) return "grant";
   if (id.startsWith("sandbox:")) return "sandbox";
   if (id.startsWith("stripe-")) return "stripe";
+  if (id.startsWith(WALLET_TX_PREFIX)) return "wallet";
   return /^\d+$/.test(id) ? "apple" : "other";
 }
 export async function consoleSnapshot(days: number, now = Date.now()) {
@@ -358,7 +362,7 @@ export async function consoleSnapshot(days: number, now = Date.now()) {
       };
     });
   for (const p of payments) {
-    if (p.status !== "credited" || !["apple", "stripe"].includes(p.channel)) continue;
+    if (p.status !== "credited" || !PAID_CHANNELS.includes(p.channel)) continue;
     const day = dayMap.get(new Date(p.at).toISOString().slice(0, 10));
     if (day) {
       day.creditMicroUSD += p.microUSD;
@@ -374,7 +378,7 @@ export async function consoleSnapshot(days: number, now = Date.now()) {
       p.at >= previousSince &&
       p.at <= previousUntil &&
       p.status === "credited" &&
-      ["apple", "stripe"].includes(paymentChannel(p.transactionId))
+      PAID_CHANNELS.includes(paymentChannel(p.transactionId))
     ) {
       previous.creditMicroUSD += p.microUSD;
       previousPayers.add(p.uid);
@@ -382,7 +386,7 @@ export async function consoleSnapshot(days: number, now = Date.now()) {
   }
   previous.active = previousActive.size;
   previous.paidUsers = previousPayers.size;
-  const formalPayments = payments.filter((p) => ["apple", "stripe"].includes(p.channel));
+  const formalPayments = payments.filter((p) => PAID_CHANNELS.includes(p.channel));
   const credited = formalPayments.filter((p) => p.status === "credited");
   const creditTotal = credited.reduce((s, p) => s + p.microUSD, 0);
   const payerCount = new Set(credited.map((p) => p.uid)).size;
@@ -423,7 +427,7 @@ export async function consoleSnapshot(days: number, now = Date.now()) {
         .reduce((s, p) => s + p.microUSD, 0),
       paidUsers: new Set(
         payments
-          .filter((p) => ["apple", "stripe"].includes(p.channel) && p.status === "credited")
+          .filter((p) => PAID_CHANNELS.includes(p.channel) && p.status === "credited")
           .map((p) => p.uid),
       ).size,
       sessions: users.reduce((s, u) => s + u.sessions, 0),
@@ -465,7 +469,7 @@ export async function consoleSnapshot(days: number, now = Date.now()) {
         pendingTransactions: formalPayments.filter(
           (p) => p.status === "pending" || p.status === "refund_pending",
         ).length,
-        channels: ["apple", "stripe"].map((channel) => ({
+        channels: PAID_CHANNELS.map((channel) => ({
           channel,
           transactions: credited.filter((p) => p.channel === channel).length,
           creditMicroUSD: credited

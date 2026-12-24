@@ -162,7 +162,10 @@ import Base from "../layouts/Base.astro";
           We do not receive your full payment card details from Apple or Stripe.
           Where Stripe offers payment by stablecoin and you choose it, Stripe and its
           partners process your wallet address and the on-chain transaction, which is public
-          by nature. For web purchases we store how you paid (card, stablecoin or other),
+          by nature. Where we offer payment straight from your own wallet, the
+          transaction is on a public blockchain; we store its transaction hash, amount and
+          token with your purchase record to credit and refund it.
+          For web purchases we store how you paid (card, stablecoin or other),
           the token and network if any, and the refund status. We do not store your wallet address.
         </li>
         <li>

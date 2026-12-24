@@ -8,9 +8,10 @@
  * Losing it never changes a balance, and it can be filled in again from the
  * provider, so a failed write must not fail a credit.
  *
- * Never stored: the payer's wallet address, its fingerprint, or the on-chain
- * transaction hash (which leads back to the wallet). They stay with the
- * provider.
+ * Never stored: the payer's wallet address or its fingerprint. For Stripe the
+ * on-chain transaction hash (which leads back to the wallet) stays with Stripe
+ * too. A payment straight to our wallet has no provider to ask, so there the
+ * hash is part of the transaction id (wallet-pay.ts).
  *
  * Storage follows the index: Firestore `lisa-payment-details/{transactionId}`
  * when it is on, else `<global home>/payment-details.json` under a file lock.
@@ -36,7 +37,7 @@ export interface PaymentMethodDetails {
 
 export interface PaymentDetails extends Partial<PaymentMethodDetails> {
   transactionId: string;
-  provider: "stripe";
+  provider: "stripe" | "xlayer";
   /** The latest refund we heard about, and where it stands. */
   refundId?: string;
   refundState?: RefundState;
@@ -79,7 +80,8 @@ function merge(
   patch: PaymentDetailsPatch,
   now: number,
 ): PaymentDetails | null {
-  const next: PaymentDetails = { ...current, transactionId, provider: "stripe", updatedAt: now };
+  const provider = transactionId.startsWith("xlayer-") ? "xlayer" : "stripe";
+  const next: PaymentDetails = { ...current, transactionId, provider, updatedAt: now };
   let changed = current === null;
   if (patch.method && current?.method === undefined) {
     next.method = patch.method;

@@ -16,7 +16,7 @@ import { requestEmailOtp, verifyEmailOtp, OTP_TTL_MS } from "../web/otp.js";
 import { sendSignInCodeEmail } from "../web/mailer.js";
 import { readCappedText, BodyTooLargeError } from "../web/http-body.js";
 import { ipRateOk } from "../billing/limits.js";
-import { creditExternalTransaction, IapError } from "../billing/iap.js";
+import { creditExternalTransaction, IapError, refundTransaction } from "../billing/iap.js";
 import { consoleSnapshot } from "./data.js";
 import {
   consoleEnabled,
@@ -199,6 +199,25 @@ async function change(acct: AccountRecord, role: Role, data: Record<string, unkn
         });
       });
     }
+    return { ok: true };
+  }
+  if (action === "wallet_refund") {
+    // No provider tells us about these: the operator sends the money back from
+    // the wallet first, then this takes the credit off the balance.
+    if (role !== "admin") throw new ConsoleError("forbidden", 403);
+    const id = text(data.id, 120);
+    if (!/^xlayer-0x[0-9a-f]{64}-\d{1,9}$/.test(id)) throw new ConsoleError("invalid_transaction");
+    const undone = await refundTransaction(id);
+    if (!undone) throw new ConsoleError("transaction_not_found", 404);
+    await mutateAdminState((s) =>
+      appendAudit(s, {
+        actor: actor(acct),
+        action,
+        target: undone.uid,
+        reason,
+        detail: { id, microUSD: undone.microUSD },
+      }),
+    );
     return { ok: true };
   }
   if (action === "revoke_sessions") {

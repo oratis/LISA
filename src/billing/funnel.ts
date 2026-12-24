@@ -84,7 +84,7 @@ export function recordFunnel(
 export type FunnelRoute =
   | { kind: "auth"; method: "apple" | "google" | "password" | "register" | "otp" }
   | { kind: "iap" }
-  | { kind: "stripe_checkout" };
+  | { kind: "checkout"; source: "stripe" | "wallet" };
 
 export function funnelRouteFor(method: string | undefined, url: string): FunnelRoute | null {
   if (method !== "POST") return null;
@@ -103,7 +103,9 @@ export function funnelRouteFor(method: string | undefined, url: string): FunnelR
     case "/api/billing/iap":
       return { kind: "iap" };
     case "/api/billing/stripe/checkout":
-      return { kind: "stripe_checkout" };
+      return { kind: "checkout", source: "stripe" };
+    case "/api/billing/wallet/quote":
+      return { kind: "checkout", source: "wallet" };
     default:
       return null;
   }
@@ -132,7 +134,7 @@ export function recordFunnelOutcome(
       now,
     );
   } else if (ok) {
-    recordFunnel("purchase_started", { props: { source: "stripe" } }, env, now);
+    recordFunnel("purchase_started", { props: { source: route.source } }, env, now);
   }
 }
 

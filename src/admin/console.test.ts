@@ -803,6 +803,7 @@ test("billing analytics exclude grants and sandbox, deduplicate payers, and dist
     JSON.stringify([
       transaction("1234", 5000000),
       transaction("stripe-paid", 10000000),
+      transaction("xlayer-0xpaid-1", 6000000),
       transaction("admin:gift", 9000000),
       transaction("sandbox:test", 8000000),
       transaction("2345", 4000000, "refunded"),
@@ -814,21 +815,22 @@ test("billing analytics exclude grants and sandbox, deduplicate payers, and dist
   );
   const result = await consoleSnapshot(7, now),
     b = result.analytics.billing;
-  assert.equal(result.summary.creditMicroUSD, 15000000);
+  assert.equal(result.summary.creditMicroUSD, 21000000);
   assert.equal(result.summary.paidUsers, 1);
-  assert.equal(b.creditedTransactions, 2);
-  assert.equal(b.averageCreditMicroUSD, 7500000);
-  assert.equal(b.creditPerPayerMicroUSD, 15000000);
+  assert.equal(b.creditedTransactions, 3);
+  assert.equal(b.averageCreditMicroUSD, 7000000);
+  assert.equal(b.creditPerPayerMicroUSD, 21000000);
   assert.equal(b.refundedTransactions, 1);
   assert.equal(b.refundedMicroUSD, 4000000);
   assert.equal(b.pendingTransactions, 2);
   assert.equal(result.daily.at(-1)!.paidUsers, 1);
-  assert.equal(result.daily.at(-1)!.creditedTransactions, 2);
+  assert.equal(result.daily.at(-1)!.creditedTransactions, 3);
   assert.equal(result.comparison.summary.creditMicroUSD, 6000000);
   assert.equal(result.comparison.summary.paidUsers, 1);
   assert.deepEqual(b.channels, [
     { channel: "apple", transactions: 1, creditMicroUSD: 5000000 },
     { channel: "stripe", transactions: 1, creditMicroUSD: 10000000 },
+    { channel: "wallet", transactions: 1, creditMicroUSD: 6000000 },
   ]);
 });
 
