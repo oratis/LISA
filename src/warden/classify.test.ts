@@ -360,6 +360,57 @@ test("review 10: an MCP server cannot classify itself as read", () => {
   assert.deepEqual(nameTokens("sendHTTPMessage_v2"), ["send", "http", "message", "v2"]);
 });
 
+test("wallet tools that move money are purchases, whatever they call it", () => {
+  for (const tool of [
+    "signTransaction",
+    "sign_typed_data",
+    "eth_signTypedData_v4",
+    "eth_sendTransaction",
+    "wallet_sendCalls",
+    "approve_allowance",
+    "increaseAllowance",
+    "setApprovalForAll",
+    "broadcast_tx",
+    "swap_usdc",
+    "bridge_eth",
+    "send_usdc",
+    "stake_eth",
+  ])
+    assert.equal(cat(`mcp__x__${tool}`, {}, readOnly), "purchase", tool);
+  // Databases commit transactions, people sign documents, radios have a TX.
+  for (const [tool, category] of Object.entries({
+    begin_transaction: "write",
+    commit_transaction: "write",
+    execute_transaction: "write",
+    sign_document: "write",
+    approve_pull_request: "write",
+    approve_permit_application: "write",
+    increase_tx_power: "write",
+    swap_tabs: "write",
+    bridge_call: "write",
+    restart_eth0: "write",
+  }))
+    assert.equal(cat(`mcp__x__${tool}`, {}, fakeTool("x")), category, tool);
+  // Looking at a wallet is not spending from it.
+  for (const tool of [
+    "get_transaction",
+    "list_transactions",
+    "get_wallet_balance",
+    "get_eth_price",
+    "get_solana_stake_accounts",
+    "get_eth_swap_quote",
+    "check_eth_bridge_status",
+    "get_usdc_mint_address",
+  ])
+    assert.equal(cat(`mcp__x__${tool}`, {}, readOnly), "read", tool);
+  // The same words stay purchases when the name says to do it, hint or not.
+  for (const tool of ["swap_usdc", "bridge_eth", "stake_eth", "sendTransaction", "send_raw_tx"])
+    assert.equal(cat(`mcp__x__${tool}`, {}, readOnly), "purchase", tool);
+  for (const tool of ["signPermit2", "sign_psbt", "sign_eip712"])
+    assert.equal(cat(`mcp__x__${tool}`), "purchase", tool);
+  assert.equal(cat("mcp__x__send_transaction_receipt"), "send");
+});
+
 test("review 7: every MCP result taints unless the USER trusts the server; a hint never lowers it", () => {
   const hinted = fakeTool("x", { readOnlyHint: true, openWorldHint: false });
   const c = classify("mcp__gmail__search_threads", { q: "x" }, hinted);

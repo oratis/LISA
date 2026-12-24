@@ -8,11 +8,17 @@ const {
   createCheckoutSession,
   verifyStripeSignature,
   classifyStripeEvent,
+  sessionForPaymentIntent,
+  paymentMethodForIntent,
 } = await import("./stripe.js");
 
 describe("stripe config + packs", () => {
   test("unset env → nulls; packs mirror the IAP face economics", () => {
-    assert.deepEqual(stripeConfig({}), { secretKey: null, webhookSecret: null });
+    assert.deepEqual(stripeConfig({}), {
+      secretKey: null,
+      webhookSecret: null,
+      stablecoin: false,
+    });
     assert.equal(STRIPE_PACKS["5"]!.faceMicroUSD, 5_000_000);
     assert.equal(STRIPE_PACKS["10"]!.faceMicroUSD, 10_500_000);
     assert.equal(STRIPE_PACKS["20"]!.faceMicroUSD, 22_000_000);
@@ -41,6 +47,74 @@ describe("checkout session creation", () => {
     assert.equal(body.get("metadata[pack]"), "10");
     assert.equal(body.get("line_items[0][price_data][unit_amount]"), "999");
     assert.match(body.get("success_url")!, /\/account\?paid=1/);
+  });
+
+  /** Records each request body and answers from `replies` in order. */
+  function stripeStub(...replies: Array<[number, unknown]>) {
+    const bodies: URLSearchParams[] = [];
+    const fetchFn = (async (_url: unknown, init?: RequestInit) => {
+      bodies.push(new URLSearchParams(String(init?.body)));
+      const [status, body] = replies[bodies.length - 1]!;
+      return new Response(JSON.stringify(body), { status });
+    }) as typeof fetch;
+    return { bodies, fetchFn };
+  }
+  const created: [number, unknown] = [200, { id: "cs_1", url: "https://checkout.stripe.com/x" }];
+  const buy = (cfg: { stablecoin?: boolean }, fetchFn: typeof fetch) =>
+    createCheckoutSession(
+      "u",
+      "5",
+      "https://x",
+      { webhookSecret: null, ...cfg, secretKey: "sk" },
+      fetchFn,
+    );
+  const EXCLUDE = "excluded_payment_method_types[0]";
+
+  test("stablecoins stay out of Checkout until the switch is exactly 1", async () => {
+    for (const [value, on] of [
+      [undefined, false],
+      ["", false],
+      ["0", false],
+      ["true", false],
+      ["1", true],
+    ] as const) {
+      const { bodies, fetchFn } = stripeStub(created);
+      await buy(stripeConfig({ LISA_STRIPE_STABLECOIN: value }), fetchFn);
+      assert.equal(bodies.length, 1, String(value));
+      assert.equal(bodies[0]!.get(EXCLUDE), on ? null : "crypto", String(value));
+    }
+  });
+
+  test("an API version without the exclusion falls back to cards, never to crypto", async () => {
+    const { bodies, fetchFn } = stripeStub(
+      [400, { error: { param: "excluded_payment_method_types", message: "unknown parameter" } }],
+      created,
+    );
+    assert.equal((await buy({}, fetchFn))?.id, "cs_1");
+    assert.equal(bodies.length, 2);
+    assert.equal(bodies[1]!.get(EXCLUDE), null);
+    assert.equal(bodies[1]!.get("payment_method_types[0]"), "card");
+  });
+
+  test("a refusal that names no parameter gets the same single retry", async () => {
+    const { bodies, fetchFn } = stripeStub([400, "not an object"], created);
+    assert.equal((await buy({}, fetchFn))?.id, "cs_1");
+    assert.equal(bodies[1]!.get("payment_method_types[0]"), "card");
+
+    const refused: [number, unknown] = [400, { error: { param: "line_items" } }];
+    const twice = stripeStub(refused, refused, created);
+    assert.equal(await buy({}, twice.fetchFn), null);
+    assert.equal(twice.bodies.length, 2);
+  });
+
+  test("an outage is not retried, and neither is a refusal without the exclusion", async () => {
+    const down = stripeStub([500, { error: {} }], created);
+    assert.equal(await buy({}, down.fetchFn), null);
+    assert.equal(down.bodies.length, 1);
+
+    const refused = stripeStub([400, { error: {} }], created);
+    assert.equal(await buy({ stablecoin: true }, refused.fetchFn), null);
+    assert.equal(refused.bodies.length, 1);
   });
 
   test("unknown pack or missing key → null, no network call", async () => {
@@ -166,5 +240,93 @@ describe("event classification", () => {
       },
     });
     assert.deepEqual(full, { kind: "refund", id: "pi_3" });
+  });
+});
+
+describe("Stripe lookups", () => {
+  const cfg = { secretKey: "sk", webhookSecret: null };
+  const answer = (status: number, body: string) =>
+    (async () => new Response(body, { status })) as unknown as typeof fetch;
+
+  test("null only when Stripe says there is no session; not knowing throws", async () => {
+    assert.equal(await sessionForPaymentIntent("pi", cfg, answer(200, '{"data":[]}')), null);
+    for (const status of [400, 401, 403, 429, 500, 503])
+      await assert.rejects(sessionForPaymentIntent("pi", cfg, answer(status, "{}")), /HTTP/);
+    await assert.rejects(sessionForPaymentIntent("pi", cfg, answer(200, "{}")), /no list/);
+    await assert.rejects(sessionForPaymentIntent("pi", cfg, answer(200, "<html>")));
+    await assert.rejects(sessionForPaymentIntent("pi", cfg, answer(200, '{"data":[{}]}')), /id/);
+    await assert.rejects(
+      sessionForPaymentIntent("pi", { ...cfg, secretKey: null }, answer(200, '{"data":[]}')),
+      /STRIPE_SECRET_KEY/,
+    );
+  });
+
+  test("the payment method leaves the wallet address and transaction hash behind", async () => {
+    const charges = JSON.stringify({
+      data: [
+        { paid: false, payment_method_details: { type: "card" } },
+        {
+          paid: true,
+          payment_method_details: {
+            type: "crypto",
+            crypto: {
+              buyer_address: "0xWALLET",
+              fingerprint: "FINGERPRINT",
+              network: "base",
+              token_currency: "usdc",
+              transaction_hash: "0xHASH",
+            },
+          },
+        },
+      ],
+    });
+    assert.deepEqual(await paymentMethodForIntent("pi", cfg, answer(200, charges)), {
+      method: "stablecoin",
+      token: "usdc",
+      network: "base",
+    });
+  });
+
+  test("card, other and unknown methods", async () => {
+    const of = (details: unknown) =>
+      paymentMethodForIntent(
+        "pi",
+        cfg,
+        answer(200, JSON.stringify({ data: [{ paid: true, payment_method_details: details }] })),
+      );
+    assert.deepEqual(await of({ type: "card" }), { method: "card" });
+    assert.deepEqual(await of({ type: "link" }), { method: "other" });
+    assert.deepEqual(await of({ type: "crypto" }), { method: "stablecoin" });
+    assert.deepEqual(await of({ type: "crypto", crypto: { network: "Not A Label" } }), {
+      method: "stablecoin",
+    });
+    assert.equal(await of(null), null);
+  });
+});
+
+describe("refund updates", () => {
+  const event = (type: string, status: string) =>
+    classifyStripeEvent({
+      type,
+      data: { object: { id: "re_1", payment_intent: "pi_1", amount: 499, status } },
+    });
+
+  test("status maps to where the money is; a cancelled refund never reached the customer", () => {
+    for (const [status, state] of [
+      ["pending", "pending"],
+      ["requires_action", "pending"],
+      ["succeeded", "succeeded"],
+      ["failed", "failed"],
+      ["canceled", "failed"],
+    ])
+      assert.deepEqual(event("refund.updated", status!), {
+        kind: "refund_update",
+        id: "pi_1",
+        refundId: "re_1",
+        refundState: state,
+        refundedCents: 499,
+      });
+    assert.equal(event("refund.failed", "failed").refundState, "failed");
+    assert.equal(event("refund.updated", "something_new").kind, "ignore");
   });
 });

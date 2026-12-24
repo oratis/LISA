@@ -65,6 +65,7 @@ Open work. Each plan carries its own status line — trust that over this table.
 |---|---|
 | [PLAN_CLOUD_v1.0.md](./PLAN_CLOUD_v1.0.md) | LISA Cloud on GCP. M0 deployed; per-user isolation still open. |
 | [PLAN_ACCOUNTS_BILLING_v1.0.md](./PLAN_ACCOUNTS_BILLING_v1.0.md) | Centralized accounts and token billing. |
+| [Web3 and crypto payments (中文)](./PLAN_WEB3_PAYMENTS_2026-12-22.md) | Phase 1 code is in and off by default: every payment touchpoint with a verdict; stablecoins through the existing Stripe Checkout first, a second rail and agent top-ups only on evidence, iOS and outbound wallets excluded. |
 | [PLAN_IDENTITY_v1.0.md](./PLAN_IDENTITY_v1.0.md) | "One identity, two data planes" — who you are vs. where your Lisa lives. |
 | [PLAN_WEB_SIGNUP_v1.0.md](./PLAN_WEB_SIGNUP_v1.0.md) | Signup / login on meetlisa.ai and the signed-in web app. |
 
@@ -205,6 +206,7 @@ finding is never mistaken for a commitment.
 
 | Note | Subject |
 |---|---|
+| [Web3 and crypto payments (中文)](./RESEARCH_WEB3_PAYMENTS_2026-12-22.md) | Stripe stablecoins, Coinbase Business and other acquirers, x402 and MPP, OpenRouter's crypto credits, and the App Store, China, US and EU limits, with sources and open gaps. |
 | [T4-class agent workspaces (中文)](./RESEARCH_T4_AGENT_WORKSPACES_2026-12-11.md) | Orca, Mira, T4 Code, T3 Code since November and their peers, with an 84-row capability matrix against LISA 0.34.0. Source notes in [research/t4-agent-workspaces-2026-12/](./research/t4-agent-workspaces-2026-12/README.md). |
 | [Game platform connectors (中文)](./RESEARCH_GAME_PLATFORM_CONNECTORS_2026-11-22.md) | Player authorization, publisher-only APIs, local library exports, and a read-only integration roadmap for LISA. |
 | [THREAT_MODEL.md](./THREAT_MODEL.md) | The threat model: what Warden, taint, hygiene and the relay defend against, and what is shipped vs planned. |

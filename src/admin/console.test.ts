@@ -584,7 +584,33 @@ test("snapshots use real records, distinguish grants/sandbox from sales and reda
       },
     ]),
   );
+  await fs.writeFile(
+    path.join(home, "payment-details.json"),
+    JSON.stringify({
+      "22345678": {
+        transactionId: "22345678",
+        provider: "stripe",
+        method: "stablecoin",
+        token: "usdc",
+        network: "base",
+        refundState: "failed",
+        updatedAt: now,
+      },
+    }),
+  );
   const result = await consoleSnapshot(7, now);
+  const paid = (id: string) => result.payments.find((p) => p.transactionId === id);
+  assert.deepEqual(
+    [paid("22345678")?.method, paid("22345678")?.token, paid("22345678")?.refundState],
+    ["stablecoin", "usdc", "failed"],
+  );
+  assert.equal(paid("12345678")?.method, null, "a payment with no details still lists");
+  // Unreadable details cost a warning, never the console or the totals.
+  await fs.writeFile(path.join(home, "payment-details.json"), "{broken");
+  const degraded = await consoleSnapshot(7, now);
+  assert.equal(degraded.summary.creditMicroUSD, 5000000);
+  assert.ok(degraded.warnings.some((w) => w.includes("付款方式明细")));
+  await fs.rm(path.join(home, "payment-details.json"));
   assert.equal(result.summary.active, 1);
   assert.equal(result.summary.turns, 1);
   assert.equal(result.summary.tokens, 125);

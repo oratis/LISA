@@ -275,6 +275,7 @@ export async function cmdBilling(subargs: string[]): Promise<void> {
     if ((quota.grantMicroUSD ?? 0) > 0)
       console.log(`welcome:     ${formatMicroUSD(quota.grantMicroUSD ?? 0)} (standard models)`);
     console.log(`credits:     ${formatMicroUSD(Math.max(0, quota.paidMicroUSD ?? 0))}`);
+    console.log(`add credits: ${new URL("/account", managed.base).href}`);
     if (usage.window12h)
       console.log(
         `last 12h:    ${formatMicroUSD(usage.window12h.microUSD)} across ${usage.window12h.turns} turns`,

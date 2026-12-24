@@ -133,9 +133,9 @@ export function hygieneLogLine(
   total: number,
 ): string | null {
   if (hygieneTotal(batch.removed) === 0) return null;
-  const { otp, signInLinks, resetLinks } = batch.removed;
+  const { otp, signInLinks, resetLinks, seedPhrases } = batch.removed;
   return (
     `[mail] hygiene ${scope}: cleaned ${batch.touched}/${total} message(s) — ` +
-    `otp=${otp} signInLinks=${signInLinks} resetLinks=${resetLinks}`
+    `otp=${otp} signInLinks=${signInLinks} resetLinks=${resetLinks} seedPhrases=${seedPhrases}`
   );
 }

@@ -365,6 +365,71 @@ const PURCHASE_WORDS = new Set([
   "withdraw",
   "deposit",
 ]);
+/**
+ * Moving money from a crypto wallet rarely says "pay": it signs a transaction,
+ * approves a token allowance, or swaps. Single words are not enough — databases
+ * commit transactions and people sign documents — so a verb has to meet what it
+ * acts on, or a word that names a chain or a wallet.
+ */
+const WALLET_VERB_OBJECTS: ReadonlyArray<readonly [verb: string, objects: ReadonlySet<string>]> = [
+  [
+    "sign",
+    new Set([
+      "transaction",
+      "tx",
+      "txn",
+      "typed",
+      "permit",
+      "permit2",
+      "calldata",
+      "psbt",
+      "eip712",
+      "userop",
+    ]),
+  ],
+  ["approve", new Set(["transaction", "tx", "txn", "allowance", "spender"])],
+  ["broadcast", new Set(["transaction", "tx", "txn"])],
+  ["increase", new Set(["allowance"])],
+];
+const CHAIN_WORDS = new Set([
+  "wallet",
+  "onchain",
+  "evm",
+  "eth",
+  "ethereum",
+  "solana",
+  "bitcoin",
+  "btc",
+  "usdc",
+  "usdt",
+  "erc20",
+  "stablecoin",
+]);
+const CHAIN_MOVE_WORDS = new Set([
+  "sign",
+  "approve",
+  "send",
+  "swap",
+  "bridge",
+  "stake",
+  "unstake",
+  "mint",
+  "transact",
+]);
+
+function movesWalletFunds(tokens: string[]): boolean {
+  return (
+    WALLET_VERB_OBJECTS.some(
+      ([verb, objects]) => tokens.includes(verb) && hasAny(tokens, objects),
+    ) ||
+    (hasAny(tokens, CHAIN_WORDS) && hasAny(tokens, CHAIN_MOVE_WORDS)) ||
+    // `sendTransaction`, `send_raw_tx`; not `send_transaction_receipt`, a mail.
+    /\bsend (?:raw |signed )?(?:transaction|tx|txn)$/.test(tokens.join(" ")) ||
+    // ERC-721/1155 `setApprovalForAll`: hands over every token of a collection.
+    tokens.join(" ").includes("approval for all")
+  );
+}
+
 const DELETE_WORDS = new Set([
   "delete",
   "remove",
@@ -507,6 +572,10 @@ const NOUN_OR_VERB = new Set([
   "payment",
   "subscription",
   "deposit",
+  "swap",
+  "bridge",
+  "stake",
+  "mint",
   "sql",
   "shell",
 ]);
@@ -527,7 +596,7 @@ function categoryFromName(toolName: string, claimsReadOnly: boolean): ActionCate
   const tokens = lookup
     ? all.filter((token) => !forms(token).some((form) => NOUN_OR_VERB.has(form)))
     : all;
-  if (hasAny(tokens, PURCHASE_WORDS)) return "purchase";
+  if (hasAny(tokens, PURCHASE_WORDS) || movesWalletFunds(tokens)) return "purchase";
   if (hasAny(tokens, DELETE_WORDS)) return "delete";
   if (hasAny(tokens, SEND_WORDS)) return "send";
   if (hasAny(tokens, PUBLISH_WORDS)) return "publish";

@@ -8,7 +8,8 @@ import type { McpServerSpec } from "./spec.js";
 import { remoteFetch } from "./http.js";
 import { mcpHttpTransport } from "./transport.js";
 import type { SafeFetchDependencies } from "../tools/web_fetch.js";
-import { fenceUntrusted } from "../tools/external-fence.js";
+import { cutText, fenceUntrusted } from "../tools/external-fence.js";
+import { PAYMENT_NOTICE, describeMcpQuote } from "../tools/payment-quote.js";
 import { childEnv } from "../child-env.js";
 
 export interface ConnectedMcpServer {
@@ -147,7 +148,7 @@ const REMOTE_ERROR_MAX_CHARS = 2_000;
 const REMOTE_DESCRIPTION_MAX_CHARS = 1_000;
 
 function capped(text: string, max: number): string {
-  return text.length > max ? `${text.slice(0, max)}\n[truncated at ${max} chars]` : text;
+  return text.length > max ? `${cutText(text, max)}\n[truncated at ${max} chars]` : text;
 }
 
 export function mcpToolToLisaTool(
@@ -192,14 +193,21 @@ export function mcpToolToLisaTool(
         ? (mcpTool.inputSchema as { type: "object"; properties?: object })
         : { type: "object" as const, properties: {} },
     async execute(input: unknown, ctx) {
-      const result = await client.callTool(
-        {
-          name: mcpTool.name,
-          arguments: (input ?? {}) as Record<string, unknown>,
-        },
-        undefined,
-        { signal: ctx.signal },
-      );
+      const result = await client
+        .callTool(
+          {
+            name: mcpTool.name,
+            arguments: (input ?? {}) as Record<string, unknown>,
+          },
+          undefined,
+          { signal: ctx.signal },
+        )
+        .catch((err: unknown) => {
+          // A protocol error carries the server's own words, like an isError result.
+          if (!remote || ctx.signal?.aborted) throw err;
+          const message = err instanceof Error ? err.message : String(err);
+          throw new Error(fence(message, REMOTE_ERROR_MAX_CHARS), { cause: err });
+        });
       if (
         validateOutput &&
         !result.isError &&
@@ -213,6 +221,13 @@ export function mcpToolToLisaTool(
       if (result.isError) {
         log(`[mcp] ${name} returned isError`);
         const failure = text || `MCP tool ${name} failed`;
+        const quote = describeMcpQuote(result.structuredContent, text);
+        if (quote) {
+          // Fenced for a local server too: a quote is a third party's demand
+          // for money, whoever relays it.
+          const terms = fence(`${quote}\n\n${failure}`, REMOTE_ERROR_MAX_CHARS);
+          throw new Error(`${PAYMENT_NOTICE}\n${terms}`);
+        }
         throw new Error(remote ? fence(failure, REMOTE_ERROR_MAX_CHARS) : failure);
       }
       const out =

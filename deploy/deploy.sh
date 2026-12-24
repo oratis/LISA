@@ -130,10 +130,12 @@ addenv LISA_SWEEP_TOKEN        "${LISA_SWEEP_TOKEN:-}"
 addenv LISA_REVIEWER_SEED  "${LISA_REVIEWER_SEED:-}"
 #   RESEND_API_KEY / LISA_MAIL_FROM  email verification (B8a; domain verified in Resend)
 #   STRIPE_SECRET_KEY / STRIPE_WEBHOOK_SECRET  desktop/web top-up (B8c)
+#   LISA_STRIPE_STABLECOIN=1  offer stablecoins at Checkout; read RUNBOOK_CLOUD_PROD §7.6 first
 addenv RESEND_API_KEY        "${RESEND_API_KEY:-}"
 addenv LISA_MAIL_FROM        "${LISA_MAIL_FROM:-}"
 addenv STRIPE_SECRET_KEY     "${STRIPE_SECRET_KEY:-}"
 addenv STRIPE_WEBHOOK_SECRET "${STRIPE_WEBHOOK_SECRET:-}"
+addenv LISA_STRIPE_STABLECOIN "${LISA_STRIPE_STABLECOIN:-}"
 #   LISA_FIRESTORE=1  move accounts/balances/tx-index/day-cap/turn-lease to Firestore
 #   (enable the API + Native-mode DB in the project first; unlocks MAX_INSTANCES>1)
 addenv LISA_FIRESTORE         "${LISA_FIRESTORE:-}"

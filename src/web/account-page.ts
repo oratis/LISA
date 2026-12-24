@@ -47,6 +47,7 @@ export const ACCOUNT_HTML = `<!doctype html>
 </head>
 <body>
 <div class="card">
+  <div class="note" style="margin: 0 0 10px"><a href="/" style="color:var(--page-accent)">← Back to Lisa</a></div>
   <h1>Your LISA account</h1>
   <div class="ok" id="paid-ok">✓ Payment received — credits are being applied.</div>
   <div class="row"><span class="k">Signed in as</span><span id="who">…</span></div>
@@ -61,6 +62,8 @@ export const ACCOUNT_HTML = `<!doctype html>
     <button data-pack="5"><span>$5.00 credits · Tier 1</span><b>$4.99</b></button>
     <button data-pack="10"><span>$10.50 credits (+5%) · Tier 1</span><b>$9.99</b></button>
     <button data-pack="20"><span>$22.00 credits (+10%) · Tier 2</span><b>$19.99</b></button>
+    <div class="note" id="topup-error" role="alert" hidden>Checkout did not open. You have not been charged. Try again in a moment.</div>
+    <div class="note" id="stablecoin-note" hidden>If you pay with a stablecoin, any refund goes back as a stablecoin to the wallet you paid from. We cannot send it to a different wallet.</div>
   </div>
 
   <h2>Your Mac</h2>
@@ -92,20 +95,22 @@ export const ACCOUNT_HTML = `<!doctype html>
     }
     const cfg = await fetch("/api/auth/config").then((r) => r.json()).catch(() => null);
     if (cfg && cfg.stripe) $("topup").style.display = "block";
+    if (cfg && cfg.stripeStablecoin) $("stablecoin-note").hidden = false;
   }
   refresh();
   document.querySelectorAll("#topup button").forEach((btn) => {
     btn.addEventListener("click", async () => {
       btn.disabled = true;
+      $("topup-error").hidden = true;
       const res = await fetch("/api/billing/stripe/checkout", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ pack: btn.dataset.pack }),
       }).catch(() => null);
       btn.disabled = false;
-      if (!res || !res.ok) return;
-      const body = await res.json();
-      if (body.url) location.href = body.url;
+      const body = res && res.ok ? await res.json().catch(() => null) : null;
+      if (body && body.url) location.href = body.url;
+      else $("topup-error").hidden = false;
     });
   });
   $("logout").addEventListener("click", async () => {

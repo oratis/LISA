@@ -137,7 +137,6 @@ test("Notion sign-in accepts refresh_token: null and stores a credential without
 
 test("an expired Notion connection without a refresh token is dropped for reconnecting", async (t) => {
   const home = await fs.mkdtemp(path.join(os.tmpdir(), "lisa-notion-norefresh-"));
-  t.after(() => fs.rm(home, { recursive: true, force: true }));
   let expired = false,
     readError = "";
   const pageId = id(4);
@@ -176,7 +175,10 @@ test("an expired Notion connection without a refresh token is dropped for reconn
       });
     },
   });
-  t.after(() => connector.stop());
+  t.after(async () => {
+    await connector.stop();
+    await fs.rm(home, { recursive: true, force: true });
+  });
   await connector.start();
   const request = await connector.create("chat", "Read my Notion page");
   await connector.authorize(request.id, "login");
@@ -481,7 +483,6 @@ async function connectedNotion(
   revokeTimeoutMs?: number,
 ) {
   const home = await fs.mkdtemp(path.join(os.tmpdir(), "lisa-notion-revoke-"));
-  t.after(() => fs.rm(home, { recursive: true, force: true }));
   const pageId = id(4);
   const notion: NotionHttp = async (route, s, init) => {
     if (route === "/v1/oauth/revoke") return revoke(route, s, init);
@@ -509,7 +510,10 @@ async function connectedNotion(
     resume: async (run) => run.commit(async () => {}),
     ...(revokeTimeoutMs ? { revokeTimeoutMs } : {}),
   });
-  t.after(() => connector.stop());
+  t.after(async () => {
+    await connector.stop();
+    await fs.rm(home, { recursive: true, force: true });
+  });
   await connector.start();
   const request = await connector.create("chat", "Read my Notion page");
   await connector.authorize(request.id, "login");

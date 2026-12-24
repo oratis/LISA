@@ -34,7 +34,8 @@ export type FunnelEventName =
   | "purchase_started"
   | "purchase_credited"
   | "purchase_failed"
-  | "refund";
+  | "refund"
+  | "refund_failed";
 
 export type FunnelProps = Record<string, string | number | boolean>;
 
@@ -172,7 +173,11 @@ export interface FunnelSummary {
   admissionsDenied: Record<string, number>;
   /** Per payment source (`iap`, `stripe`). */
   purchases: Record<string, { started: number; credited: number; failed: number }>;
+  /** Paid Stripe checkouts by method (`card`, `stablecoin`, `other`, `unknown`). */
+  stripeMethods: Record<string, number>;
   refunds: number;
+  /** Refunds that never reached the customer; each needs an operator. */
+  refundsFailed: number;
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -185,7 +190,9 @@ export function summarizeFunnel(records: readonly FunnelRecord[]): FunnelSummary
     chatTurns: 0,
     admissionsDenied: {},
     purchases: {},
+    stripeMethods: {},
     refunds: 0,
+    refundsFailed: 0,
   };
   const created = new Map<string, number>();
   const firstTurn = new Map<string, number>();
@@ -217,10 +224,15 @@ export function summarizeFunnel(records: readonly FunnelRecord[]): FunnelSummary
         if (r.event === "purchase_started") p.started++;
         else if (r.event === "purchase_credited") p.credited++;
         else p.failed++;
+        if (r.event === "purchase_credited" && r.props?.source === "stripe")
+          s.stripeMethods[prop("method")] = (s.stripeMethods[prop("method")] ?? 0) + 1;
         break;
       }
       case "refund":
         s.refunds++;
+        break;
+      case "refund_failed":
+        s.refundsFailed++;
         break;
     }
   }
@@ -258,6 +270,9 @@ export function formatFunnel(s: FunnelSummary, days: number): string {
   const stripe = s.purchases.stripe ?? { started: 0, credited: 0, failed: 0 };
   lines.push(`  in-app purchases  ${rate(iap.credited, iap.credited + iap.failed)} credited`);
   lines.push(`  Stripe checkouts  ${rate(stripe.credited, stripe.started)} paid`);
-  lines.push(`  refunds           ${s.refunds}`);
+  lines.push(
+    `  stablecoin share  ${rate(s.stripeMethods.stablecoin ?? 0, stripe.credited)} of paid Stripe checkouts`,
+  );
+  lines.push(`  refunds           ${s.refunds} (${s.refundsFailed} failed)`);
   return lines.join("\n");
 }

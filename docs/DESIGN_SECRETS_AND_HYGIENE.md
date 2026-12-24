@@ -109,7 +109,7 @@ read both files. The Keychain backend is the stronger local option.
 
 ## 2. Inbound hygiene
 
-`stripSensitiveTokens(text, opts?)` → `{ text, removed: { otp, signInLinks, resetLinks } }`.
+`stripSensitiveTokens(text, opts?)` → `{ text, removed: { otp, signInLinks, resetLinks, seedPhrases } }`.
 Deterministic (regular expressions and URL parsing — no model, no network),
 idempotent, and it reports counts only.
 
@@ -127,6 +127,11 @@ idempotent, and it reports counts only.
   verify / reset), not with any other verb.
 - **Sign-in, magic and e-mail-verification links** → `[redacted: sign-in link]`.
 - **Password-reset links** → `[redacted: password-reset link]`.
+- **Crypto wallet recovery phrases** → `[redacted: wallet seed]`. Twelve or more
+  words in a row (3–8 letters each, numbered or not; or single Han characters)
+  in a text that mentions a seed / recovery / backup phrase, a mnemonic or
+  助记词. A run stops at common words that are in no BIP-39 list ("the", "your",
+  "with", …), which is what keeps security advice intact.
 
 A link is removed when it carries a JWT, a credential-named parameter
 (`token`, `oobCode`, `confirmation_token`, …), an auth / reset path
@@ -161,7 +166,9 @@ Misses (false negatives):
 - links without a scheme (`example.com/reset?token=…`);
 - tracker-wrapped links with no auth wording nearby;
 - languages outside EN, ZH, JA, KO, ES, FR, DE, PT, IT;
-- a code or token already split by the snippet cut.
+- a code or token already split by the snippet cut;
+- a recovery phrase in a text that never calls it one (or only "wallet seed"), in a language written
+  other than in Latin or Han characters, or cut below twelve words.
 
 Deliberately kept: booking-style `confirmation code` / `activation code` values
 that contain letters, parcel pickup codes (取件码, `pickup code 4821`) and
@@ -183,7 +190,7 @@ text is handed to a model or shown:
 
 Subject and snippet are cleaned together, because a code is often announced in
 one and printed in the other. The log line is counts only:
-`[mail] hygiene account=qq-3…9a1c: cleaned 4/5 message(s) — otp=3 signInLinks=1 resetLinks=1`.
+`[mail] hygiene account=qq-3…9a1c: cleaned 4/5 message(s) — otp=3 signInLinks=1 resetLinks=1 seedPhrases=0`.
 
 Consequence: the digest the user sees also shows the placeholders. The code is
 still in their mail client; Lisa simply never holds it.

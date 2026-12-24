@@ -12,6 +12,8 @@
  *  - `lisa-txindex/*` — purchase transaction records. A refund notification can
  *    arrive after deletion and must still find the purchase; they are also
  *    financial records. The privacy policy says so.
+ *  - `lisa-payment-details/*` — how each of those purchases was paid and whether
+ *    its refund arrived (payment-details.ts). No uid, wallet address or hash.
  *  - `lisa-grant-claims/*` — one-way hashes of sign-in identities that have had
  *    the welcome grant (grant-claims.ts), so deleting the account and signing in
  *    again cannot claim it twice. They name no uid and no address.

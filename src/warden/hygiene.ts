@@ -2,12 +2,13 @@
  * Warden inbound hygiene (plan W2b, "入站卫生").
  *
  * Untrusted inbound text — mail first — is passed through `stripSensitiveTokens`
- * before it can enter a model context. It removes the three things in a message
+ * before it can enter a model context. It removes the four things in a message
  * that are credentials in their own right:
  *
  *  - one-time codes (OTP / 2FA / 验证码);
  *  - sign-in, magic and e-mail-verification links;
- *  - password-reset links.
+ *  - password-reset links;
+ *  - crypto wallet recovery phrases (12–24 words that ARE the wallet).
  *
  * A model that never sees them cannot be talked into relaying them, and they do
  * not end up in transcripts, digests or logs. Only counts are reported.
@@ -27,11 +28,14 @@ import { SECRET_REDACTION } from "./secrets.js";
 export const REDACTED_OTP = "[redacted: one-time code]";
 export const REDACTED_SIGN_IN_LINK = "[redacted: sign-in link]";
 export const REDACTED_RESET_LINK = "[redacted: password-reset link]";
+/** Worded so that it is not itself a keyword for a later pass. */
+export const REDACTED_SEED = "[redacted: wallet seed]";
 
 export interface HygieneCounts {
   otp: number;
   signInLinks: number;
   resetLinks: number;
+  seedPhrases: number;
 }
 
 export interface HygieneResult {
@@ -56,7 +60,7 @@ export interface HygieneOptions {
 }
 
 export function emptyHygieneCounts(): HygieneCounts {
-  return { otp: 0, signInLinks: 0, resetLinks: 0 };
+  return { otp: 0, signInLinks: 0, resetLinks: 0, seedPhrases: 0 };
 }
 
 export function addHygieneCounts(a: HygieneCounts, b: HygieneCounts): HygieneCounts {
@@ -64,15 +68,22 @@ export function addHygieneCounts(a: HygieneCounts, b: HygieneCounts): HygieneCou
     otp: a.otp + b.otp,
     signInLinks: a.signInLinks + b.signInLinks,
     resetLinks: a.resetLinks + b.resetLinks,
+    seedPhrases: a.seedPhrases + b.seedPhrases,
   };
 }
 
 export function hygieneTotal(c: HygieneCounts): number {
-  return c.otp + c.signInLinks + c.resetLinks;
+  return c.otp + c.signInLinks + c.resetLinks + c.seedPhrases;
 }
 
 /** Anything this module (or the secret redactor) has already put in place. */
-const PLACEHOLDERS = [REDACTED_OTP, REDACTED_SIGN_IN_LINK, REDACTED_RESET_LINK, SECRET_REDACTION];
+const PLACEHOLDERS = [
+  REDACTED_OTP,
+  REDACTED_SIGN_IN_LINK,
+  REDACTED_RESET_LINK,
+  REDACTED_SEED,
+  SECRET_REDACTION,
+];
 
 interface Span {
   start: number;
@@ -739,13 +750,59 @@ function stripCodes(text: string, counts: HygieneCounts): string {
   return out + text.slice(last);
 }
 
+// ════════════════════════════════════════════════════════════════════════
+// Wallet recovery phrases
+// ════════════════════════════════════════════════════════════════════════
+
+/** The text has to be about a recovery phrase before any word list is one. */
+const SEED_KEYWORD_RE =
+  /(?<![a-z])(?:(?:seed|recovery|backup|mnemonic|secret)[\s-]?(?:phrases?|words?)|(?:recovery|backup)[\s-]seeds?|(?:12|15|18|21|24)[\s-]words?[\s-]phrases?|mnemonics?)(?![a-z])|助记词|助記詞|恢复词|恢復詞|备份短语|備份短語|恢复短语|恢復短語|种子短语|種子短語|ニーモニック|シードフレーズ|リカバリーフレーズ|니모닉|시드\s?구문|복구\s?구문/gi;
 /**
- * Remove one-time codes and sign-in / password-reset links from untrusted text.
+ * Twelve or more words in a row, bulleted, numbered or quoted: 3–8 letters each (every
+ * BIP-39 English word is), or single Han characters (the Chinese lists). At
+ * most 24, the longest phrase there is, so matching stays linear.
+ */
+const SEED_GAP = `[\\s,，、;|•*#("'-]{1,8}(?:\\d{1,2}[\\s.):、|-]{0,4})?`;
+/**
+ * Common words that are in no BIP-39 list. A sentence of advice ("never share
+ * your recovery phrase with anyone …") soon uses one; a real phrase cannot.
+ */
+const NOT_SEED_WORDS =
+  "the|and|your|with|for|from|not|are|our|was|were|has|who|their|them|these|which|been|its|but|his|her|than|ever|anyone|wallet|crypto|words|down|should|would|could|might|lose|lost|email|send|asks|asking";
+const SEED_WORD = `(?!(?:${NOT_SEED_WORDS})(?![a-z]))[a-z]{3,8}(?![a-z])`;
+const SEED_RUN_RE = new RegExp(
+  `(?<![a-z])${SEED_WORD}(?:${SEED_GAP}${SEED_WORD}){11,23}` +
+    `|(?<!\\p{Script=Han})\\p{Script=Han}(?:${SEED_GAP}\\p{Script=Han}(?!\\p{Script=Han})){11,23}`,
+  "giu",
+);
+
+function stripSeedPhrases(text: string, counts: HygieneCounts): string {
+  // Blank the keywords (same length) so "seed phrase" is never part of a run.
+  let found = false;
+  const shadow = text.replace(SEED_KEYWORD_RE, (keyword) => {
+    found = true;
+    return MASK_INERT.repeat(keyword.length);
+  });
+  if (!found) return text;
+  let out = "";
+  let last = 0;
+  for (const m of shadow.matchAll(SEED_RUN_RE)) {
+    out += text.slice(last, m.index) + REDACTED_SEED;
+    last = m.index + m[0].length;
+    counts.seedPhrases++;
+  }
+  return out + text.slice(last);
+}
+
+/**
+ * Remove one-time codes, sign-in / password-reset links and wallet recovery
+ * phrases from untrusted text.
  * Returns the cleaned text and how many of each were removed (never the values).
  */
 export function stripSensitiveTokens(text: string, opts: HygieneOptions = {}): HygieneResult {
   const removed = emptyHygieneCounts();
   if (typeof text !== "string" || text.length === 0) return { text: "", removed };
   const withoutLinks = stripLinks(text, opts, removed);
-  return { text: stripCodes(withoutLinks, removed), removed };
+  const withoutSeeds = stripSeedPhrases(withoutLinks, removed);
+  return { text: stripCodes(withoutSeeds, removed), removed };
 }

@@ -11,13 +11,14 @@ import assert from "node:assert/strict";
 import {
   REDACTED_OTP,
   REDACTED_RESET_LINK,
+  REDACTED_SEED,
   REDACTED_SIGN_IN_LINK,
   addHygieneCounts,
   hygieneTotal,
   stripSensitiveTokens,
 } from "./hygiene.js";
 
-const NONE = { otp: 0, signInLinks: 0, resetLinks: 0 };
+const NONE = { otp: 0, signInLinks: 0, resetLinks: 0, seedPhrases: 0 };
 
 /** Assert `text` loses exactly `gone` (each replaced by the OTP placeholder) and keeps `kept`. */
 function otp(text: string, gone: string[], kept: string[] = []): void {
@@ -438,6 +439,74 @@ test("links: a link cut off by snippet truncation is judged by its path", () => 
   assert.deepEqual(mid.removed, NONE);
 });
 
+// ── wallet recovery phrases (published BIP-39 test vectors, never real wallets) ──
+
+const SEED_12 = "legal winner thank year wave sausage worth useful legal winner thank yellow";
+const SEED_24 = `${SEED_12} ${SEED_12}`;
+
+function seed(text: string, phrase: string): void {
+  const out = stripSensitiveTokens(text);
+  assert.equal(out.text, text.replace(phrase, REDACTED_SEED), text);
+  assert.deepEqual(out.removed, { ...NONE, seedPhrases: 1 }, text);
+}
+
+test("seed: 12 and 24 words, in a line, numbered, or one per line", () => {
+  seed(`Your recovery phrase: ${SEED_12}. Keep it offline.`, SEED_12);
+  seed(`Seed phrase\n\n${SEED_24}`, SEED_24);
+  seed(`mnemonic is ${SEED_12.toUpperCase()}`, SEED_12.toUpperCase());
+  seed(`助记词：${SEED_12}，请妥善保管`, SEED_12);
+  const listed = SEED_12.split(" ")
+    .map((word, i) => (i === 0 ? word : `${i + 1}. ${word}`))
+    .join("\n");
+  seed(`Backup phrase:\n1. ${listed}`, listed);
+  const han = "的 一 是 在 不 了 有 和 人 这 中 大";
+  seed(`钱包助记词：${han}`, han);
+});
+
+test("seed: other names for the phrase, and other ways to lay it out", () => {
+  for (const name of [
+    "Recovery phrases",
+    "Your recovery seed",
+    "Secret phrase",
+    "Your seedphrase",
+    "Your 12-word phrase",
+    "Seed\u00a0phrase",
+    "Recovery\nphrase",
+    "恢复词",
+    "备份短语",
+  ])
+    seed(`${name}: ${SEED_12}.`, SEED_12);
+  const words = SEED_12.split(" ");
+  const laidOut: Array<(word: string, i: number) => string> = [
+    (w) => `\n• ${w}`,
+    (w) => `\n- ${w}`,
+    (w, i) => `\n(${i + 1}) ${w}`,
+    (w, i) => `\n#${i + 1} ${w}`,
+    (w, i) => `\n${i + 1} - ${w}`,
+    (w) => ` | ${w}`,
+    (w) => `; ${w}`,
+    (w) => `-${w}`,
+  ];
+  for (const lay of laidOut) {
+    const { text, removed } = stripSensitiveTokens(`Seed phrase:${words.map(lay).join("")}`);
+    assert.equal(removed.seedPhrases, 1, lay("word", 0));
+    for (const w of words) assert.ok(!text.includes(w), `${w} survived in ${lay("word", 0)}`);
+  }
+});
+
+test("seed: talking about a phrase, or a word list with no wallet in sight, survives", () => {
+  untouched(
+    "Never share your recovery phrase with anyone because they could then take your crypto funds away from your wallet forever.",
+  );
+  untouched(
+    "Our support team will never ask you to type your 12-word seed phrase into any website.",
+  );
+  untouched("请勿向任何人透露您的助记词，客服不会以任何理由向您索要助记词或者私钥。");
+  untouched("A mnemonic for the planets: my very eager mother just served us nachos.");
+  // Twelve plain words, but nothing says they open a wallet.
+  untouched(`Vocabulary for this week: ${SEED_12}`);
+});
+
 // ── both at once, counts, idempotence ──
 
 test("a message with a code and two links", () => {
@@ -451,12 +520,13 @@ test("a message with a code and two links", () => {
     `Your verification code is ${REDACTED_OTP}. Or sign in directly: ` +
       `${REDACTED_SIGN_IN_LINK} — forgot it? ${REDACTED_RESET_LINK}`,
   );
-  assert.deepEqual(out.removed, { otp: 1, signInLinks: 1, resetLinks: 1 });
+  assert.deepEqual(out.removed, { otp: 1, signInLinks: 1, resetLinks: 1, seedPhrases: 0 });
   assert.equal(hygieneTotal(out.removed), 3);
   assert.deepEqual(addHygieneCounts(out.removed, out.removed), {
     otp: 2,
     signInLinks: 2,
     resetLinks: 2,
+    seedPhrases: 0,
   });
 });
 
@@ -480,6 +550,7 @@ const CORPUS = [
   "Your OTP is 482913 482914 482915 and then some more prose that goes on for a while 99887766.",
   "验证码：482913。客服电话 400-820-8820。请点击 https://example.cn/login?ticket=ST-12345-abcdefABCDEF 登录",
   "Your order #20261002 has shipped. Total: $1,284.00.",
+  "Your recovery phrase: legal winner thank year wave sausage worth useful legal winner thank yellow",
 ];
 
 test("idempotent: a second pass changes nothing and counts nothing", () => {
@@ -551,6 +622,8 @@ test("known misses", () => {
   // All-letter codes are not recognised.
   untouched("Or paste this temporary login code: abcd-efgh-ijkl-mnop");
   untouched("Your verification code is QWERTY.");
+  // A recovery phrase with nothing calling it one, or in a script without spaces.
+  untouched(`fyi ${SEED_12}`);
   // A temporary PASSWORD is not a one-time code and is out of scope here.
   untouched("Your temporary password is Xy7$kLp9!q");
   // A scheme-less link is not parsed as a URL.

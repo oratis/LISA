@@ -152,7 +152,6 @@ import {
   verifyAppleJWS,
   validateTransaction,
   creditTransaction,
-  creditExternalTransaction,
   refundTransaction,
   sandboxCreditAllowed,
   IapError,
@@ -160,14 +159,8 @@ import {
 } from "../billing/iap.js";
 import { eraseAccountBilling } from "../billing/erase.js";
 import { funnelRouteFor, recordFunnel, recordFunnelOutcome } from "../billing/funnel.js";
-import {
-  stripeConfig,
-  verifyStripeSignature,
-  classifyStripeEvent,
-  createCheckoutSession,
-  sessionIdForPaymentIntent,
-  STRIPE_PACKS,
-} from "../billing/stripe.js";
+import { stripeConfig, verifyStripeSignature, createCheckoutSession } from "../billing/stripe.js";
+import { applyStripeEvent } from "../billing/stripe-webhook.js";
 import { ACCOUNT_HTML } from "./account-page.js";
 import { handleGateway } from "./gateway.js";
 import {
@@ -2399,6 +2392,8 @@ export async function startWebServer(opts: WebServerOptions): Promise<http.Serve
           turnstile:
             cloud && turnstileConfig().enabled ? { siteKey: turnstileConfig().siteKey } : null,
           stripe: cloud && !!stripeConfig().secretKey,
+          // Lets /account explain stablecoin refunds only where they can happen.
+          stripeStablecoin: cloud && !!stripeConfig().secretKey && !!stripeConfig().stablecoin,
         }),
       );
       return;
@@ -2436,53 +2431,9 @@ export async function startWebServer(opts: WebServerOptions): Promise<http.Serve
         return;
       }
       try {
-        const summary = classifyStripeEvent(JSON.parse(raw) as Record<string, unknown>);
-        if (
-          summary.kind === "credit" &&
-          summary.uid &&
-          summary.pack &&
-          STRIPE_PACKS[summary.pack]
-        ) {
-          try {
-            const credited = await creditExternalTransaction(
-              summary.uid,
-              `stripe-${summary.id}`,
-              `stripe.pack.${summary.pack}`,
-              STRIPE_PACKS[summary.pack]!.faceMicroUSD,
-            );
-            logInfo(
-              `[stripe] credited ${credited} micro-USD to ${redactId(summary.uid)} (session ${redactId(summary.id ?? "")})`,
-            );
-            recordFunnel("purchase_credited", {
-              uid: summary.uid,
-              props: { source: "stripe", pack: summary.pack },
-            });
-          } catch (e) {
-            if (!(e instanceof IapError && e.code === "duplicate_transaction")) throw e;
-            // replayed webhook — already credited, fine
-          }
-        } else if (summary.kind === "partial_refund" && summary.id) {
-          // Clawing back the whole pack would take more than was refunded; a
-          // partial refund is settled by an operator against the ledger.
-          recordFunnel("refund", { props: { source: "stripe", partial: true } });
-          logError(
-            `[stripe] partial refund needs manual settlement: ${summary.refundedCents} of ${summary.amountCents} cents on payment ${redactId(summary.id)}`,
-          );
-        } else if (summary.kind === "refund" && summary.id) {
-          const sessionId = await sessionIdForPaymentIntent(summary.id, scfg);
-          const undone = sessionId ? await refundTransaction(`stripe-${sessionId}`) : null;
-          if (undone)
-            recordFunnel("refund", {
-              uid: undone.uid,
-              props: { source: "stripe", partial: false },
-            });
-          logInfo(
-            undone
-              ? `[stripe] refund: clawed back ${undone.microUSD} micro-USD from ${redactId(undone.uid)}`
-              : `[stripe] refund for unknown payment ${redactId(summary.id)} — ignored`,
-          );
-        }
-        // Verified events always 200 so Stripe stops retrying.
+        await applyStripeEvent(JSON.parse(raw) as Record<string, unknown>, scfg);
+        // Handled, or not ours: 200 so Stripe stops retrying. Anything we could
+        // not settle throws, and the 500 below brings the event back.
         res.writeHead(200, { "content-type": "application/json" });
         res.end(JSON.stringify({ ok: true }));
       } catch (e) {

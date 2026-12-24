@@ -472,6 +472,11 @@ const views = {
       refunded: "已退款",
       refund_pending: "退款处理中",
     };
+    const methods = { card: "银行卡", stablecoin: "稳定币", other: "其他方式" };
+    const paidWith = (t) =>
+      t.method
+        ? `<span class="cell-sub">${esc([methods[t.method] || t.method, (t.token || "").toUpperCase(), t.network].filter(Boolean).join(" · "))}</span>`
+        : "";
     return `<div class="stats">${stat("正式充值入账", money(data.summary.creditMicroUSD), "仅 Apple 正式与 Stripe · 额度面值", "payments")}${stat("充值用户", count(data.summary.paidUsers), `最近 ${days} 天独立充值用户`, "users")}${stat("运营赠送", money(data.summary.grantMicroUSD), "独立记账，不计入正式充值", "plus")}${stat("退款记录", count(data.analytics.billing.refundedTransactions), "所选期间创建的正式交易", "audit")}</div><div class="stats">${stat("正式入账笔数", count(data.analytics.billing.creditedTransactions), "Apple 正式与 Stripe · 当前状态已入账", "payments")}${stat("平均每笔充值", money(data.analytics.billing.averageCreditMicroUSD), "正式入账面值 / 入账笔数", "payments")}${stat("人均充值额度", money(data.analytics.billing.creditPerPayerMicroUSD), "正式入账面值 / 独立充值用户", "users")}${stat("待处理交易", count(data.analytics.billing.pendingTransactions), "正式交易入账中或退款处理中", "audit")}</div><div class="section-grid">${panel(
       "正式支付渠道",
       "当前已入账交易",
@@ -500,7 +505,7 @@ const views = {
         ["sandbox", "沙盒测试"],
         ["other", "其他 / 历史"],
       ],
-    )}${paginated(["交易 / 商品", "用户", "渠道", "入账面值", "状态", "时间"], p, (t) => [`<span class="mono">${esc(t.transactionId)}</span><span class="cell-sub">${esc(t.productId)}</span>`, esc(userName(t.uid)), tag(names[t.channel], t.channel === "sandbox" ? "warn" : t.channel === "grant" ? "gray" : ""), money(t.microUSD), tag(statuses[t.status] || t.status, t.status === "refunded" ? "gray" : t.status !== "credited" ? "warn" : ""), time(t.at)])}</section><p class="note">需要为用户补偿额度时，请进入「用户管理 → 用户详情 → 补偿额度」。退款由支付平台处理并通过已有回调同步。</p>`;
+    )}${paginated(["交易 / 商品", "用户", "渠道", "入账面值", "状态", "时间"], p, (t) => [`<span class="mono">${esc(t.transactionId)}</span><span class="cell-sub">${esc(t.productId)}</span>`, esc(userName(t.uid)), tag(names[t.channel], t.channel === "sandbox" ? "warn" : t.channel === "grant" ? "gray" : "") + paidWith(t), money(t.microUSD), tag(statuses[t.status] || t.status, t.status === "refunded" ? "gray" : t.status !== "credited" ? "warn" : "") + (t.refundState === "failed" ? tag("退款失败", "warn") : ""), time(t.at)])}</section><p class="note">需要为用户补偿额度时，请进入「用户管理 → 用户详情 → 补偿额度」。退款由支付平台处理并通过已有回调同步。</p>`;
   },
   usage() {
     const usage = data.usage.filter((u) => matches(u.model, u.source, userName(u.uid)));
@@ -637,6 +642,10 @@ const views = {
         ["Google 登录", tag(s.google ? "已配置" : "未配置", s.google ? "" : "gray")],
         ["Apple 登录", tag(s.apple ? "已配置" : "未配置", s.apple ? "" : "gray")],
         ["Stripe 支付", tag(s.stripe ? "已配置" : "未配置", s.stripe ? "" : "warn")],
+        [
+          "Stripe 稳定币",
+          tag(s.stripeStablecoin ? "已开启" : "未开启", s.stripeStablecoin ? "" : "gray"),
+        ],
         ["模型供应商", esc(s.providers.join(" / ") || "未配置")],
       ]),
     )}${panel(

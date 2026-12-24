@@ -76,7 +76,11 @@ test("the summary computes the three baselines", () => {
     { at: T0, event: "purchase_credited", props: { source: "iap" } },
     { at: T0, event: "purchase_failed", props: { source: "iap" } },
     { at: T0, event: "purchase_started", props: { source: "stripe" } },
+    { at: T0, event: "purchase_started", props: { source: "stripe" } },
+    { at: T0, event: "purchase_credited", props: { source: "stripe", method: "stablecoin" } },
+    { at: T0, event: "purchase_credited", props: { source: "stripe" } }, // before methods existed
     { at: T0, event: "refund", props: { source: "iap" } },
+    { at: T0, event: "refund_failed", props: { source: "stripe" } },
   ]);
   assert.deepEqual(summary.auth, {
     otp: { succeeded: 1, failed: 1 },
@@ -88,11 +92,15 @@ test("the summary computes the three baselines", () => {
   assert.deepEqual(summary.admissionsDenied, { quota_exhausted: 1 });
   assert.deepEqual(summary.purchases, {
     iap: { started: 0, credited: 1, failed: 1 },
-    stripe: { started: 1, credited: 0, failed: 0 },
+    stripe: { started: 2, credited: 2, failed: 0 },
   });
+  assert.deepEqual(summary.stripeMethods, { stablecoin: 1, unknown: 1 });
   assert.equal(summary.refunds, 1);
+  assert.equal(summary.refundsFailed, 1);
   const text = formatFunnel(summary, 30);
   assert.match(text, /sign-in success +66\.7% \(2\/3\)/);
   assert.match(text, /first task ≤24h +50\.0% \(1\/2\)/);
   assert.match(text, /in-app purchases +50\.0% \(1\/2\) credited/);
+  assert.match(text, /stablecoin share +50\.0% \(1\/2\) of paid Stripe checkouts/);
+  assert.match(text, /refunds +1 \(1 failed\)/);
 });
