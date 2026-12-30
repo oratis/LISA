@@ -86,6 +86,7 @@ Open work. Each plan carries its own status line — trust that over this table.
 | [PLAN_MAC_APP_STORE_v1.0.md](./PLAN_MAC_APP_STORE_v1.0.md) | Whether Lisa.app can ship on the Mac App Store (verdict: only the thin client). |
 | [MAC_ISLAND_PLAN.md](./MAC_ISLAND_PLAN.md) | The menu-bar island. |
 | [PLAN_ROOM_v1.0.md](./PLAN_ROOM_v1.0.md) | The room she lives in — research and design (Phases 1–4 landed; v2.0 is archived). |
+| [Room skins, wardrobe and desktop wallpaper (中文)](./PLAN_ROOM_SKINS_AND_DESKTOP_2026-12-30.md) | Six new Soft Ink outfits inspired by the model-girl archetype archive, in-Room Wardrobe with SSE sync and sovereign `room_decorate` support, and macOS live desktop wallpaper mode. |
 | [PLAN_WEBSITE_REBUILD_v1.0.md](./PLAN_WEBSITE_REBUILD_v1.0.md) | Rebuilding meetlisa.ai in the Hakko design language. |
 
 **Older plans, kept for their reasoning**

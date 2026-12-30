@@ -1915,7 +1915,29 @@ try {
 
 // Room (#viewRoom iframe) → parent GUI actions. Keeps every room interaction
 // in-client (this WKWebView) — never a browser window. Same-origin guarded so
-// only our own room frame can drive view switches / composer prefill.
+// only our own room frame can drive view switches / composer prefill / native
+// macOS desktop wallpaper bridge.
+var cachedRoomDesktopState = null;
+function pushRoomDesktopStateToFrame() {
+  if (!cachedRoomDesktopState) return;
+  var room = document.getElementById('roomFrame');
+  if (room && room.contentWindow) {
+    room.contentWindow.postMessage(
+      Object.assign({ type: 'lisa-room-desktop-state' }, cachedRoomDesktopState),
+      location.origin,
+    );
+  }
+}
+window.lisaSetRoomDesktopState = function (state) {
+  if (!state || typeof state !== 'object') return;
+  cachedRoomDesktopState = {
+    supported: !!state.supported,
+    active: !!state.active,
+    fit: state.fit === 'fill' ? 'fill' : 'balanced',
+    displays: state.displays === 'all' ? 'all' : 'primary',
+  };
+  pushRoomDesktopStateToFrame();
+};
 window.addEventListener('message', function (e) {
   if (e.origin !== location.origin) return;
   var d = e && e.data;
@@ -1928,6 +1950,21 @@ window.addEventListener('message', function (e) {
     case 'switch-view':
       if (d.view) { try { window.lisaShowView(d.view); } catch (_) {} }
       break;
+    case 'desktop-toggle': {
+      var bridge = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.lisa;
+      if (bridge) {
+        try { bridge.postMessage({ type: 'room_desktop_toggle' }); } catch (_) {}
+      }
+      break;
+    }
+    case 'desktop-query': {
+      if (cachedRoomDesktopState) pushRoomDesktopStateToFrame();
+      var qBridge = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.lisa;
+      if (qBridge) {
+        try { qBridge.postMessage({ type: 'room_desktop_query' }); } catch (_) {}
+      }
+      break;
+    }
   }
 });
 
@@ -6833,7 +6870,10 @@ if ('serviceWorker' in navigator) {
   if (motionRoom) motionRoom.addEventListener('load', syncRoomVisibility);
   window.addEventListener('lisa-motion-change', syncRoomVisibility);
   window.addEventListener('message', function (event) {
-    if (motionRoom && event.source === motionRoom.contentWindow && event.origin === location.origin && event.data && event.data.type === 'lisa-room-ready') syncRoomVisibility();
+    if (motionRoom && event.source === motionRoom.contentWindow && event.origin === location.origin && event.data && event.data.type === 'lisa-room-ready') {
+      syncRoomVisibility();
+      pushRoomDesktopStateToFrame();
+    }
   });
   function loadView(name) {
     // KB builds once, then refreshes its list on every re-show (it changes).

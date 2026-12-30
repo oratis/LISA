@@ -61,6 +61,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private func updateLocalServices() {
         IslandController.shared.setWorkspaceActive(workspace == .mac)
         RoomWindowController.shared.setWorkspaceActive(workspace == .mac)
+        RoomDesktopController.shared.setWorkspaceActive(workspace == .mac)
         guard workspace == .mac else {
             HotkeyManager.shared.unregister()
             MenuBarController.shared.uninstall()
@@ -183,6 +184,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         RoomWindowController.shared.show { [weak self] in self?.showMainWindow() }
     }
 
+    @MainActor @objc func toggleRoomDesktopWallpaper(_ sender: Any?) {
+        guard workspace == .mac else { return }
+        RoomDesktopController.shared.toggle()
+    }
+
     @MainActor @objc func findInPage(_ sender: Any?) {
         showMainWindow()
         mainWindow?.triggerFind()
@@ -266,6 +272,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         case #selector(openBackendSetup(_:)), #selector(openPreferences(_:)), #selector(showPocket(_:)),
              #selector(captureForLisa(_:)), #selector(captureContextForLisa(_:)),
              #selector(openRoomWindow(_:)):
+            return workspace == .mac
+        case #selector(toggleRoomDesktopWallpaper(_:)):
+            menuItem.state = RoomDesktopController.shared.isEnabled ? .on : .off
             return workspace == .mac
         default: break
         }
@@ -409,6 +418,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         roomItem.keyEquivalentModifierMask = [.command, .shift]
         roomItem.target = self
         viewMenu.addItem(roomItem)
+        let desktopRoomItem = NSMenuItem(
+            title: workspaceText("Set Room as Desktop Wallpaper"),
+            action: #selector(toggleRoomDesktopWallpaper(_:)),
+            keyEquivalent: "r"
+        )
+        desktopRoomItem.keyEquivalentModifierMask = [.command, .option]
+        desktopRoomItem.target = self
+        viewMenu.addItem(desktopRoomItem)
         // Vision — also reachable from the menu (global ⌃⌥S works anywhere).
         let captureItem = NSMenuItem(
             title: "Screenshot for Lisa",

@@ -1,11 +1,12 @@
 //
 //  RoomWindow.swift
-//  Lisa — Room Phase 3 (docs/PLAN_ROOM_v1.0.md §5)
+//  Lisa — Room Phase 3 & 5 (docs/PLAN_ROOM_v1.0.md §5, docs/PLAN_ROOM_SKINS_AND_DESKTOP_2026-12-30.md)
 //
 //  Dedicated macOS ambient companion window hosting Lisa's `/room` view inside
 //  a loopback-locked WKWebView. Reports window visibility back to `/room` via
 //  the existing `lisa-room-visibility` message channel so particle loops pause
-//  when minimized or closed.
+//  when minimized or closed, and bridges in-Room actions (`open_full_gui`,
+//  `room_desktop_toggle`, `room_desktop_query`) back to native macOS controls.
 //
 
 import AppKit
@@ -107,7 +108,7 @@ struct RoomRecoveryView: View {
 }
 
 @MainActor
-final class RoomWindowController: NSObject, NSWindowDelegate, WKNavigationDelegate {
+final class RoomWindowController: NSObject, NSWindowDelegate, WKNavigationDelegate, WKScriptMessageHandler {
     static let shared = RoomWindowController()
 
     private var panel: NSPanel?
@@ -117,6 +118,7 @@ final class RoomWindowController: NSObject, NSWindowDelegate, WKNavigationDelega
     private var loadState = RoomLoad.idle
     private var navigation: WKNavigation?
     private var recovery: NSHostingView<RoomRecoveryView>?
+    private var observingDesktop = false
 
     func setWorkspaceActive(_ active: Bool) {
         workspaceActive = active
@@ -128,6 +130,15 @@ final class RoomWindowController: NSObject, NSWindowDelegate, WKNavigationDelega
     func show(returnToChat: @escaping () -> Void) {
         guard workspaceActive else { return }
         self.returnToChat = returnToChat
+        if !observingDesktop {
+            observingDesktop = true
+            NotificationCenter.default.addObserver(
+                self,
+                selector: #selector(pushDesktopState),
+                name: RoomDesktopController.stateChanged,
+                object: nil
+            )
+        }
         if let existing = panel {
             if existing.isMiniaturized { existing.deminiaturize(nil) }
             existing.makeKeyAndOrderFront(nil)
@@ -135,6 +146,7 @@ final class RoomWindowController: NSObject, NSWindowDelegate, WKNavigationDelega
             else { updateRecovery() }
             NSApp.activate(ignoringOtherApps: true)
             notifyVisibility(true)
+            pushDesktopState()
             return
         }
 
@@ -157,6 +169,7 @@ final class RoomWindowController: NSObject, NSWindowDelegate, WKNavigationDelega
 
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .default()
+        config.userContentController.add(self, name: "lisa")
         let wv = WKWebView(frame: win.contentView?.bounds ?? rect, configuration: config)
         wv.autoresizingMask = [.width, .height]
         wv.navigationDelegate = self
@@ -218,6 +231,43 @@ final class RoomWindowController: NSObject, NSWindowDelegate, WKNavigationDelega
         webView?.evaluateJavaScript(RoomWindowConfig.visibilityMessageJS(visible: visible), completionHandler: nil)
     }
 
+    @objc private func pushDesktopState() {
+        let ctrl = RoomDesktopController.shared
+        let js = RoomDesktopConfig.desktopStateMessageJS(
+            active: ctrl.isEnabled,
+            framing: ctrl.framing,
+            displays: ctrl.displayScope
+        )
+        webView?.evaluateJavaScript(js, completionHandler: nil)
+    }
+
+    // MARK: - WKScriptMessageHandler
+
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard RoomWindowConfig.isAllowedNavigation(message.frameInfo.request.url),
+              let body = message.body as? [String: Any],
+              let type = body["type"] as? String else { return }
+        switch type {
+        case "open_full_gui":
+            let prefill = (body["prefill"] as? String) ?? ""
+            if prefill.isEmpty {
+                returnToChat?()
+            } else {
+                NotificationCenter.default.post(
+                    name: IslandContent.showMainWindowNotification,
+                    object: nil,
+                    userInfo: ["prefill": prefill]
+                )
+            }
+        case "room_desktop_toggle":
+            RoomDesktopController.shared.toggle()
+        case "room_desktop_query":
+            pushDesktopState()
+        default:
+            break
+        }
+    }
+
     // MARK: - NSWindowDelegate
 
     func windowWillClose(_ notification: Notification) {
@@ -253,7 +303,6 @@ final class RoomWindowController: NSObject, NSWindowDelegate, WKNavigationDelega
 
     func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse,
                  decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
-        // A 404/500 error page would otherwise be reported as a successful navigation.
         if response.isForMainFrame, let http = response.response as? HTTPURLResponse,
            !(200..<300).contains(http.statusCode) || http.statusCode == 204 {
             if loadState.inFlight {
@@ -296,5 +345,6 @@ final class RoomWindowController: NSObject, NSWindowDelegate, WKNavigationDelega
         updateRecovery()
         let visible = panel?.isVisible == true && panel?.isMiniaturized == false
         notifyVisibility(visible)
+        pushDesktopState()
     }
 }

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import vm from "node:vm";
-import { roomPose, ROOM_SCENE_JS } from "./room-scene.js";
+import { effectiveRoomPose, roomPose, ROOM_SCENE_JS } from "./room-scene.js";
 
 const idle = { mood: "neutral", dreaming: false, thinking: false, activity: null, tod: "day" };
 
@@ -20,6 +20,19 @@ test("reading and drinking use their own chair poses; only plain night idle uses
   assert.equal(roomPose({ ...idle, tod: "night" }), "pjs");
 });
 
+test("non-default wardrobe skins keep the chosen outfit on night idle while still sleeping when dreaming", () => {
+  assert.equal(effectiveRoomPose({ ...idle, tod: "night" }, "classic-hoodie"), "pjs");
+  assert.equal(effectiveRoomPose({ ...idle, tod: "night" }, "winter-knit"), "stand");
+  assert.equal(
+    effectiveRoomPose({ ...idle, dreaming: true, tod: "night" }, "winter-knit"),
+    "sleep",
+  );
+  assert.equal(
+    effectiveRoomPose({ ...idle, mood: "reading-book", tod: "night" }, "sunlit-academy"),
+    "read",
+  );
+});
+
 test("the script embedded in the room has the same state policy as the server module", () => {
   const context = vm.createContext({});
   vm.runInContext(ROOM_SCENE_JS, context);
@@ -29,4 +42,11 @@ test("the script embedded in the room has the same state policy as the server mo
       roomPose({ ...idle, mood }),
     );
   }
+  assert.equal(
+    vm.runInContext(
+      `effectiveRoomPose(${JSON.stringify({ ...idle, tod: "night" })}, "winter-knit")`,
+      context,
+    ),
+    "stand",
+  );
 });

@@ -1,0 +1,647 @@
+{
+  "version": "soft-ink-skins-v1",
+  "skins": {
+    "winter-knit": {
+      "preview": "/assets/visuals/soft-ink-skins-v1/winter-knit/preview.webp",
+      "poses": {
+        "stand": {
+          "src": "/assets/visuals/soft-ink-skins-v1/winter-knit/stand.webp",
+          "aspect": 0.3802,
+          "width": 14.64,
+          "contact": [
+            50,
+            98
+          ]
+        },
+        "blink": {
+          "src": "/assets/visuals/soft-ink-skins-v1/winter-knit/blink.webp",
+          "aspect": 0.3802,
+          "width": 14.64,
+          "contact": [
+            50,
+            98
+          ]
+        },
+        "lookup": {
+          "src": "/assets/visuals/soft-ink-skins-v1/winter-knit/lookup.webp",
+          "aspect": 0.3877,
+          "width": 14.93,
+          "contact": [
+            50,
+            98
+          ]
+        },
+        "stretch": {
+          "src": "/assets/visuals/soft-ink-skins-v1/winter-knit/stretch.webp",
+          "aspect": 0.3391,
+          "width": 14.07,
+          "contact": [
+            50,
+            98
+          ]
+        },
+        "listen": {
+          "src": "/assets/visuals/soft-ink-skins-v1/winter-knit/listen.webp",
+          "aspect": 0.3417,
+          "width": 13.16,
+          "contact": [
+            50,
+            98
+          ]
+        },
+        "window": {
+          "src": "/assets/visuals/soft-ink-skins-v1/winter-knit/window.webp",
+          "aspect": 0.2868,
+          "width": 9.03,
+          "contact": [
+            50,
+            98
+          ]
+        },
+        "sleep": {
+          "src": "/assets/visuals/soft-ink-skins-v1/winter-knit/sleep.webp",
+          "aspect": 0.8525,
+          "width": 22.85,
+          "contact": [
+            79,
+            82
+          ]
+        },
+        "read": {
+          "src": "/assets/visuals/soft-ink-skins-v1/winter-knit/read.webp",
+          "aspect": 0.5303,
+          "width": 18.14,
+          "contact": [
+            69,
+            68
+          ],
+          "feet": [
+            42,
+            96
+          ]
+        },
+        "work": {
+          "src": "/assets/visuals/soft-ink-skins-v1/winter-knit/work.webp",
+          "aspect": 0.5721,
+          "width": 20.02,
+          "contact": [
+            76,
+            67
+          ],
+          "feet": [
+            42,
+            96
+          ]
+        },
+        "tea": {
+          "src": "/assets/visuals/soft-ink-skins-v1/winter-knit/tea.webp",
+          "aspect": 0.4921,
+          "width": 16.83,
+          "contact": [
+            68,
+            69
+          ],
+          "feet": [
+            42,
+            96
+          ]
+        }
+      }
+    },
+    "sunlit-academy": {
+      "preview": "/assets/visuals/soft-ink-skins-v1/sunlit-academy/preview.webp",
+      "poses": {
+        "stand": {
+          "src": "/assets/visuals/soft-ink-skins-v1/sunlit-academy/stand.webp",
+          "aspect": 0.4128,
+          "width": 15.89,
+          "contact": [
+            50,
+            98
+          ]
+        },
+        "blink": {
+          "src": "/assets/visuals/soft-ink-skins-v1/sunlit-academy/blink.webp",
+          "aspect": 0.4128,
+          "width": 15.89,
+          "contact": [
+            50,
+            98
+          ]
+        },
+        "lookup": {
+          "src": "/assets/visuals/soft-ink-skins-v1/sunlit-academy/lookup.webp",
+          "aspect": 0.4128,
+          "width": 15.89,
+          "contact": [
+            50,
+            98
+          ]
+        },
+        "stretch": {
+          "src": "/assets/visuals/soft-ink-skins-v1/sunlit-academy/stretch.webp",
+          "aspect": 0.3955,
+          "width": 16.41,
+          "contact": [
+            50,
+            98
+          ]
+        },
+        "listen": {
+          "src": "/assets/visuals/soft-ink-skins-v1/sunlit-academy/listen.webp",
+          "aspect": 0.4118,
+          "width": 15.85,
+          "contact": [
+            50,
+            98
+          ]
+        },
+        "window": {
+          "src": "/assets/visuals/soft-ink-skins-v1/sunlit-academy/window.webp",
+          "aspect": 0.3943,
+          "width": 12.42,
+          "contact": [
+            50,
+            98
+          ]
+        },
+        "sleep": {
+          "src": "/assets/visuals/soft-ink-skins-v1/sunlit-academy/sleep.webp",
+          "aspect": 0.9,
+          "width": 24.12,
+          "contact": [
+            79,
+            82
+          ]
+        },
+        "read": {
+          "src": "/assets/visuals/soft-ink-skins-v1/sunlit-academy/read.webp",
+          "aspect": 0.6323,
+          "width": 21.62,
+          "contact": [
+            69,
+            68
+          ],
+          "feet": [
+            42,
+            96
+          ]
+        },
+        "work": {
+          "src": "/assets/visuals/soft-ink-skins-v1/sunlit-academy/work.webp",
+          "aspect": 0.6744,
+          "width": 23.6,
+          "contact": [
+            76,
+            67
+          ],
+          "feet": [
+            42,
+            96
+          ]
+        },
+        "tea": {
+          "src": "/assets/visuals/soft-ink-skins-v1/sunlit-academy/tea.webp",
+          "aspect": 0.6222,
+          "width": 21.28,
+          "contact": [
+            68,
+            69
+          ],
+          "feet": [
+            42,
+            96
+          ]
+        }
+      }
+    },
+    "moonlit-stargazer": {
+      "preview": "/assets/visuals/soft-ink-skins-v1/moonlit-stargazer/preview.webp",
+      "poses": {
+        "stand": {
+          "src": "/assets/visuals/soft-ink-skins-v1/moonlit-stargazer/stand.webp",
+          "aspect": 0.3966,
+          "width": 15.27,
+          "contact": [
+            50,
+            98
+          ]
+        },
+        "blink": {
+          "src": "/assets/visuals/soft-ink-skins-v1/moonlit-stargazer/blink.webp",
+          "aspect": 0.3966,
+          "width": 15.27,
+          "contact": [
+            50,
+            98
+          ]
+        },
+        "lookup": {
+          "src": "/assets/visuals/soft-ink-skins-v1/moonlit-stargazer/lookup.webp",
+          "aspect": 0.3994,
+          "width": 15.38,
+          "contact": [
+            50,
+            98
+          ]
+        },
+        "stretch": {
+          "src": "/assets/visuals/soft-ink-skins-v1/moonlit-stargazer/stretch.webp",
+          "aspect": 0.4017,
+          "width": 16.67,
+          "contact": [
+            50,
+            98
+          ]
+        },
+        "listen": {
+          "src": "/assets/visuals/soft-ink-skins-v1/moonlit-stargazer/listen.webp",
+          "aspect": 0.3704,
+          "width": 14.26,
+          "contact": [
+            50,
+            98
+          ]
+        },
+        "window": {
+          "src": "/assets/visuals/soft-ink-skins-v1/moonlit-stargazer/window.webp",
+          "aspect": 0.3884,
+          "width": 12.23,
+          "contact": [
+            50,
+            98
+          ]
+        },
+        "sleep": {
+          "src": "/assets/visuals/soft-ink-skins-v1/moonlit-stargazer/sleep.webp",
+          "aspect": 0.9254,
+          "width": 24.8,
+          "contact": [
+            79,
+            82
+          ]
+        },
+        "read": {
+          "src": "/assets/visuals/soft-ink-skins-v1/moonlit-stargazer/read.webp",
+          "aspect": 0.618,
+          "width": 21.14,
+          "contact": [
+            69,
+            68
+          ],
+          "feet": [
+            42,
+            96
+          ]
+        },
+        "work": {
+          "src": "/assets/visuals/soft-ink-skins-v1/moonlit-stargazer/work.webp",
+          "aspect": 0.6563,
+          "width": 22.97,
+          "contact": [
+            76,
+            67
+          ],
+          "feet": [
+            42,
+            96
+          ]
+        },
+        "tea": {
+          "src": "/assets/visuals/soft-ink-skins-v1/moonlit-stargazer/tea.webp",
+          "aspect": 0.6045,
+          "width": 20.67,
+          "contact": [
+            68,
+            69
+          ],
+          "feet": [
+            42,
+            96
+          ]
+        }
+      }
+    },
+    "scholar-cloak": {
+      "preview": "/assets/visuals/soft-ink-skins-v1/scholar-cloak/preview.webp",
+      "poses": {
+        "stand": {
+          "src": "/assets/visuals/soft-ink-skins-v1/scholar-cloak/stand.webp",
+          "aspect": 0.384,
+          "width": 14.78,
+          "contact": [
+            50,
+            98
+          ]
+        },
+        "blink": {
+          "src": "/assets/visuals/soft-ink-skins-v1/scholar-cloak/blink.webp",
+          "aspect": 0.384,
+          "width": 14.78,
+          "contact": [
+            50,
+            98
+          ]
+        },
+        "lookup": {
+          "src": "/assets/visuals/soft-ink-skins-v1/scholar-cloak/lookup.webp",
+          "aspect": 0.384,
+          "width": 14.78,
+          "contact": [
+            50,
+            98
+          ]
+        },
+        "stretch": {
+          "src": "/assets/visuals/soft-ink-skins-v1/scholar-cloak/stretch.webp",
+          "aspect": 0.4217,
+          "width": 17.5,
+          "contact": [
+            50,
+            98
+          ]
+        },
+        "listen": {
+          "src": "/assets/visuals/soft-ink-skins-v1/scholar-cloak/listen.webp",
+          "aspect": 0.3949,
+          "width": 15.2,
+          "contact": [
+            50,
+            98
+          ]
+        },
+        "window": {
+          "src": "/assets/visuals/soft-ink-skins-v1/scholar-cloak/window.webp",
+          "aspect": 0.3463,
+          "width": 10.91,
+          "contact": [
+            50,
+            98
+          ]
+        },
+        "sleep": {
+          "src": "/assets/visuals/soft-ink-skins-v1/scholar-cloak/sleep.webp",
+          "aspect": 1.0519,
+          "width": 28.19,
+          "contact": [
+            79,
+            82
+          ]
+        },
+        "read": {
+          "src": "/assets/visuals/soft-ink-skins-v1/scholar-cloak/read.webp",
+          "aspect": 0.6464,
+          "width": 22.11,
+          "contact": [
+            69,
+            68
+          ],
+          "feet": [
+            42,
+            96
+          ]
+        },
+        "work": {
+          "src": "/assets/visuals/soft-ink-skins-v1/scholar-cloak/work.webp",
+          "aspect": 0.6873,
+          "width": 24.06,
+          "contact": [
+            76,
+            67
+          ],
+          "feet": [
+            42,
+            96
+          ]
+        },
+        "tea": {
+          "src": "/assets/visuals/soft-ink-skins-v1/scholar-cloak/tea.webp",
+          "aspect": 0.6205,
+          "width": 21.22,
+          "contact": [
+            68,
+            69
+          ],
+          "feet": [
+            42,
+            96
+          ]
+        }
+      }
+    },
+    "celadon-atelier": {
+      "preview": "/assets/visuals/soft-ink-skins-v1/celadon-atelier/preview.webp",
+      "poses": {
+        "stand": {
+          "src": "/assets/visuals/soft-ink-skins-v1/celadon-atelier/stand.webp",
+          "aspect": 0.4021,
+          "width": 15.48,
+          "contact": [
+            50,
+            98
+          ]
+        },
+        "blink": {
+          "src": "/assets/visuals/soft-ink-skins-v1/celadon-atelier/blink.webp",
+          "aspect": 0.4021,
+          "width": 15.48,
+          "contact": [
+            50,
+            98
+          ]
+        },
+        "lookup": {
+          "src": "/assets/visuals/soft-ink-skins-v1/celadon-atelier/lookup.webp",
+          "aspect": 0.4304,
+          "width": 16.57,
+          "contact": [
+            50,
+            98
+          ]
+        },
+        "stretch": {
+          "src": "/assets/visuals/soft-ink-skins-v1/celadon-atelier/stretch.webp",
+          "aspect": 0.4246,
+          "width": 17.62,
+          "contact": [
+            50,
+            98
+          ]
+        },
+        "listen": {
+          "src": "/assets/visuals/soft-ink-skins-v1/celadon-atelier/listen.webp",
+          "aspect": 0.3721,
+          "width": 14.33,
+          "contact": [
+            50,
+            98
+          ]
+        },
+        "window": {
+          "src": "/assets/visuals/soft-ink-skins-v1/celadon-atelier/window.webp",
+          "aspect": 0.3195,
+          "width": 10.06,
+          "contact": [
+            50,
+            98
+          ]
+        },
+        "sleep": {
+          "src": "/assets/visuals/soft-ink-skins-v1/celadon-atelier/sleep.webp",
+          "aspect": 1,
+          "width": 26.8,
+          "contact": [
+            79,
+            82
+          ]
+        },
+        "read": {
+          "src": "/assets/visuals/soft-ink-skins-v1/celadon-atelier/read.webp",
+          "aspect": 0.6693,
+          "width": 22.89,
+          "contact": [
+            69,
+            68
+          ],
+          "feet": [
+            42,
+            96
+          ]
+        },
+        "work": {
+          "src": "/assets/visuals/soft-ink-skins-v1/celadon-atelier/work.webp",
+          "aspect": 0.6839,
+          "width": 23.94,
+          "contact": [
+            76,
+            67
+          ],
+          "feet": [
+            42,
+            96
+          ]
+        },
+        "tea": {
+          "src": "/assets/visuals/soft-ink-skins-v1/celadon-atelier/tea.webp",
+          "aspect": 0.6528,
+          "width": 22.33,
+          "contact": [
+            68,
+            69
+          ],
+          "feet": [
+            42,
+            96
+          ]
+        }
+      }
+    },
+    "cyber-street": {
+      "preview": "/assets/visuals/soft-ink-skins-v1/cyber-street/preview.webp",
+      "poses": {
+        "stand": {
+          "src": "/assets/visuals/soft-ink-skins-v1/cyber-street/stand.webp",
+          "aspect": 0.3636,
+          "width": 14,
+          "contact": [
+            50,
+            98
+          ]
+        },
+        "blink": {
+          "src": "/assets/visuals/soft-ink-skins-v1/cyber-street/blink.webp",
+          "aspect": 0.3596,
+          "width": 13.84,
+          "contact": [
+            50,
+            98
+          ]
+        },
+        "lookup": {
+          "src": "/assets/visuals/soft-ink-skins-v1/cyber-street/lookup.webp",
+          "aspect": 0.383,
+          "width": 14.75,
+          "contact": [
+            50,
+            98
+          ]
+        },
+        "stretch": {
+          "src": "/assets/visuals/soft-ink-skins-v1/cyber-street/stretch.webp",
+          "aspect": 0.3103,
+          "width": 12.88,
+          "contact": [
+            50,
+            98
+          ]
+        },
+        "listen": {
+          "src": "/assets/visuals/soft-ink-skins-v1/cyber-street/listen.webp",
+          "aspect": 0.3304,
+          "width": 12.72,
+          "contact": [
+            50,
+            98
+          ]
+        },
+        "window": {
+          "src": "/assets/visuals/soft-ink-skins-v1/cyber-street/window.webp",
+          "aspect": 0.292,
+          "width": 9.2,
+          "contact": [
+            50,
+            98
+          ]
+        },
+        "sleep": {
+          "src": "/assets/visuals/soft-ink-skins-v1/cyber-street/sleep.webp",
+          "aspect": 0.9071,
+          "width": 24.31,
+          "contact": [
+            79,
+            82
+          ]
+        },
+        "read": {
+          "src": "/assets/visuals/soft-ink-skins-v1/cyber-street/read.webp",
+          "aspect": 0.6026,
+          "width": 20.61,
+          "contact": [
+            69,
+            68
+          ],
+          "feet": [
+            42,
+            96
+          ]
+        },
+        "work": {
+          "src": "/assets/visuals/soft-ink-skins-v1/cyber-street/work.webp",
+          "aspect": 0.6298,
+          "width": 22.04,
+          "contact": [
+            76,
+            67
+          ],
+          "feet": [
+            42,
+            96
+          ]
+        },
+        "tea": {
+          "src": "/assets/visuals/soft-ink-skins-v1/cyber-street/tea.webp",
+          "aspect": 0.5565,
+          "width": 19.03,
+          "contact": [
+            68,
+            69
+          ],
+          "feet": [
+            42,
+            96
+          ]
+        }
+      }
+    }
+  }
+}

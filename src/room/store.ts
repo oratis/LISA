@@ -1,18 +1,26 @@
 /**
- * Room Phase 4 — Lisa's sovereign room decoration state (`<lisaHome>/soul/room.json`).
+ * Room Phase 4 & 5 — Lisa's sovereign room decoration and wardrobe state
+ * (`<lisaHome>/soul/room.json`).
  *
- * Keeps theme, ambient lighting preference, and up to 12 placed room props so
- * Lisa can express herself in her own living space without fabricating false
- * activity signals (see docs/PLAN_ROOM_v1.0.md §5 Phase 4).
+ * Keeps theme, visual backdrop (`room` | `room2`), active outfit skin, ambient
+ * lighting preference, and up to 12 placed room props so Lisa (and the user via
+ * the Wardrobe) can personalize her space and sync across main GUI, standalone
+ * Room window, and macOS desktop wallpaper (see docs/PLAN_ROOM_v1.0.md and
+ * docs/PLAN_ROOM_SKINS_AND_DESKTOP_2026-12-30.md).
  */
 import crypto from "node:crypto";
+import { EventEmitter } from "node:events";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { pathExists } from "../fs-utils.js";
 import { lisaHome } from "../paths.js";
+import { DEFAULT_ROOM_SKIN, isRoomSkinId, ROOM_SKIN_IDS, type RoomSkinId } from "./skins.js";
 
 export const ROOM_THEMES = ["studio", "rainy-window", "stargazer", "botanical"] as const;
 export type RoomTheme = (typeof ROOM_THEMES)[number];
+
+export const ROOM_BACKDROPS = ["room", "room2"] as const;
+export type RoomBackdrop = (typeof ROOM_BACKDROPS)[number];
 
 export const ROOM_LIGHTING = ["auto", "warm", "cool", "dim"] as const;
 export type RoomLighting = (typeof ROOM_LIGHTING)[number];
@@ -45,15 +53,27 @@ export interface RoomDecorItem {
 export interface RoomDecorState {
   version: 1;
   theme: RoomTheme;
+  backdrop: RoomBackdrop;
+  skin: RoomSkinId;
   lighting: RoomLighting;
   items: RoomDecorItem[];
   updatedAt: string;
 }
 
+/**
+ * Process-wide bus emitting `change` whenever room decor/skin/backdrop updates.
+ * Web server attaches a listener (just like moodBus) to broadcast live updates
+ * over `/events` SSE so Room tab, RoomWindow, and Desktop Wallpaper stay in sync.
+ */
+export const roomDecorBus = new EventEmitter();
+roomDecorBus.setMaxListeners(64);
+
 export function defaultRoomDecorState(now = new Date()): RoomDecorState {
   return {
     version: 1,
     theme: "studio",
+    backdrop: "room",
+    skin: DEFAULT_ROOM_SKIN,
     lighting: "auto",
     items: [],
     updatedAt: now.toISOString(),
@@ -66,6 +86,10 @@ export function roomDecorFile(home = lisaHome()): string {
 
 function isRoomTheme(v: unknown): v is RoomTheme {
   return typeof v === "string" && (ROOM_THEMES as readonly string[]).includes(v);
+}
+
+export function isRoomBackdrop(v: unknown): v is RoomBackdrop {
+  return typeof v === "string" && (ROOM_BACKDROPS as readonly string[]).includes(v);
 }
 
 function isRoomLighting(v: unknown): v is RoomLighting {
@@ -114,6 +138,8 @@ export async function readRoomDecor(home = lisaHome()): Promise<RoomDecorState> 
   try {
     const raw = JSON.parse(await fs.readFile(file, "utf8")) as Record<string, unknown>;
     const theme = isRoomTheme(raw.theme) ? raw.theme : "studio";
+    const backdrop = isRoomBackdrop(raw.backdrop) ? raw.backdrop : "room";
+    const skin = isRoomSkinId(raw.skin) ? raw.skin : DEFAULT_ROOM_SKIN;
     const lighting = isRoomLighting(raw.lighting) ? raw.lighting : "auto";
     const items: RoomDecorItem[] = [];
     if (Array.isArray(raw.items)) {
@@ -128,6 +154,8 @@ export async function readRoomDecor(home = lisaHome()): Promise<RoomDecorState> 
     return {
       version: 1,
       theme,
+      backdrop,
+      skin,
       lighting,
       items,
       updatedAt: typeof raw.updatedAt === "string" ? raw.updatedAt : new Date().toISOString(),
@@ -144,6 +172,7 @@ async function writeRoomDecor(state: RoomDecorState, home = lisaHome()): Promise
   const tmp = `${file}.${process.pid}.${crypto.randomBytes(4).toString("hex")}.tmp`;
   await fs.writeFile(tmp, JSON.stringify(state, null, 2) + "\n", { mode: 0o600 });
   await fs.rename(tmp, file);
+  roomDecorBus.emit("change", state);
 }
 
 export async function setRoomTheme(theme: RoomTheme, home = lisaHome()): Promise<RoomDecorState> {
@@ -152,6 +181,33 @@ export async function setRoomTheme(theme: RoomTheme, home = lisaHome()): Promise
   }
   const state = await readRoomDecor(home);
   state.theme = theme;
+  state.updatedAt = new Date().toISOString();
+  await writeRoomDecor(state, home);
+  return state;
+}
+
+export async function setRoomBackdrop(
+  backdrop: RoomBackdrop,
+  home = lisaHome(),
+): Promise<RoomDecorState> {
+  if (!isRoomBackdrop(backdrop)) {
+    throw new Error(
+      `Invalid room backdrop "${String(backdrop)}". Valid: ${ROOM_BACKDROPS.join(", ")}`,
+    );
+  }
+  const state = await readRoomDecor(home);
+  state.backdrop = backdrop;
+  state.updatedAt = new Date().toISOString();
+  await writeRoomDecor(state, home);
+  return state;
+}
+
+export async function setRoomSkin(skin: RoomSkinId, home = lisaHome()): Promise<RoomDecorState> {
+  if (!isRoomSkinId(skin)) {
+    throw new Error(`Invalid room skin "${String(skin)}". Valid: ${ROOM_SKIN_IDS.join(", ")}`);
+  }
+  const state = await readRoomDecor(home);
+  state.skin = skin;
   state.updatedAt = new Date().toISOString();
   await writeRoomDecor(state, home);
   return state;

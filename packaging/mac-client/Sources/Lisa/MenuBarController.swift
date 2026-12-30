@@ -23,6 +23,7 @@ final class MenuBarController: NSObject, ObservableObject {
     private var lastOffline: Bool? = nil
 
     @Published private(set) var snapshot = MenuSnapshot()
+    @Published private(set) var desktopWallpaperActive = RoomDesktopController.shared.isEnabled
     private var delegation: NSWindowController?
 
     func install(broughtToFront: @escaping () -> Void) {
@@ -49,11 +50,16 @@ final class MenuBarController: NSObject, ObservableObject {
         NotificationCenter.default.addObserver(
             self, selector: #selector(backendStatusChanged),
             name: BackendController.statusChanged, object: nil)
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(desktopStateChanged),
+            name: RoomDesktopController.stateChanged, object: nil)
+        desktopWallpaperActive = RoomDesktopController.shared.isEnabled
         start()
     }
 
     func uninstall() {
         NotificationCenter.default.removeObserver(self, name: BackendController.statusChanged, object: nil)
+        NotificationCenter.default.removeObserver(self, name: RoomDesktopController.stateChanged, object: nil)
         lastLabel = ""
         lastOffline = nil
         timer?.invalidate()
@@ -245,6 +251,10 @@ final class MenuBarController: NSObject, ObservableObject {
         Task { await refreshOnce() }
     }
 
+    @objc private func desktopStateChanged() {
+        desktopWallpaperActive = RoomDesktopController.shared.isEnabled
+    }
+
     func handle(_ action: AgentMenuContent.Action) {
         switch action {
         case .refresh:
@@ -264,6 +274,13 @@ final class MenuBarController: NSObject, ObservableObject {
         case .delegate:
             popover?.close()
             showDelegate()
+        case .room:
+            popover?.close()
+            let bring = bringToFront
+            RoomWindowController.shared.show { bring?() }
+        case .desktopWallpaper:
+            RoomDesktopController.shared.toggle()
+            desktopWallpaperActive = RoomDesktopController.shared.isEnabled
         }
     }
 

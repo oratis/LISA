@@ -2,18 +2,29 @@
  * Lisa Room — an ambient, state-driven living space served at GET /room.
  *
  * A Soft Ink illustrated room driven by Lisa's current activity, mood,
- * dreaming state, local time and weather. A geometry-locked background per
- * room preserves furniture positions across day, dusk and night; seated
- * character cutouts are registered to cushions, with foreground furniture
- * masks and common lighting. Standing poses and the gramophone use an atlas.
+ * dreaming state, local time, weather, and active wardrobe outfit. A
+ * geometry-locked background per room preserves furniture positions across day,
+ * dusk and night; seated character cutouts are registered to cushions, with
+ * foreground furniture masks and common lighting.
  *
- * Original interaction design: docs/PLAN_ROOM_v1.0.md.
- * Artwork: /assets/visuals/soft-ink-v1/manifest.json and prompts.txt.
- * Renderer: layered DOM + CSS, sharing existing state with the Island.
+ * Features:
+ *   - Wardrobe system (Phase 5): switch between canonical Studio Hoodie and
+ *     6 Soft Ink outfits adapted from the model-girl archetype archive, with
+ *     live pose preview inside the drawer and SSE sync across windows.
+ *   - Desktop Wallpaper mode (`?mode=wallpaper&fit=balanced|fill`): hides UI
+ *     chrome for native macOS desktop-level live wallpaper hosting, plus a
+ *     2880×1800 PNG snapshot exporter for plain browsers.
  *
- * Data sources (all pre-existing, shared with the Island):
- *   - SSE  GET /events            → mood / chat_start / chat_end / idle_* pulses
- *   - poll GET /api/island/ping   → { online, mood, current_desire, unread, ... }
+ * Design docs:
+ *   - docs/PLAN_ROOM_v1.0.md
+ *   - docs/PLAN_ROOM_SKINS_AND_DESKTOP_2026-12-30.md
+ *
+ * Data sources:
+ *   - SSE  GET /events                → mood / chat_* / idle_* / room_decor
+ *   - poll GET /api/island/ping       → { online, mood, current_desire, unread, ... }
+ *   - GET  /api/room/skins            → wardrobe catalog + activeSkin + backdrop
+ *   - POST /api/room/skin             → persist active skin + broadcast SSE
+ *   - POST /api/room/backdrop         → persist room scene + broadcast SSE
  *   - POST /api/island/dismiss-unread → mark the "letter" read
  */
 
@@ -75,6 +86,36 @@ ${MD_RENDER_CSS}
     will-change: transform;
   }
 
+  /* Desktop wallpaper mode (?mode=wallpaper): pure ambient room without chrome. */
+  body.wallpaper { pointer-events: none; }
+  body.wallpaper #topbar,
+  body.wallpaper #desire,
+  body.wallpaper #reader,
+  body.wallpaper #recall,
+  body.wallpaper #player,
+  body.wallpaper #wardrobe,
+  body.wallpaper #desktop-modal { display: none !important; }
+  body.wallpaper #offline {
+    background: rgba(4, 6, 14, 0.35);
+    backdrop-filter: none;
+  }
+  body.wallpaper #offline .chip { display: none; }
+  body.wallpaper[data-fit="fill"] #stage {
+    width: max(100vw, 100vh); height: max(100vw, 100vh);
+    bottom: auto; top: 50%;
+    transform: translate(-50%, -46%);
+  }
+
+  /* When the wardrobe drawer is open, smoothly lift & gently scale the room stage
+     so Lisa's full outfit from head to shoes stays completely visible above the drawer. */
+  #stage {
+    transition: transform 320ms var(--spring);
+  }
+  body.wardrobe-open #stage {
+    transform: translateX(-50%) translateY(-24vh) scale(0.78);
+    transform-origin: 50% 55%;
+  }
+
   /* The room, figure, shadows and foreground furniture share one lighting
      layer and one coordinate system. No background-only overscan or filter. */
   #scene {
@@ -91,7 +132,6 @@ ${MD_RENDER_CSS}
     image-rendering: auto;
   }
   .bg.show { opacity: 1; }
-  /* .bg layer images are set in JS (renderBg) from the chosen room theme. */
 
   /* Lighting / mood wash over the whole scene. Tint + vignette driven by state. */
   #lighting {
@@ -139,11 +179,12 @@ ${MD_RENDER_CSS}
     cursor: pointer; pointer-events: auto;
     -webkit-user-drag: none; user-select: none;
   }
-  #lisa-wrap[data-pose="stand"] #lisa.blink { background-position: 33.333333% 0% !important; }
-  #lisa-wrap[data-pose="stand"] #lisa.lookup { background-position: 0% 50% !important; }
+  #lisa-wrap[data-skin="classic-hoodie"][data-pose="stand"] #lisa.blink { background-position: 33.333333% 0% !important; }
+  #lisa-wrap[data-skin="classic-hoodie"][data-pose="stand"] #lisa.lookup { background-position: 0% 50% !important; }
   @keyframes breathe { 0%, 100% { transform: scaleY(1); } 50% { transform: scaleY(1.006); } }
   #lisa-wrap[data-support="seat"] #lisa { animation-duration: 6.8s; }
   #lisa-wrap[data-pose="sleep"] #lisa { animation-duration: 7.6s; }
+
   /* Exact background pixels, clipped along the near armrest/rim and plant.
      These live in FRONT of Lisa, so she occupies the cushion, not the air. */
   .furniture-front {
@@ -230,7 +271,6 @@ ${MD_RENDER_CSS}
     animation: letterPulse 2.2s ease-in-out infinite; z-index: -1;
   }
   @keyframes letterPulse { 0%,100% { opacity: 0.35; transform: scale(0.9); } 50% { opacity: 0.9; transform: scale(1.08); } }
-  /* Count badge when several ★ notes have piled up on the desk (Phase D). */
   #letter .count {
     position: absolute; top: -34%; right: -34%;
     min-width: 1.5em; height: 1.5em; padding: 0 0.32em; box-sizing: border-box;
@@ -278,7 +318,7 @@ ${MD_RENDER_CSS}
   /* ── Gramophone — a clickable prop that opens the music player. ── */
   #gramophone {
     position: absolute; left: 85%; bottom: 7.5%;
-    width: 19vmin; height: 19vmin;            /* square atlas cell */
+    width: 19vmin; height: 19vmin;
     background: url('/assets/visuals/soft-ink-v1/poses.webp') no-repeat 100% 100% / 400% 300%;
     image-rendering: auto;
     cursor: pointer; pointer-events: auto;
@@ -296,7 +336,6 @@ ${MD_RENDER_CSS}
     animation: gramo-bob 3.2s ease-in-out infinite;
   }
   @keyframes gramo-bob { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-1.4%); } }
-  /* musical-note motes drifting from the horn while music plays */
   #notes { position: absolute; left: 87%; bottom: 24%; pointer-events: none; opacity: 0; transition: opacity 500ms; }
   body.music #notes { opacity: 1; }
   #notes span {
@@ -313,7 +352,7 @@ ${MD_RENDER_CSS}
     100% { transform: translateY(-9vmin) rotate(12deg); opacity: 0; }
   }
 
-  /* ── Music player overlay (mirrors #recall/#reader; slides up from bottom). ── */
+  /* ── Music player overlay ── */
   #player {
     position: fixed; inset: 0; z-index: 40; display: none;
     align-items: flex-end; justify-content: center;
@@ -363,6 +402,123 @@ ${MD_RENDER_CSS}
   .plist .pempty code { background: rgba(255,255,255,0.08); padding: 1px 5px; border-radius: 5px; }
   .license { font-size: 10.5px; color: var(--fg-faint); line-height: 1.4; min-height: 1.3em; }
 
+  /* ── Wardrobe drawer (bottom dock keeping live Room visible above) ──── */
+  #wardrobe {
+    position: fixed; inset: 0; z-index: 38; display: none;
+    align-items: flex-end; justify-content: center;
+    padding: 14px;
+    background: linear-gradient(180deg, transparent 0%, rgba(4,6,14,0.14) 55%, rgba(4,6,14,0.58) 100%);
+    pointer-events: none;
+  }
+  #wardrobe.open { display: flex; pointer-events: auto; }
+  #wardrobe .wcard {
+    width: min(96vw, 896px); max-height: 44vh;
+    background: rgba(12, 16, 28, 0.93);
+    border: 1px solid rgba(255,255,255,0.12);
+    border-radius: 20px; padding: 13px 16px 13px;
+    backdrop-filter: blur(18px) saturate(1.25); -webkit-backdrop-filter: blur(18px) saturate(1.25);
+    box-shadow: 0 24px 70px rgba(0,0,0,0.62);
+    display: flex; flex-direction: column; gap: 10px; color: var(--fg);
+    animation: pslide 280ms var(--spring);
+    overflow: hidden;
+  }
+  .whead { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .whead h3 { margin: 0; font-size: 12px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--accent); white-space: nowrap; }
+  .wposes { display: flex; align-items: center; gap: 5px; flex: 1; overflow-x: auto; scrollbar-width: none; }
+  .wposes::-webkit-scrollbar { display: none; }
+  .wpose {
+    border: 1px solid rgba(255,255,255,0.08);
+    background: rgba(255,255,255,0.05); color: var(--fg-dim);
+    padding: 4px 9px; border-radius: 999px; font-size: 11.5px; font-family: inherit;
+    font-weight: 600; cursor: pointer; white-space: nowrap; flex: none;
+    transition: background 140ms, color 140ms, border-color 140ms;
+  }
+  .wpose:hover { background: rgba(255,255,255,0.12); color: var(--fg); }
+  .wpose.on { background: rgba(106,212,255,0.22); border-color: rgba(106,212,255,0.45); color: var(--accent); }
+  .wclose {
+    border: none; background: transparent; color: var(--fg-faint);
+    cursor: pointer; font-size: 17px; line-height: 1; padding: 4px 7px; border-radius: 8px;
+  }
+  .wclose:hover { color: var(--fg); background: rgba(255,255,255,0.08); }
+  .wgrid {
+    display: flex; gap: 10px; overflow-x: auto; padding: 2px 2px 4px;
+    scroll-snap-type: x proximity;
+  }
+  .wgrid::-webkit-scrollbar { height: 5px; }
+  .wgrid::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.16); border-radius: 999px; }
+  .skin-card {
+    flex: 1 0 104px; max-width: 122px; scroll-snap-align: start;
+    display: flex; flex-direction: column; gap: 6px; padding: 7px;
+    border-radius: 14px; border: 1px solid rgba(255,255,255,0.09);
+    background: rgba(255,255,255,0.04); color: var(--fg); text-align: left;
+    font-family: inherit; cursor: pointer; position: relative;
+    transition: transform 180ms var(--spring), border-color 180ms, background 180ms, box-shadow 180ms;
+  }
+  .skin-card:hover { transform: translateY(-2px); background: rgba(255,255,255,0.08); border-color: rgba(255,255,255,0.2); }
+  .skin-card.active {
+    border-color: rgba(106,212,255,0.75);
+    background: rgba(106,212,255,0.12);
+    box-shadow: 0 0 0 1px rgba(106,212,255,0.35), 0 8px 20px rgba(0,0,0,0.32);
+  }
+  .skin-card.pending { opacity: 0.56; }
+  .skin-thumb {
+    width: 100%; aspect-ratio: 1; border-radius: 10px; overflow: hidden;
+    background: rgba(255,255,255,0.06); position: relative;
+  }
+  .skin-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .skin-badge {
+    position: absolute; top: 5px; right: 5px;
+    padding: 2px 6px; border-radius: 999px; font-size: 9.5px; font-weight: 700;
+    background: rgba(6, 12, 24, 0.82); color: var(--accent);
+    border: 1px solid rgba(106,212,255,0.45);
+    display: none;
+  }
+  .skin-card.active .skin-badge { display: inline-block; }
+  .skin-name { font-size: 12px; font-weight: 700; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .skin-swatches { display: flex; align-items: center; gap: 4px; }
+  .skin-dot { width: 9px; height: 9px; border-radius: 50%; border: 1px solid rgba(255,255,255,0.25); }
+  .wfoot {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding-top: 6px; border-top: 1px solid rgba(255,255,255,0.08);
+    font-size: 12px; color: var(--fg-dim); flex-wrap: wrap;
+  }
+  .wdesc { flex: 1; min-width: 200px; line-height: 1.45; }
+  .wdesc strong { color: var(--fg); margin-right: 6px; }
+  .wactions { display: flex; gap: 7px; flex-wrap: wrap; }
+  .wbtn {
+    border: 1px solid rgba(255,255,255,0.12); background: rgba(255,255,255,0.06);
+    color: var(--fg); padding: 6px 11px; border-radius: 10px;
+    font-family: inherit; font-size: 12px; font-weight: 600; cursor: pointer;
+    transition: background 150ms, border-color 150ms;
+  }
+  .wbtn:hover { background: rgba(106,212,255,0.16); border-color: rgba(106,212,255,0.4); }
+  .wbtn.active { background: rgba(106,212,255,0.22); border-color: rgba(106,212,255,0.55); color: var(--accent); }
+
+  /* ── Desktop wallpaper fallback modal (non-native browsers) ────────── */
+  #desktop-modal {
+    position: fixed; inset: 0; z-index: 42; display: none;
+    align-items: center; justify-content: center; padding: 24px;
+    background: rgba(4,6,14,0.62); backdrop-filter: blur(6px);
+  }
+  #desktop-modal.open { display: flex; }
+  #desktop-modal .dcard {
+    max-width: 440px; width: 100%;
+    background: rgba(15,19,32,0.97); border: 1px solid rgba(255,255,255,0.11);
+    border-radius: 18px; padding: 20px 22px;
+    box-shadow: 0 28px 80px rgba(0,0,0,0.65);
+    display: flex; flex-direction: column; gap: 12px; color: var(--fg);
+  }
+  #desktop-modal h3 { margin: 0; font-size: 12px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--accent); }
+  #desktop-modal p { margin: 0; font-size: 13.5px; line-height: 1.6; color: var(--fg-dim); }
+  #desktop-modal .drow { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
+  #desktop-modal .dbtn {
+    border: 1px solid rgba(255,255,255,0.12); background: rgba(255,255,255,0.07);
+    color: var(--fg); padding: 9px 14px; border-radius: 11px;
+    font-family: inherit; font-size: 13px; font-weight: 600; cursor: pointer;
+  }
+  #desktop-modal .dbtn.primary { background: var(--accent); color: #07131d; border-color: transparent; }
+  #desktop-modal .dbtn:hover { filter: brightness(1.06); }
+
   /* Weather / ambient particles live here (built in JS). */
   #weather { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
   .drop {
@@ -390,7 +546,7 @@ ${MD_RENDER_CSS}
   /* ── UI chrome (minimal, floats over the scene) ─────────────────────── */
   #topbar {
     position: fixed; top: 0; left: 0; right: 0; z-index: 20;
-    display: flex; align-items: center; gap: 10px;
+    display: flex; align-items: center; gap: 8px;
     padding: max(12px, env(safe-area-inset-top)) 14px 16px;
     background: linear-gradient(180deg, rgba(4,6,14,0.55), transparent);
     pointer-events: none;
@@ -401,6 +557,7 @@ ${MD_RENDER_CSS}
     background: var(--ink); border: 1px solid rgba(255,255,255,0.09);
     backdrop-filter: blur(14px) saturate(1.3); -webkit-backdrop-filter: blur(14px) saturate(1.3);
     box-shadow: 0 6px 20px rgba(0,0,0,0.4); pointer-events: auto;
+    min-width: 0;
   }
   #dot { width: 8px; height: 8px; border-radius: 50%; background: var(--fg-faint); flex-shrink: 0; }
   #dot.online   { background: var(--accent-warm); }
@@ -410,7 +567,6 @@ ${MD_RENDER_CSS}
   @keyframes blink { 0%,100% { opacity: 0.35; } 50% { opacity: 1; } }
   #status .name { font-weight: 700; letter-spacing: 0.02em; }
   #status .doing { color: var(--fg-dim); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  #status { min-width: 0; }
   #spacer { flex: 1; }
   .chip {
     pointer-events: auto; cursor: pointer;
@@ -418,12 +574,25 @@ ${MD_RENDER_CSS}
     min-height: 40px; min-width: 40px; padding: 8px 12px; border-radius: 12px; font-family: inherit; font-size: 13px; line-height: 1.3; font-weight: 600;
     color: var(--fg); background: var(--ink); border: 1px solid rgba(255,255,255,0.09);
     backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
-    transition: background 160ms, transform 160ms var(--spring);
+    transition: background 160ms, transform 160ms var(--spring), border-color 160ms, color 160ms;
   }
-  .chip svg { width: 17px; height: 17px; }
+  .chip svg { width: 17px; height: 17px; flex-shrink: 0; }
   .chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   @media (pointer: coarse) { .chip { min-height: 44px; min-width: 44px; } }
   .chip:hover { background: rgba(106,212,255,0.16); transform: translateY(-1px); }
+  .chip.active {
+    background: rgba(106,212,255,0.22);
+    border-color: rgba(106,212,255,0.55);
+    color: var(--accent);
+  }
+  .chip .swatch {
+    width: 8px; height: 8px; border-radius: 50%;
+    border: 1px solid rgba(255,255,255,0.4); flex-shrink: 0;
+  }
+  @media (max-width: 620px) {
+    .chip .chip-lbl { display: none; }
+    .chip { padding: 8px 10px; }
+  }
 
   /* Desire ticker — what she's currently pursuing, bottom center. */
   #desire {
@@ -436,7 +605,7 @@ ${MD_RENDER_CSS}
     box-shadow: 0 8px 24px rgba(0,0,0,0.45);
     font-size: 13px; color: var(--fg-dim);
   }
-  body.has-desire #desire { display: flex; }
+  body.has-desire:not(.wardrobe-open) #desire { display: flex; }
   #desire .star { color: var(--accent-warm); flex-shrink: 0; }
   #desire .txt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
@@ -491,7 +660,7 @@ ${MD_RENDER_CSS}
     <div id="weather"></div>
     <div id="shadow"></div>
     <div id="foot-shadow"></div>
-    <div id="lisa-wrap">
+    <div id="lisa-wrap" data-skin="classic-hoodie">
       <div id="lisa" role="img" aria-label="Lisa"><img id="lisa-motion" class="motion-layer" alt=""><span id="tea-steam"></span></div>
       <div id="zzz"><span>Z</span><span>Z</span><span>Z</span></div>
     </div>
@@ -516,11 +685,38 @@ ${MD_RENDER_CSS}
       <span class="doing" id="doing">at home</span>
     </div>
     <div id="spacer"></div>
+    <button type="button" class="chip" id="chip-wardrobe" title="Wardrobe" aria-label="Open wardrobe"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 6a2 2 0 1 0-2-2"/><path d="M12 6v2l8 5.5a1.2 1.2 0 0 1-.7 2.2H4.7a1.2 1.2 0 0 1-.7-2.2L12 8z"/></svg><span class="swatch" id="wardrobe-swatch"></span><span class="chip-lbl" id="chip-wardrobe-lbl">Wardrobe</span></button>
     <button type="button" class="chip" id="chip-theme" title="Redecorate the room" aria-label="Change room theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 9 5-9 5-9-5z M3 12l9 5 9-5 M3 16l9 5 9-5"/></svg></button>
-    <button type="button" class="chip" id="chip-chat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h16v12H9l-5 4z"/></svg>Talk to her</button>
+    <button type="button" class="chip" id="chip-desktop" title="Set Room as desktop wallpaper" aria-label="Set Room as desktop wallpaper"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg><span class="chip-lbl" id="chip-desktop-lbl">Desktop</span></button>
+    <button type="button" class="chip" id="chip-chat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h16v12H9l-5 4z"/></svg><span class="chip-lbl">Talk to her</span></button>
   </div>
 
   <div id="desire"><span class="star">✦</span><span class="txt" id="desire-txt"></span></div>
+
+  <div id="wardrobe" role="dialog" aria-label="Wardrobe"><div class="wcard">
+    <div class="whead">
+      <h3 id="wardrobe-title">✦ Wardrobe</h3>
+      <div class="wposes" id="wardrobe-poses"></div>
+      <button type="button" class="wclose" id="wardrobe-close" aria-label="Close">✕</button>
+    </div>
+    <div class="wgrid" id="wardrobe-grid"></div>
+    <div class="wfoot">
+      <div class="wdesc" id="wardrobe-desc"></div>
+      <div class="wactions">
+        <button type="button" class="wbtn" id="wardrobe-room-btn">Switch room</button>
+        <button type="button" class="wbtn" id="wardrobe-desktop-btn">Set as desktop</button>
+      </div>
+    </div>
+  </div></div>
+
+  <div id="desktop-modal" role="dialog" aria-label="Set Room as desktop wallpaper"><div class="dcard">
+    <h3 id="desktop-modal-title">✦ Desktop wallpaper</h3>
+    <p id="desktop-modal-body"></p>
+    <div class="drow">
+      <button type="button" class="dbtn primary" id="desktop-export-btn">Download 2880×1800 PNG</button>
+      <button type="button" class="dbtn" id="desktop-modal-close">Close</button>
+    </div>
+  </div></div>
 
   <div id="reader"><div class="card">
     <h3 id="reader-title">★ while you were away</h3>
@@ -567,9 +763,41 @@ function __name(t){return t}
 ${renderMarkdown}
 (() => {
   var $ = function (id) { return document.getElementById(id); };
+  var params = new URLSearchParams(location.search);
+  var isWallpaper = params.get('mode') === 'wallpaper';
+  var wallpaperFit = params.get('fit') === 'fill' ? 'fill' : 'balanced';
+  if (isWallpaper) {
+    document.body.classList.add('wallpaper');
+    document.body.dataset.fit = wallpaperFit;
+  }
+
   var roomZh = (navigator.language || 'en').toLowerCase().indexOf('zh') === 0;
   document.documentElement.lang = roomZh ? 'zh-CN' : 'en';
-  var ROOM_COPY = {"Talk to her ▸": "和她聊聊 ▸", "Close": "关闭", "★ while you were away": "★ 你不在的时候", "✦ on her mind": "✦ 正在关注", "♪ music": "♪ 音乐", "Lisa is asleep": "Lisa 正在休息", "Wake her — run": "唤醒她 — 运行", "Put on some music": "放点音乐", "Change room theme": "切换房间风格", "Redecorate the room": "切换房间风格", "Read Lisa's notes": "阅读 Lisa 的留言", "What Lisa has been thinking about": "查看 Lisa 正在关注的事", "what she's been thinking about": "查看 Lisa 正在关注的事", "Seek": "播放进度", "Shuffle": "随机播放", "Previous": "上一首", "Play or pause": "播放或暂停", "Play / Pause": "播放或暂停", "Next": "下一首", "Repeat": "循环播放", "Mute": "静音", "Volume": "音量", "coding": "写代码", "debugging": "排查问题", "writing": "写作中", "reading up": "查阅资料", "studying": "学习中", "reading": "阅读中", "thinking": "思考中", "having some tea": "喝杯茶", "having some coffee": "喝咖啡", "gaming": "玩游戏", "watching a movie": "看电影", "watching anime": "看动画", "on a call": "通话中", "streaming": "直播中", "napping": "小憩中", "asleep": "睡着了", "cooking": "做饭中", "dancing": "跳舞", "in a good mood": "心情不错", "laughing": "开怀大笑", "amused": "觉得有趣", "a little down": "有些低落", "upset": "有些难过", "frustrated": "有些沮丧", "a bit annoyed": "有些烦恼", "excited": "很期待", "happy you're here": "很高兴你来了", "grateful": "心怀感谢", "sleepy": "有些困了", "a little shy": "有些害羞", "surprised": "有些惊讶", "at home": "在家里", "away": "暂时离开", "dreaming…": "做梦中…", "thinking…": "思考中…", "listening to music": "听音乐", "stretching": "伸展一下", "gazing out the window": "看看窗外", "working in her chair": "坐着工作", "resting in her chair": "靠在椅子上休息", "reading in her chair": "坐着阅读", "having tea in her chair": "坐着喝茶", "by the window": "站在窗边", "standing on the rug": "站在地毯上", "relaxing at home": "在家放松", "stretching on the rug": "在地毯上伸展"};
+  var ROOM_COPY = {
+    "Talk to her": "和她聊聊", "Talk to her ▸": "和她聊聊 ▸", "Wardrobe": "换装", "Open wardrobe": "打开衣橱",
+    "Desktop": "设为桌面", "On Desktop": "桌面中", "Set as desktop": "设为桌面", "Remove from desktop": "退出桌面",
+    "Set Room as desktop wallpaper": "将房间设为桌面壁纸", "Switch room": "切换房间",
+    "✦ Wardrobe": "✦ 换装衣橱", "✦ Desktop wallpaper": "✦ 桌面壁纸",
+    "Download 2880×1800 PNG": "导出 2880×1800 壁纸 PNG",
+    "Close": "关闭", "★ while you were away": "★ 你不在的时候", "✦ on her mind": "✦ 正在关注",
+    "♪ music": "♪ 音乐", "Lisa is asleep": "Lisa 正在休息", "Wake her — run": "唤醒她 — 运行",
+    "Put on some music": "放点音乐", "Change room theme": "切换房间风格", "Redecorate the room": "切换房间风格",
+    "Read Lisa's notes": "阅读 Lisa 的留言", "What Lisa has been thinking about": "查看 Lisa 正在关注的事",
+    "what she's been thinking about": "查看 Lisa 正在关注的事", "Seek": "播放进度", "Shuffle": "随机播放",
+    "Previous": "上一首", "Play or pause": "播放或暂停", "Play / Pause": "播放或暂停", "Next": "下一首",
+    "Repeat": "循环播放", "Mute": "静音", "Volume": "音量", "coding": "写代码", "debugging": "排查问题",
+    "writing": "写作中", "reading up": "查阅资料", "studying": "学习中", "reading": "阅读中", "thinking": "思考中",
+    "having some tea": "喝杯茶", "having some coffee": "喝咖啡", "gaming": "玩游戏", "watching a movie": "看电影",
+    "watching anime": "看动画", "on a call": "通话中", "streaming": "直播中", "napping": "小憩中", "asleep": "睡着了",
+    "cooking": "做饭中", "dancing": "跳舞", "in a good mood": "心情不错", "laughing": "开怀大笑", "amused": "觉得有趣",
+    "a little down": "有些低落", "upset": "有些难过", "frustrated": "有些沮丧", "a bit annoyed": "有些烦恼",
+    "excited": "很期待", "happy you're here": "很高兴你来了", "grateful": "心怀感谢", "sleepy": "有些困了",
+    "a little shy": "有些害羞", "surprised": "有些惊讶", "at home": "在家里", "away": "暂时离开",
+    "dreaming…": "做梦中…", "thinking…": "思考中…", "listening to music": "听音乐", "stretching": "伸展一下",
+    "gazing out the window": "看看窗外", "working in her chair": "坐着工作", "resting in her chair": "靠在椅子上休息",
+    "reading in her chair": "坐着阅读", "having tea in her chair": "坐着喝茶", "by the window": "站在窗边",
+    "standing on the rug": "站在地毯上", "relaxing at home": "在家放松", "stretching on the rug": "在地毯上伸展"
+  };
   function rt(text) { return roomZh ? ROOM_COPY[text] || text : text; }
   if (roomZh) {
     var walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
@@ -583,30 +811,43 @@ ${renderMarkdown}
       ['title', 'aria-label'].forEach(function (attr) { if (el.hasAttribute(attr)) el.setAttribute(attr, rt(el.getAttribute(attr))); });
     });
   }
-  // Localize the reader's "while you were away" title to the UI language.
   (function () {
     var l = (navigator.language || 'en').toLowerCase();
     var t = l.indexOf('zh') === 0 ? '你不在的时候' : l.indexOf('ja') === 0 ? '不在のあいだに' : l.indexOf('ko') === 0 ? '자리를 비운 사이' : 'WHILE YOU WERE AWAY';
     var el = $('reader-title');
     if (el) el.textContent = '★ ' + t;
   })();
+
   var body = document.body;
   var lisa = $('lisa'), doing = $('doing'), dot = $('dot');
   var stage = $('stage');
   ${ROOM_SCENE_JS}
   var reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 
+  var skinCatalog = Array.isArray(ROOM_SKINS) ? ROOM_SKINS.slice() : [];
+  function findSkin(id) {
+    for (var i = 0; i < skinCatalog.length; i++) if (skinCatalog[i].id === id) return skinCatalog[i];
+    return skinCatalog[0] || { id: ROOM_DEFAULT_SKIN, name: { en: 'Studio Hoodie', zh: '经典帽衫' }, tagline: { en: '', zh: '' }, inspiration: { en: '', zh: '' }, palette: ['#253356', '#4cc3d9', '#e8edf6'], isDefault: true, poses: {}, available: true };
+  }
+
   var state = {
     mood: 'neutral', online: false, thinking: false, dreaming: false,
     unread: false, idleText: '', desire: null, tod: null, activity: null,
-    letters: [], theme: 'room',
+    letters: [], theme: 'room', skin: ROOM_DEFAULT_SKIN, previewPose: null,
   };
-  // Room theme (换景) — persisted; the .bg layer images are built from the prefix.
-  var THEMES = ['room', 'room2'];   // stable settings keys; artwork is versioned separately
-  try { var _t = localStorage.getItem('lisa-room-theme'); if (_t && THEMES.indexOf(_t) >= 0) state.theme = _t; } catch (e) {}
+  var THEMES = ['room', 'room2'];
+  var localThemeSaved = null;
+  try {
+    var _t = localStorage.getItem('lisa-room-theme');
+    if (_t && THEMES.indexOf(_t) >= 0) { state.theme = _t; localThemeSaved = _t; }
+    var _s = localStorage.getItem('lisa-room-skin');
+    if (_s && findSkin(_s).id === _s) state.skin = _s;
+  } catch (e) {}
+  var qSkin = params.get('skin');
+  if (qSkin && findSkin(qSkin).id === qSkin) state.skin = qSkin;
+  var qTheme = params.get('theme');
+  if (qTheme && THEMES.indexOf(qTheme) >= 0) state.theme = qTheme;
 
-  // ── Mood → a short "what she's doing" caption. Keeps the room honest:
-  // the caption reflects her real current sprite, nothing invented. ───────
   var CAPTION = {
     'working-coding': 'coding', 'working-debugging': 'debugging',
     'working-typing': 'writing', 'working-writing': 'writing',
@@ -621,7 +862,6 @@ ${renderMarkdown}
     'excited': 'excited', 'loving': 'happy you\\'re here', 'grateful': 'grateful',
     'sleepy': 'sleepy', 'shy': 'a little shy', 'surprised': 'surprised', 'neutral': 'at home',
   };
-  // Weather-flavored moods → particle mode.
   function weatherOf(slug) {
     if (!slug) return null;
     if (/rain|storm/.test(slug)) return 'rain';
@@ -629,7 +869,6 @@ ${renderMarkdown}
     return null;
   }
 
-  // ── Time of day → which background shows. Reve/dreaming forces night mood. ─
   function timeOfDay() {
     var h = new Date().getHours();
     if (state.dreaming) return 'night';
@@ -660,7 +899,6 @@ ${renderMarkdown}
     if (tod === state.tod) return;
     state.tod = tod;
     renderBg();
-    // Warmth of the lighting wash by time of day.
     var light = $('lighting');
     if (!body.classList.contains('dreaming')) {
       if (tod === 'night') { light.style.opacity = '0.5'; light.style.background = 'radial-gradient(120% 90% at 32% 62%, rgba(255,180,90,0.20) 12%, rgba(3,5,14,0.62) 100%)'; }
@@ -671,12 +909,10 @@ ${renderMarkdown}
     applyOutfit();
   }
 
-  // ── Full-body pose. The sprite is pose-based (stand / sit / sleep); facial
-  // mood nuance is carried by the caption + lighting, not 114 faces. ─────────
   var lisaWrap = $('lisa-wrap');
   function poseFor() {
     if (state.dreaming) return 'sleep';
-    if (state.thinking) return 'sit';
+    if (state.thinking) return 'work';
     var m = state.mood || '';
     if (/sleep|nap/.test(m)) return 'sleep';
     if (/working|studying|research|typing|writing|reading|gaming|watching|drinking/.test(m)) return 'sit';
@@ -687,10 +923,6 @@ ${renderMarkdown}
     applyActivity();
   }
 
-  // ── Phase C: autonomous ambient life. When she's idle-standing (no real work
-  // or Reve signal), she drifts through gentle AT-HOME activities on her own —
-  // honest "she's home, resting", never fabricated work or a fake mood. When a
-  // real signal arrives (work mood / thinking / dreaming) the activity clears. ─
   var ACT = ['read', 'tea', 'listen', 'stretch', 'window'];
   var ACT_CAPTION = { read: 'reading', tea: 'having some tea', listen: 'listening to music', stretch: 'stretching', window: 'gazing out the window' };
   function idleEligible() {
@@ -699,23 +931,39 @@ ${renderMarkdown}
   function applyActivity() {
     applyOutfit();
   }
+  function activeSkinSpec() {
+    var spec = findSkin(state.skin);
+    if (!spec || spec.isDefault || !spec.poses || !spec.poses.stand) return null;
+    return spec;
+  }
+  function resolveSkinPose(spec, pose) {
+    if (!spec || !spec.poses) return null;
+    if (spec.poses[pose]) return spec.poses[pose];
+    if (pose === 'pjs' && spec.poses.stand) return spec.poses.stand;
+    if (['work', 'read', 'tea', 'sleep'].indexOf(pose) >= 0) {
+      return spec.poses.work || spec.poses.read || spec.poses.stand || null;
+    }
+    return spec.poses.stand || null;
+  }
   function applyOutfit() {
     renderCharacter();
     syncMotion();
   }
   function syncMotion() {
     var pose = lisaWrap.dataset.pose;
+    var customSkin = activeSkinSpec();
+    var image = $('lisa-motion');
+    if (customSkin && resolveSkinPose(customSkin, pose)) {
+      window.LisaMotion.bind(image, null, null);
+      window.LisaMotion.bind($('gramophone-motion'), body.classList.contains('music') ? 'gramophone' : null, null);
+      return;
+    }
     var clip = { stand: 'standing', pjs: 'pajamas', sleep: 'sleeping', read: 'room-reading', tea: 'room-tea', listen: 'listening', stretch: 'stretching', window: 'window' }[pose];
     if (pose === 'work') clip = /coding|debugging|typing|writing/.test(state.mood) || state.thinking ? 'typing' : 'seated';
     if (pose === 'stand' && lisa.classList.contains('lookup')) clip = 'looking-up';
-    var image = $('lisa-motion');
     var seated = ROOM_SEATED.poses[pose];
     if (seated && seated.clip) clip = seated.clip;
-    // The resting drawing breathes around its cushion contact; do not swap it
-    // for an unrelated square sleeping pose.
     if (pose === 'sleep') clip = null;
-    // Animation canvases are square. Register their hips to the same cushion
-    // as the cropped static drawing, without moving the furniture or wrapper.
     var contact = { work: [67, 76], sleep: [64, 77], read: [62, 66], tea: [62, 66] }[pose];
     var natural = seated && seated.clip;
     var height = seated && !natural ? 100 / .88 : 100;
@@ -727,12 +975,9 @@ ${renderMarkdown}
     window.LisaMotion.bind($('gramophone-motion'), body.classList.contains('music') ? 'gramophone' : null, null);
   }
 
-  // Room-space placement is independent of viewport aspect ratio. Each new
-  // seated drawing declares its hip contact and tightly cropped aspect ratio.
-  // A short fade hides the location change; nobody slides across the floor in
-  // a seated pose. Loading and transition callbacks use latest-request wins.
   var characterRevision = 0, characterKey = '', characterTimer = null;
   var poseImages = {};
+  var SEATED_SET = { work: 1, read: 1, tea: 1, sleep: 1 };
   function characterVisible(visible) {
     [lisaWrap, $('shadow'), $('foot-shadow')].forEach(function (el) { el.classList.toggle('ready', visible); });
   }
@@ -747,23 +992,41 @@ ${renderMarkdown}
     }
     return poseImages[src];
   }
+  function targetPose() {
+    if (state.previewPose) return state.previewPose;
+    return effectiveRoomPose(state, state.skin);
+  }
+  function updateWardrobeSwatch() {
+    var spec = findSkin(state.skin);
+    var sw = $('wardrobe-swatch');
+    if (sw && spec && spec.palette) sw.style.background = spec.palette[1] || spec.palette[0];
+    body.dataset.skin = state.skin;
+  }
   function renderCharacter() {
-    var pose = roomPose(state), geometry = ROOM_GEOMETRY[state.theme];
-    var seated = ROOM_SEATED.poses[pose];
-    var support = seated ? 'seat' : (pose === 'window' ? 'window' : 'floor');
+    var pose = targetPose();
+    var geometry = ROOM_GEOMETRY[state.theme];
+    var customSkin = activeSkinSpec();
+    var customPose = customSkin ? resolveSkinPose(customSkin, pose) : null;
+    var isSeatedPose = !!SEATED_SET[pose];
+    var seated = customPose ? (isSeatedPose ? customPose : null) : ROOM_SEATED.poses[pose];
+    var support = isSeatedPose ? 'seat' : (pose === 'window' ? 'window' : 'floor');
     var point = geometry[support];
-    var key = state.theme + ':' + pose;
+    var effectiveSkinId = customPose ? customSkin.id : ROOM_DEFAULT_SKIN;
+    var key = state.theme + ':' + effectiveSkinId + ':' + pose;
     if (key === characterKey) return;
     characterKey = key;
     var request = ++characterRevision;
     clearTimeout(characterTimer);
-    // A newer request may arrive during the previous fade-out. Keep the last
-    // placed figure visible while loading, including when the new art fails.
     if (lisaWrap.dataset.pose) {
       characterVisible(true);
     }
     var atlas = '/assets/visuals/soft-ink-v1/poses.webp';
-    var src = seated ? seated.src : atlas;
+    var src = customPose ? customPose.src : (seated ? seated.src : atlas);
+    // Preload blink/lookup variants for custom standing skins so blink/hover is instant.
+    if (customSkin && pose === 'stand') {
+      if (customSkin.poses.blink) loadPose(customSkin.poses.blink.src).catch(function () {});
+      if (customSkin.poses.lookup) loadPose(customSkin.poses.lookup.src).catch(function () {});
+    }
     loadPose(src).then(function () {
       if (request !== characterRevision) return;
       clearTimeout(characterTimer);
@@ -772,28 +1035,40 @@ ${renderMarkdown}
       function place() {
         if (request !== characterRevision) return;
         var atlasPositions = { stand: '0% 0%', pjs: '66.666667% 100%', listen: '0% 100%', stretch: '100% 50%', window: '33.333333% 100%' };
-        var width = seated && seated.feet ? (geometry.feetFloor - point[1]) * 100 / (seated.feet[1] - seated.contact[1]) : (seated ? seated.width : (pose === 'window' ? 37 : 45)) * ROOM_CHARACTER_SCALE;
+        var width;
+        if (customPose) {
+          width = customPose.width * ROOM_CHARACTER_SCALE;
+        } else if (seated && seated.feet) {
+          width = (geometry.feetFloor - point[1]) * 100 / (seated.feet[1] - seated.contact[1]);
+        } else {
+          width = (seated ? seated.width : (pose === 'window' ? 37 : 45)) * ROOM_CHARACTER_SCALE;
+        }
+        var aspect = customPose ? customPose.aspect : (seated ? seated.aspect : 1);
+        var contact = customPose ? customPose.contact : (seated ? seated.contact : [50, 98]);
+        var feet = customPose ? customPose.feet : (seated ? seated.feet : null);
         stage.style.setProperty('--actor-x', point[0] + '%');
         stage.style.setProperty('--actor-y', point[1] + '%');
         stage.style.setProperty('--actor-width', width + '%');
-        stage.style.setProperty('--actor-aspect', seated ? seated.aspect : '1');
-        stage.style.setProperty('--contact-x', (seated ? seated.contact[0] : 50) + '%');
-        stage.style.setProperty('--contact-y', (seated ? seated.contact[1] : 98) + '%');
-        stage.style.setProperty('--shadow-width', (seated ? 15 : 11) * ROOM_CHARACTER_SCALE + '%');
-        stage.style.setProperty('--shadow-height', (seated ? 3.8 : 2.6) * ROOM_CHARACTER_SCALE + '%');
+        stage.style.setProperty('--actor-aspect', String(aspect));
+        stage.style.setProperty('--contact-x', contact[0] + '%');
+        stage.style.setProperty('--contact-y', contact[1] + '%');
+        stage.style.setProperty('--shadow-width', (isSeatedPose ? 15 : 11) * ROOM_CHARACTER_SCALE + '%');
+        stage.style.setProperty('--shadow-height', (isSeatedPose ? 3.8 : 2.6) * ROOM_CHARACTER_SCALE + '%');
         stage.style.setProperty('--feet-width', 9 * ROOM_CHARACTER_SCALE + '%');
         stage.style.setProperty('--feet-height', 2.4 * ROOM_CHARACTER_SCALE + '%');
-        stage.style.setProperty('--feet-x', (seated ? point[0] + width * ((seated.feet ? seated.feet[0] / 100 : 0.4) - seated.contact[0] / 100) : point[0]) + '%');
+        stage.style.setProperty('--feet-x', (isSeatedPose ? point[0] + width * ((feet ? feet[0] / 100 : 0.4) - contact[0] / 100) : point[0]) + '%');
         stage.style.setProperty('--feet-y', geometry.feetFloor + '%');
-        stage.style.setProperty('--feet-opacity', seated && pose !== 'sleep' && state.theme === 'room' ? '.65' : '0');
+        stage.style.setProperty('--feet-opacity', isSeatedPose && pose !== 'sleep' && state.theme === 'room' ? '.65' : '0');
         lisaWrap.dataset.pose = pose;
-        lisaWrap.dataset.support = seated ? 'seat' : 'floor';
+        lisaWrap.dataset.skin = effectiveSkinId;
+        lisaWrap.dataset.support = isSeatedPose ? 'seat' : 'floor';
         lisa.classList.remove('blink', 'lookup');
+        lisa.dataset.baseSrc = src;
         lisa.style.backgroundImage = 'url("' + src + '")';
-        lisa.style.backgroundSize = seated ? '100% 100%' : '400% 300%';
-        lisa.style.backgroundPosition = seated ? 'center' : atlasPositions[pose];
+        lisa.style.backgroundSize = (customPose || seated) ? '100% 100%' : '400% 300%';
+        lisa.style.backgroundPosition = (customPose || seated) ? 'center' : atlasPositions[pose];
         var descriptions = { work: 'working in her chair', sleep: 'resting in her chair', read: 'reading in her chair', tea: 'having tea in her chair', window: 'by the window', stand: 'standing on the rug', pjs: 'relaxing at home', listen: 'listening to music', stretch: 'stretching on the rug' };
-        lisa.setAttribute('aria-label', 'Lisa ' + rt(descriptions[pose]));
+        lisa.setAttribute('aria-label', 'Lisa ' + rt(descriptions[pose] || 'at home'));
         syncMotion();
         requestAnimationFrame(function () {
           if (request !== characterRevision) return;
@@ -804,11 +1079,11 @@ ${renderMarkdown}
       else characterTimer = setTimeout(place, 220);
     }).catch(function () { if (request === characterRevision) characterKey = ''; });
   }
+
   function clearActivityIfBusy() {
     if (state.activity && !idleEligible()) { state.activity = null; applyActivity(); }
   }
   function pickActivity() {
-    // time-weighted; null = just stand and rest; avoid immediate repeat.
     var pool = state.tod === 'night' ? ['read', 'tea', 'listen', 'window', null]
              : state.tod === 'dusk'  ? ['tea', 'read', 'window', 'listen', 'stretch']
              :                         ['stretch', 'read', 'window', 'listen', null];
@@ -829,12 +1104,23 @@ ${renderMarkdown}
     ambientTimer = setTimeout(ambientTick, 22000 + Math.random() * 26000);
   }
 
-  // ── Phase B: presence beat — she looks up and meets your eyes (BSide's most
-  // praised "aliveness" moment). Fires on room open / window focus / hover,
-  // only while she's plainly standing idle. ─────────────────────────────────
   var lookupTimer = null;
   function presenceBeat() {
+    if (isWallpaper || state.previewPose) return;
     if (lisaWrap.dataset.pose !== 'stand' || state.activity || !window.LisaMotion.active()) return;
+    var customSkin = activeSkinSpec();
+    if (customSkin && customSkin.poses.lookup) {
+      lisa.classList.add('lookup');
+      lisa.style.backgroundImage = 'url("' + customSkin.poses.lookup.src + '")';
+      clearTimeout(lookupTimer);
+      lookupTimer = setTimeout(function () {
+        lisa.classList.remove('lookup');
+        if (lisaWrap.dataset.pose === 'stand' && lisa.dataset.baseSrc) {
+          lisa.style.backgroundImage = 'url("' + lisa.dataset.baseSrc + '")';
+        }
+      }, 1600);
+      return;
+    }
     lisa.classList.add('lookup');
     syncMotion();
     clearTimeout(lookupTimer);
@@ -847,21 +1133,32 @@ ${renderMarkdown}
     refreshCaption();
     refreshWeather();
   }
-  // Blink: briefly flip to the eyes-closed frame, only while standing idle.
+
   var blinkTimer = null, blinkEndTimer = null;
   function scheduleBlink() {
     clearTimeout(blinkTimer);
     if (!window.LisaMotion.active()) return;
     blinkTimer = setTimeout(function () {
-      // Only the standing idle sheet has a blink frame — never during an
-      // activity pose, the look-up beat, or a sit/sleep single-frame image.
-      if (lisaWrap.dataset.pose === 'stand' && !state.activity && !lisa.classList.contains('motion-ready') && !lisa.classList.contains('lookup') && !lisaWrap.classList.contains('pjs') && window.LisaMotion.active()) {
-        lisa.classList.add('blink');
-        blinkEndTimer = setTimeout(function () { lisa.classList.remove('blink'); }, 130);
+      if (lisaWrap.dataset.pose === 'stand' && !state.activity && !lisa.classList.contains('motion-ready') && !lisa.classList.contains('lookup') && window.LisaMotion.active()) {
+        var customSkin = activeSkinSpec();
+        if (customSkin && customSkin.poses.blink) {
+          lisa.classList.add('blink');
+          lisa.style.backgroundImage = 'url("' + customSkin.poses.blink.src + '")';
+          blinkEndTimer = setTimeout(function () {
+            lisa.classList.remove('blink');
+            if (lisaWrap.dataset.pose === 'stand' && !lisa.classList.contains('lookup') && lisa.dataset.baseSrc) {
+              lisa.style.backgroundImage = 'url("' + lisa.dataset.baseSrc + '")';
+            }
+          }, 150);
+        } else if (!customSkin) {
+          lisa.classList.add('blink');
+          blinkEndTimer = setTimeout(function () { lisa.classList.remove('blink'); }, 130);
+        }
       }
       scheduleBlink();
     }, 2600 + Math.random() * 3400);
   }
+
   function refreshCaption() {
     if (!state.online) { doing.textContent = rt('away'); return; }
     if (state.dreaming) { doing.textContent = rt('dreaming…'); return; }
@@ -904,7 +1201,6 @@ ${renderMarkdown}
         weather.appendChild(f);
       }
     } else if (state.tod === 'night' && !state.dreaming) {
-      // Fireflies only at night for a touch of life.
       for (var k = 0; k < 12; k++) {
         var fly = document.createElement('div'); fly.className = 'fly';
         fly.style.left = (10 + Math.random() * 80) + '%';
@@ -931,9 +1227,6 @@ ${renderMarkdown}
 
   $('letter').addEventListener('click', function () {
     var notes = state.letters.length ? state.letters : (state.idleText ? [state.idleText] : []);
-    // Newest first, gently divided by an <hr> when several have piled up. Notes
-    // are Lisa's own Markdown reflections → render them (renderMarkdown injected
-    // above), not raw text.
     $('reader-text').innerHTML = renderMarkdown(notes.length
       ? notes.slice().reverse().join('\\n\\n---\\n\\n')
       : '(she left before writing anything)');
@@ -946,10 +1239,8 @@ ${renderMarkdown}
     fetch('/api/island/dismiss-unread', { method: 'POST' }).catch(function () {});
     state.letters = []; state.unread = false; state.idleText = ''; refreshLetter();
   }
-  // Reading the letter marks it read.
   $('reader-close').addEventListener('click', dismissUnread);
 
-  // ── Phase D: bookshelf → recall her REAL current desire (in-client card). ──
   $('shelf').addEventListener('click', function () {
     $('recall-text').textContent = state.desire
       ? ('She\\'s been wanting to ' + String(state.desire).replace(/^to\\s+/i, '').replace(/\\s*$/, ''))
@@ -960,52 +1251,362 @@ ${renderMarkdown}
   $('recall-close').addEventListener('click', closeRecall);
   $('recall').addEventListener('click', function (e) { if (e.target === $('recall')) closeRecall(); });
 
-  // ── In-client action bridge — NEVER opens a browser. ────────────────────
-  // Room usually runs as the #viewRoom iframe inside the main GUI, so the
-  // primary path is postMessage → parent GUI (same WKWebView). Falls back to
-  // the native bridge for a standalone window, and to a same-tab navigation
-  // for a plain browser. window.open is intentionally gone (it spawned a
-  // browser window when messageHandlers.island was absent in the iframe).
+  // ── In-client action bridge (iframe → main.js → WKWebView, or direct WKWebView) ──
   function roomAction(action, payload) {
     payload = payload || {};
-    // 1) Embedded in the GUI → let the parent handle it in-client.
     if (window.parent && window.parent !== window) {
       try {
         window.parent.postMessage(
           Object.assign({ type: 'lisa-room', action: action }, payload),
           location.origin);
-        return;
-      } catch (e) { /* cross-origin? fall through */ }
+        return true;
+      } catch (e) {}
     }
-    // 2) Standalone native window with a bridge (island or main 'lisa').
     var mh = window.webkit && window.webkit.messageHandlers;
-    var bridge = mh && (mh.island || mh.lisa);
+    var bridge = mh && (mh.lisa || mh.island);
     if (bridge) {
-      try { bridge.postMessage({ type: 'open_full_gui', prefill: payload.prefill || '' }); return; } catch (e) {}
+      try {
+        if (action === 'open-chat') bridge.postMessage({ type: 'open_full_gui', prefill: payload.prefill || '' });
+        else if (action === 'desktop-toggle') bridge.postMessage({ type: 'room_desktop_toggle' });
+        else if (action === 'desktop-query') bridge.postMessage({ type: 'room_desktop_query' });
+        return true;
+      } catch (e) {}
     }
-    // 3) Plain browser standalone /room → navigate the SAME tab (no new window).
     if (action === 'open-chat') {
       location.assign(payload.prefill ? '/?prefill=' + encodeURIComponent(payload.prefill) : '/');
+      return true;
     }
+    return false;
   }
   function openChat(prefill) { roomAction('open-chat', prefill ? { prefill: prefill } : {}); }
   $('chip-chat').addEventListener('click', function () { openChat(); });
-  lisa.addEventListener('click', function () { openChat(); });
+  lisa.addEventListener('click', function () { if (!isWallpaper) openChat(); });
 
-  // Redecorate (换景) — cycle the room theme, persisted across sessions.
-  function cycleTheme() {
-    state.theme = THEMES[(THEMES.indexOf(state.theme) + 1) % THEMES.length];
+  // ── Room theme (换景) synced to server + localStorage ───────────────────
+  function applyBackdrop(nextTheme, persistServer) {
+    if (THEMES.indexOf(nextTheme) < 0) return;
+    if (state.theme === nextTheme && !persistServer) return;
+    state.theme = nextTheme;
     try { localStorage.setItem('lisa-room-theme', state.theme); } catch (e) {}
     renderBg();
     renderCharacter();
+    if (persistServer) {
+      fetch('/api/room/backdrop', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ backdrop: state.theme }),
+      }).catch(function () {});
+    }
+  }
+  function cycleTheme() {
+    var next = THEMES[(THEMES.indexOf(state.theme) + 1) % THEMES.length];
+    applyBackdrop(next, true);
     if (!reduceMotion.matches) document.body.animate([{ opacity: 0.5 }, { opacity: 1 }], { duration: 500 });
   }
   $('chip-theme').addEventListener('click', cycleTheme);
+  $('wardrobe-room-btn').addEventListener('click', cycleTheme);
+
+  // ── Wardrobe (换装系统) ──────────────────────────────────────────────────
+  var PREVIEW_POSES = [
+    { id: null, en: 'Live', zh: '真实状态' },
+    { id: 'stand', en: 'Stand', zh: '站姿' },
+    { id: 'work', en: 'Work', zh: '工作' },
+    { id: 'read', en: 'Read', zh: '阅读' },
+    { id: 'tea', en: 'Tea', zh: '饮茶' },
+    { id: 'sleep', en: 'Rest', zh: '小憩' },
+    { id: 'window', en: 'Window', zh: '望窗' },
+  ];
+
+  function selectSkin(skinId, persistServer) {
+    var spec = findSkin(skinId);
+    if (!spec || spec.id !== skinId) return;
+    state.skin = skinId;
+    try { localStorage.setItem('lisa-room-skin', state.skin); } catch (e) {}
+    updateWardrobeSwatch();
+    characterKey = '';
+    renderCharacter();
+    renderWardrobe();
+    if (persistServer) {
+      fetch('/api/room/skin', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ skin: state.skin }),
+      }).catch(function () {});
+    }
+  }
+
+  function renderWardrobePoses() {
+    var box = $('wardrobe-poses');
+    if (!box) return;
+    box.innerHTML = '';
+    for (var i = 0; i < PREVIEW_POSES.length; i++) (function (item) {
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'wpose' + (state.previewPose === item.id ? ' on' : '');
+      btn.textContent = roomZh ? item.zh : item.en;
+      btn.setAttribute('aria-pressed', state.previewPose === item.id ? 'true' : 'false');
+      btn.addEventListener('click', function () {
+        state.previewPose = item.id;
+        characterKey = '';
+        renderCharacter();
+        renderWardrobePoses();
+      });
+      box.appendChild(btn);
+    })(PREVIEW_POSES[i]);
+  }
+
+  function renderWardrobe() {
+    var grid = $('wardrobe-grid');
+    if (!grid) return;
+    grid.innerHTML = '';
+    for (var i = 0; i < skinCatalog.length; i++) (function (skin) {
+      var active = skin.id === state.skin;
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'skin-card' + (active ? ' active' : '') + (!skin.available ? ' pending' : '');
+      btn.dataset.skinId = skin.id;
+      btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+      var label = roomZh ? skin.name.zh : skin.name.en;
+      var badge = roomZh ? '穿着中' : 'Wearing';
+      var dots = (skin.palette || []).map(function (hex) {
+        return '<span class="skin-dot" style="background:' + hex + '"></span>';
+      }).join('');
+      btn.innerHTML =
+        '<div class="skin-thumb"><img alt="" loading="lazy"><span class="skin-badge"></span></div>' +
+        '<div class="skin-name"></div>' +
+        '<div class="skin-swatches">' + dots + '</div>';
+      var img = btn.querySelector('img');
+      img.src = skin.preview;
+      img.alt = label;
+      btn.querySelector('.skin-badge').textContent = badge;
+      btn.querySelector('.skin-name').textContent = label;
+      btn.addEventListener('click', function () {
+        selectSkin(skin.id, true);
+      });
+      grid.appendChild(btn);
+    })(skinCatalog[i]);
+    var cur = findSkin(state.skin);
+    var descEl = $('wardrobe-desc');
+    if (descEl && cur) {
+      var nm = roomZh ? cur.name.zh : cur.name.en;
+      var ins = roomZh ? (cur.inspiration.zh || cur.tagline.zh) : (cur.inspiration.en || cur.tagline.en);
+      descEl.innerHTML = '<strong></strong><span></span>';
+      descEl.querySelector('strong').textContent = nm;
+      descEl.querySelector('span').textContent = ins;
+    }
+    renderWardrobePoses();
+  }
+
+  function openWardrobe() {
+    if (isWallpaper) return;
+    renderWardrobe();
+    stage.style.transform = '';
+    $('wardrobe').classList.add('open');
+    $('chip-wardrobe').classList.add('active');
+    body.classList.add('wardrobe-open');
+  }
+  function closeWardrobe() {
+    $('wardrobe').classList.remove('open');
+    $('chip-wardrobe').classList.remove('active');
+    body.classList.remove('wardrobe-open');
+    // Always restore honest real state the moment the Wardrobe closes.
+    if (state.previewPose !== null) {
+      state.previewPose = null;
+      characterKey = '';
+      renderCharacter();
+    }
+  }
+  $('chip-wardrobe').addEventListener('click', function () {
+    if ($('wardrobe').classList.contains('open')) closeWardrobe();
+    else openWardrobe();
+  });
+  $('wardrobe-close').addEventListener('click', closeWardrobe);
+  $('wardrobe').addEventListener('click', function (e) { if (e.target === $('wardrobe')) closeWardrobe(); });
+
+  function hydrateSkinsFromServer() {
+    fetch('/api/room/skins', { cache: 'no-store' })
+      .then(function (r) { if (!r.ok) throw 0; return r.json(); })
+      .then(function (data) {
+        if (data && Array.isArray(data.skins) && data.skins.length) {
+          skinCatalog = data.skins;
+        }
+        if (data && data.activeSkin && !qSkin) {
+          var valid = findSkin(data.activeSkin);
+          if (valid && valid.id === data.activeSkin && state.skin !== data.activeSkin) {
+            state.skin = data.activeSkin;
+            try { localStorage.setItem('lisa-room-skin', state.skin); } catch (e) {}
+          }
+        }
+        if (data && data.backdrop && THEMES.indexOf(data.backdrop) >= 0 && !qTheme) {
+          if (!localThemeSaved || data.backdrop !== 'room') {
+            state.theme = data.backdrop;
+            renderBg();
+          }
+        }
+        updateWardrobeSwatch();
+        characterKey = '';
+        renderCharacter();
+        if ($('wardrobe').classList.contains('open')) renderWardrobe();
+      })
+      .catch(function () {});
+  }
+
+  // ── Desktop wallpaper bridge + browser PNG snapshot export ──────────────
+  var desktopBridge = { supported: false, active: false, fit: 'balanced', displays: 'primary' };
+  function syncDesktopButtons() {
+    var active = desktopBridge.supported && desktopBridge.active;
+    var chip = $('chip-desktop');
+    var lbl = $('chip-desktop-lbl');
+    var wbtn = $('wardrobe-desktop-btn');
+    if (chip) chip.classList.toggle('active', active);
+    if (lbl) lbl.textContent = rt(active ? 'On Desktop' : 'Desktop');
+    if (wbtn) {
+      wbtn.classList.toggle('active', active);
+      wbtn.textContent = rt(active ? 'Remove from desktop' : 'Set as desktop');
+    }
+  }
+  function handleDesktopClick() {
+    if (desktopBridge.supported) {
+      roomAction('desktop-toggle');
+      return;
+    }
+    var msg = roomZh
+      ? '在 macOS 的 Lisa.app 中可直接把 Room 设为实时动态桌面（菜单栏「视图 → 将房间设为桌面壁纸」⌥⌘R），随 Lisa 的实时状态、昼夜与换装同步更新，且不遮挡桌面图标。当前处于浏览器模式，你也可以一键导出当前装扮的 2880×1800 高清壁纸 PNG：'
+      : 'In Lisa.app on macOS, Room runs live behind your desktop icons (View → Set Room as Desktop Wallpaper, ⌥⌘R) with real-time mood, outfit, and day/night sync. In a plain browser, you can export a crisp 2880×1800 PNG snapshot of the current scene and outfit:';
+    $('desktop-modal-body').textContent = msg;
+    $('desktop-modal').classList.add('open');
+  }
+  $('chip-desktop').addEventListener('click', handleDesktopClick);
+  $('wardrobe-desktop-btn').addEventListener('click', handleDesktopClick);
+  $('desktop-modal-close').addEventListener('click', function () { $('desktop-modal').classList.remove('open'); });
+  $('desktop-modal').addEventListener('click', function (e) { if (e.target === $('desktop-modal')) $('desktop-modal').classList.remove('open'); });
+
+  function parsePolygon(polyStr, ox, oy, size) {
+    var m = /polygon\\(([^)]+)\\)/.exec(polyStr || '');
+    if (!m) return null;
+    return m[1].split(',').map(function (pair) {
+      var parts = pair.trim().split(/\\s+/);
+      return [ox + parseFloat(parts[0]) / 100 * size, oy + parseFloat(parts[1]) / 100 * size];
+    });
+  }
+  function exportWallpaperPng() {
+    var W = 2880, H = 1800;
+    var canvas = document.createElement('canvas');
+    canvas.width = W; canvas.height = H;
+    var ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    var bgSrc = '/assets/visuals/soft-ink-v1/' + (state.theme === 'room2' ? 'sunroom' : 'room') + '.webp';
+    var pose = targetPose();
+    var customSkin = activeSkinSpec();
+    var customPose = customSkin ? resolveSkinPose(customSkin, pose) : null;
+    var isSeated = !!SEATED_SET[pose];
+    var seated = customPose ? (isSeated ? customPose : null) : ROOM_SEATED.poses[pose];
+    var actorSrc = customPose ? customPose.src : (seated ? seated.src : '/assets/visuals/soft-ink-v1/poses.webp');
+    var atlasCoords = { stand: [0, 0], pjs: [2, 2], listen: [0, 2], stretch: [3, 1], window: [1, 2] };
+    Promise.all([loadPose(bgSrc), loadPose(actorSrc)]).then(function (imgs) {
+      var bgImg = imgs[0], actorImg = imgs[1];
+      var geometry = ROOM_GEOMETRY[state.theme];
+      var support = isSeated ? 'seat' : (pose === 'window' ? 'window' : 'floor');
+      var point = geometry[support];
+      var lightFilter = state.tod === 'night' ? 'brightness(0.57) saturate(0.72)'
+        : state.tod === 'dusk' ? 'brightness(0.80) sepia(0.16) saturate(0.86)'
+        : 'brightness(0.98) saturate(0.94)';
+
+      // 1) Soft blurred ambient wing backdrop
+      ctx.save();
+      ctx.fillStyle = '#0a0e1a';
+      ctx.fillRect(0, 0, W, H);
+      ctx.filter = 'blur(42px) brightness(0.42) saturate(1.15)';
+      var coverScale = Math.max(W / bgImg.naturalWidth, H / bgImg.naturalHeight) * 1.15;
+      var cw = bgImg.naturalWidth * coverScale, ch = bgImg.naturalHeight * coverScale;
+      ctx.drawImage(bgImg, (W - cw) / 2, (H - ch) / 2, cw, ch);
+      ctx.restore();
+
+      // 2) Centered full square room stage
+      var side = Math.min(W, H);
+      var ox = (W - side) / 2, oy = H - side;
+      ctx.save();
+      ctx.filter = lightFilter;
+      ctx.drawImage(bgImg, ox, oy, side, side);
+
+      // 3) Contact shadow + Lisa in current outfit & pose
+      var widthPct;
+      if (customPose) widthPct = customPose.width * ROOM_CHARACTER_SCALE;
+      else if (seated && seated.feet) widthPct = (geometry.feetFloor - point[1]) * 100 / (seated.feet[1] - seated.contact[1]);
+      else widthPct = (seated ? seated.width : (pose === 'window' ? 37 : 45)) * ROOM_CHARACTER_SCALE;
+      var aspect = customPose ? customPose.aspect : (seated ? seated.aspect : 1);
+      var contact = customPose ? customPose.contact : (seated ? seated.contact : [50, 98]);
+      var aw = side * widthPct / 100;
+      var ah = aw / aspect;
+      var ax = ox + side * point[0] / 100 - aw * contact[0] / 100;
+      var ay = oy + side * point[1] / 100 - ah * contact[1] / 100;
+
+      ctx.save();
+      ctx.fillStyle = 'rgba(18, 17, 23, 0.36)';
+      ctx.beginPath();
+      ctx.ellipse(ox + side * point[0] / 100, oy + side * point[1] / 100, side * (isSeated ? 0.065 : 0.048), side * (isSeated ? 0.016 : 0.011), 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
+      if (!customPose && !seated) {
+        var cell = atlasCoords[pose] || [0, 0];
+        var sw = actorImg.naturalWidth / 4, sh = actorImg.naturalHeight / 3;
+        ctx.drawImage(actorImg, cell[0] * sw, cell[1] * sh, sw, sh, ax, ay, aw, ah);
+      } else {
+        ctx.drawImage(actorImg, ax, ay, aw, ah);
+      }
+
+      // 4) Foreground furniture masks (armchair + plant)
+      [geometry.chairFront, geometry.plantFront].forEach(function (polyStr) {
+        var pts = parsePolygon(polyStr, ox, oy, side);
+        if (!pts || pts.length < 3) return;
+        ctx.save();
+        ctx.beginPath();
+        ctx.moveTo(pts[0][0], pts[0][1]);
+        for (var i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+        ctx.closePath();
+        ctx.clip();
+        ctx.drawImage(bgImg, ox, oy, side, side);
+        ctx.restore();
+      });
+      ctx.restore();
+
+      var a = document.createElement('a');
+      a.download = 'lisa-room-' + state.skin + '-' + state.theme + '.png';
+      a.href = canvas.toDataURL('image/png');
+      a.click();
+    }).catch(function () {});
+  }
+  $('desktop-export-btn').addEventListener('click', exportWallpaperPng);
+
+  // Receive native desktop status + wallpaper fit updates from Swift or parent shell.
+  window.addEventListener('message', function (ev) {
+    if (ev.origin !== location.origin) return;
+    var d = ev && ev.data;
+    if (!d) return;
+    if (d.type === 'lisa-room-desktop-state') {
+      desktopBridge.supported = !!d.supported;
+      desktopBridge.active = !!d.active;
+      if (d.fit === 'fill' || d.fit === 'balanced') desktopBridge.fit = d.fit;
+      if (d.displays === 'all' || d.displays === 'primary') desktopBridge.displays = d.displays;
+      syncDesktopButtons();
+    } else if (d.type === 'lisa-room-wallpaper-fit' && isWallpaper) {
+      wallpaperFit = d.fit === 'fill' ? 'fill' : 'balanced';
+      body.dataset.fit = wallpaperFit;
+    }
+  });
+
+  // Escape closes any open modal/drawer cleanly.
+  window.addEventListener('keydown', function (e) {
+    if (e.key !== 'Escape') return;
+    if ($('desktop-modal').classList.contains('open')) $('desktop-modal').classList.remove('open');
+    else if ($('wardrobe').classList.contains('open')) closeWardrobe();
+    else if ($('player').classList.contains('open')) closePlayer();
+    else if ($('recall').classList.contains('open')) closeRecall();
+    else if ($('reader').classList.contains('open')) { $('reader').classList.remove('open'); dismissUnread(); }
+  });
 
   // ── Gramophone music player ─────────────────────────────────────────────
-  // A USER affordance (object-as-interface), not a readout of her state. Audio
-  // only ever starts from a tap (the browser autoplay gate). body.music (the
-  // gramophone glow + drifting notes) reflects the REAL event that sound is on.
   var pAudio = new Audio();
   pAudio.preload = 'metadata';
   var pTracks = [], pOrder = [], pOrderPos = -1, pSeeking = false, pLoaded = false;
@@ -1147,24 +1748,26 @@ ${renderMarkdown}
       if (cb) cb();
     }).catch(function () { pLoaded = true; pTracks = []; pBuildOrder(null); pMoods(); pRenderList(); if (cb) cb(); });
   }
-  function openPlayer() { pEnsureLoaded(); $('player').classList.add('open'); }
+  function openPlayer() { if (isWallpaper) return; pEnsureLoaded(); $('player').classList.add('open'); }
   function closePlayer() { $('player').classList.remove('open'); }
   $('gramophone').addEventListener('click', openPlayer);
   $('gramophone').addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openPlayer(); } });
   $('player-close').addEventListener('click', closePlayer);
   $('player').addEventListener('click', function (e) { if (e.target === $('player')) closePlayer(); });
 
-  // Camera motion keeps the scene, figure and furniture in one coordinate system.
+  // Camera parallax (disabled in wallpaper mode so the desktop stays calm).
   var px = 0, py = 0, tx = 0, ty = 0, rafId = null;
-  window.addEventListener('mousemove', function (e) {
-    if (!window.LisaMotion.active()) return;
-    tx = (e.clientX / window.innerWidth - 0.5);
-    ty = (e.clientY / window.innerHeight - 0.5);
-    if (rafId === null) rafId = requestAnimationFrame(raf);
-  });
+  if (!isWallpaper) {
+    window.addEventListener('mousemove', function (e) {
+      if (!window.LisaMotion.active()) return;
+      tx = (e.clientX / window.innerWidth - 0.5);
+      ty = (e.clientY / window.innerHeight - 0.5);
+      if (rafId === null) rafId = requestAnimationFrame(raf);
+    });
+  }
   function raf() {
     rafId = null;
-    if (!window.LisaMotion.active()) return;
+    if (!window.LisaMotion.active() || isWallpaper || body.classList.contains('wardrobe-open')) return;
     px += (tx - px) * 0.06; py += (ty - py) * 0.06;
     stage.style.transform = 'translateX(-50%) translate(' + (-px * 14) + 'px,' + (-py * 8) + 'px)';
     if (Math.abs(tx - px) + Math.abs(ty - py) > .001) rafId = requestAnimationFrame(raf);
@@ -1174,26 +1777,27 @@ ${renderMarkdown}
     body.classList.toggle('art-paused', !active);
     clearTimeout(ambientTimer); clearTimeout(blinkTimer); clearTimeout(blinkEndTimer); clearTimeout(lookupTimer);
     lisa.classList.remove('blink', 'lookup');
+    if (lisa.dataset.baseSrc && lisaWrap.dataset.pose === 'stand') {
+      lisa.style.backgroundImage = 'url("' + lisa.dataset.baseSrc + '")';
+    }
     syncMotion();
     if (rafId !== null) cancelAnimationFrame(rafId);
     rafId = null; px = py = tx = ty = 0;
-    stage.style.transform = 'translateX(-50%)';
+    if (!isWallpaper) stage.style.transform = 'translateX(-50%)';
     if (!active) document.getAnimations().forEach(function (animation) { if (animation.effect && animation.effect.target === body) animation.cancel(); });
     else { scheduleBlink(); scheduleAmbient(); }
   }
   window.addEventListener('lisa-motion-change', motionLifecycle);
 
-  // ── Server state: ping snapshot + SSE pulses (shared with the Island). ───
+  // ── Server state: ping snapshot + SSE pulses ───────────────────────────
   function applyPing(j) {
     state.online = !!j.online;
     state.idleText = j.last_idle_message_text || '';
     state.desire = j.current_desire || null;
-    // Seed the desk pile from the server's latest unread note once; live
-    // idle_message events then accumulate on top within the session.
     if (j.has_unread_idle_message && state.idleText && state.letters.length === 0) {
       state.letters = [state.idleText];
     } else if (!j.has_unread_idle_message && state.letters.length <= 1) {
-      state.letters = [];   // server cleared it and we didn't pile up live ones
+      state.letters = [];
     }
     if (j.mood) setMood(j.mood);
     body.classList.toggle('offline', !state.online);
@@ -1213,6 +1817,10 @@ ${renderMarkdown}
       var m; try { m = JSON.parse(ev.data); } catch (e) { return; }
       switch (m.type) {
         case 'mood': setMood(m.slug); break;
+        case 'room_decor':
+          if (m.skin && m.skin !== state.skin) selectSkin(m.skin, false);
+          if (m.backdrop && m.backdrop !== state.theme && THEMES.indexOf(m.backdrop) >= 0) applyBackdrop(m.backdrop, false);
+          break;
         case 'chat_start': state.thinking = true; body.classList.add('thinking'); applyPose(); refreshDot(); refreshCaption(); break;
         case 'chat_end':   state.thinking = false; body.classList.remove('thinking'); applyPose(); refreshDot(); refreshCaption(); break;
         case 'idle_start': state.dreaming = true; body.classList.add('dreaming'); applyTOD(); applyPose(); refreshDot(); refreshCaption(); refreshDesire(); break;
@@ -1222,10 +1830,10 @@ ${renderMarkdown}
           state.dreaming = false; body.classList.remove('dreaming'); applyTOD(); applyPose();
           var _txt = (m.text || '').slice(0, 4000);
           if (_txt) state.letters.push(_txt);
-          if (state.letters.length > 12) state.letters = state.letters.slice(-12);  // cap the desk pile
+          if (state.letters.length > 12) state.letters = state.letters.slice(-12);
           state.idleText = _txt;
           refreshDot(); refreshCaption(); refreshLetter();
-          if (window.LisaMotion.active()) document.body.animate([{ filter: 'brightness(1.25)' }, { filter: 'brightness(1)' }], { duration: 700 });
+          if (window.LisaMotion.active() && !isWallpaper) document.body.animate([{ filter: 'brightness(1.25)' }, { filter: 'brightness(1)' }], { duration: 700 });
           break;
       }
     });
@@ -1233,17 +1841,23 @@ ${renderMarkdown}
   }
 
   // ── Boot ────────────────────────────────────────────────────────────────
+  updateWardrobeSwatch();
+  syncDesktopButtons();
   setMood('neutral');
   applyTOD();
   applyPose();
   motionLifecycle();
-  setTimeout(presenceBeat, 900);                       // Phase B: greet you on open
-  window.addEventListener('focus', presenceBeat);
-  lisa.addEventListener('mouseenter', presenceBeat);
+  if (!isWallpaper) {
+    setTimeout(presenceBeat, 900);
+    window.addEventListener('focus', presenceBeat);
+    lisa.addEventListener('mouseenter', presenceBeat);
+    roomAction('desktop-query');
+  }
+  hydrateSkinsFromServer();
   pollPing();
   subscribe();
   setInterval(pollPing, 30000);
-  setInterval(applyTOD, 60000);   // re-check time-of-day each minute
+  setInterval(applyTOD, 60000);
 })();
 </script>
 </body>

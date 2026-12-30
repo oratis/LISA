@@ -1,13 +1,17 @@
 /**
- * Builtin tool `room_decorate` (Room Phase 4 — docs/PLAN_ROOM_v1.0.md).
+ * Builtin tool `room_decorate` (Room Phase 4 & 5 — docs/PLAN_ROOM_v1.0.md,
+ * docs/PLAN_ROOM_SKINS_AND_DESKTOP_2026-12-30.md).
  *
- * Lets Lisa curate her own living space (`<lisaHome>/soul/room.json`) by
- * selecting a room theme, setting ambient lighting, and placing or removing
- * small props. Confined strictly to Lisa's own home (Warden SELF_TOOLS).
+ * Lets Lisa curate her own living space and outfit (<lisaHome>/soul/room.json):
+ * select a room theme, switch backdrop (`room` studio vs `room2` sunroom),
+ * change her wardrobe skin, adjust ambient lighting, or place/remove personal
+ * props. Confined strictly to Lisa's own home (Warden SELF_TOOLS).
  */
 import type { ToolDefinition } from "../types.js";
+import { ROOM_SKIN_IDS, type RoomSkinId } from "../room/skins.js";
 import {
   MAX_ROOM_ITEMS,
+  ROOM_BACKDROPS,
   ROOM_LIGHTING,
   ROOM_SLOTS,
   ROOM_THEMES,
@@ -15,8 +19,11 @@ import {
   readRoomDecor,
   removeRoomItem,
   resetRoomDecor,
+  setRoomBackdrop,
   setRoomLighting,
+  setRoomSkin,
   setRoomTheme,
+  type RoomBackdrop,
   type RoomLighting,
   type RoomSlot,
   type RoomTheme,
@@ -25,19 +32,39 @@ import {
 export const roomDecorateTool: ToolDefinition<Record<string, unknown>> = {
   name: "room_decorate",
   description:
-    "View or customize Lisa's own room decor (<lisaHome>/soul/room.json): choose a room theme, adjust ambient lighting, or place/remove personal props (max 12).",
+    "View or customize Lisa's own room decor and wardrobe (<lisaHome>/soul/room.json): choose a room theme, switch room backdrop (room=studio, room2=sunroom), change outfit skin, adjust ambient lighting, or place/remove personal props (max 12).",
   inputSchema: {
     type: "object",
     properties: {
       action: {
         type: "string",
-        enum: ["get", "set_theme", "set_lighting", "place_item", "remove_item", "reset"],
-        description: "Decoration action to perform.",
+        enum: [
+          "get",
+          "set_theme",
+          "set_backdrop",
+          "set_skin",
+          "set_lighting",
+          "place_item",
+          "remove_item",
+          "reset",
+        ],
+        description: "Decoration or wardrobe action to perform.",
       },
       theme: {
         type: "string",
         enum: [...ROOM_THEMES],
         description: "Room theme (required for action=set_theme).",
+      },
+      backdrop: {
+        type: "string",
+        enum: [...ROOM_BACKDROPS],
+        description:
+          "Visual room scene: room (studio) or room2 (sunroom) (required for action=set_backdrop).",
+      },
+      skin: {
+        type: "string",
+        enum: [...ROOM_SKIN_IDS],
+        description: "Outfit skin id to wear in the Room (required for action=set_skin).",
       },
       lighting: {
         type: "string",
@@ -81,6 +108,14 @@ export const roomDecorateTool: ToolDefinition<Record<string, unknown>> = {
         const state = await setRoomTheme(input.theme as RoomTheme);
         return JSON.stringify({ ok: true, theme: state.theme, updatedAt: state.updatedAt });
       }
+      case "set_backdrop": {
+        const state = await setRoomBackdrop(input.backdrop as RoomBackdrop);
+        return JSON.stringify({ ok: true, backdrop: state.backdrop, updatedAt: state.updatedAt });
+      }
+      case "set_skin": {
+        const state = await setRoomSkin(input.skin as RoomSkinId);
+        return JSON.stringify({ ok: true, skin: state.skin, updatedAt: state.updatedAt });
+      }
       case "set_lighting": {
         const state = await setRoomLighting(input.lighting as RoomLighting);
         return JSON.stringify({ ok: true, lighting: state.lighting, updatedAt: state.updatedAt });
@@ -112,7 +147,7 @@ export const roomDecorateTool: ToolDefinition<Record<string, unknown>> = {
       }
       default:
         throw new Error(
-          `Unknown room_decorate action "${action}". Valid: get, set_theme, set_lighting, place_item, remove_item, reset.`,
+          `Unknown room_decorate action "${action}". Valid: get, set_theme, set_backdrop, set_skin, set_lighting, place_item, remove_item, reset.`,
         );
     }
   },
