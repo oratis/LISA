@@ -90,6 +90,24 @@ enum RoomDesktopConfig {
         "window.postMessage({ type: 'lisa-room-wallpaper-fit', fit: '\(framing.rawValue)' }, window.location.origin);"
     }
 
+    static func acceptsWallpaperResponse(_ response: URLResponse) -> Bool {
+        guard let http = response as? HTTPURLResponse else { return false }
+        return http.statusCode == 200 && RoomWindowConfig.isAllowedNavigation(http.url)
+    }
+
+    // An older detached backend can return a normal, interactive Room with HTTP 200.
+    // Require a booted wallpaper and apply the current preference before displaying it.
+    static func prepareWallpaperJS(framing: RoomDesktopFraming) -> String {
+        """
+        (() => {
+          const body = document.body;
+          if (!body || !body.classList.contains('wallpaper') || !body.dataset.room || !body.dataset.skin) return false;
+          body.dataset.fit = '\(framing.rawValue)';
+          return true;
+        })()
+        """
+    }
+
     static func restoreEnabled(from defaults: UserDefaults = .standard) -> Bool {
         defaults.bool(forKey: enabledKey)
     }
@@ -129,7 +147,11 @@ final class RoomDesktopController: NSObject, WKNavigationDelegate {
     private struct Surface {
         let window: DesktopWallpaperWindow
         let webView: WKWebView
-        var loaded: Bool
+        var loaded = false
+        // Keep the navigation through the asynchronous document check to exclude
+        // duplicate loads and ignore late callbacks from a superseded attempt.
+        var navigation: WKNavigation?
+        var needsLoad: Bool { !loaded && navigation == nil }
     }
 
     private var surfaces: [Surface] = []
@@ -151,7 +173,7 @@ final class RoomDesktopController: NSObject, WKNavigationDelegate {
     }
 
     var isActiveOnDesktop: Bool {
-        workspaceActive && isEnabled && !surfaces.isEmpty
+        workspaceActive && isEnabled && surfaces.contains(where: { $0.loaded })
     }
 
     func setWorkspaceActive(_ active: Bool) {
@@ -199,7 +221,7 @@ final class RoomDesktopController: NSObject, WKNavigationDelegate {
         framing = next
         UserDefaults.standard.set(next.rawValue, forKey: RoomDesktopConfig.framingKey)
         let js = RoomDesktopConfig.fitUpdateMessageJS(framing: next)
-        for surface in surfaces {
+        for surface in surfaces where surface.loaded {
             surface.webView.evaluateJavaScript(js, completionHandler: nil)
         }
         notifyStateChanged()
@@ -218,9 +240,6 @@ final class RoomDesktopController: NSObject, WKNavigationDelegate {
     }
 
     private func mountSurfaces() {
-        retryTimer?.invalidate()
-        retryTimer = nil
-
         let screens = targetScreens()
         guard !screens.isEmpty else {
             teardownSurfaces()
@@ -234,14 +253,13 @@ final class RoomDesktopController: NSObject, WKNavigationDelegate {
                 if win.frame != screen.frame {
                     win.setFrame(screen.frame, display: true, animate: false)
                 }
-                win.orderBack(nil)
+                if surfaces[idx].loaded { win.orderBack(nil) }
             }
             syncAllVisibility()
             return
         }
 
         teardownSurfaces()
-        let url = RoomDesktopConfig.wallpaperURL(framing: framing)
         for screen in screens {
             let win = DesktopWallpaperWindow(
                 contentRect: screen.frame,
@@ -270,11 +288,9 @@ final class RoomDesktopController: NSObject, WKNavigationDelegate {
             wv.setValue(false, forKey: "drawsBackground")
             win.contentView?.addSubview(wv)
 
-            win.orderBack(nil)
-            wv.load(URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15))
-            surfaces.append(Surface(window: win, webView: wv, loaded: false))
+            surfaces.append(Surface(window: win, webView: wv))
         }
-        syncAllVisibility()
+        reloadUnloadedSurfaces()
     }
 
     private func teardownSurfaces() {
@@ -292,13 +308,15 @@ final class RoomDesktopController: NSObject, WKNavigationDelegate {
     private func reloadUnloadedSurfaces() {
         guard workspaceActive && isEnabled else { return }
         let url = RoomDesktopConfig.wallpaperURL(framing: framing)
-        for surface in surfaces where !surface.loaded && !surface.webView.isLoading {
-            surface.webView.load(URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15))
+        for idx in surfaces.indices where surfaces[idx].needsLoad {
+            let request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
+            surfaces[idx].navigation = surfaces[idx].webView.load(request)
         }
+        scheduleRetryIfNeeded() // load() may also decline to start a navigation.
     }
 
     private func scheduleRetryIfNeeded() {
-        guard workspaceActive && isEnabled, surfaces.contains(where: { !$0.loaded }) else { return }
+        guard workspaceActive && isEnabled, surfaces.contains(where: { $0.needsLoad }) else { return }
         guard retryTimer == nil else { return }
         retryTimer = Timer.scheduledTimer(withTimeInterval: 5.0, repeats: false) { [weak self] _ in
             Task { @MainActor in
@@ -312,7 +330,7 @@ final class RoomDesktopController: NSObject, WKNavigationDelegate {
 
     private func syncAllVisibility() {
         let lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
-        for surface in surfaces {
+        for surface in surfaces where surface.loaded {
             let visible = surface.window.occlusionState.contains(.visible)
             let animate = RoomDesktopConfig.shouldAnimate(
                 windowVisible: visible,
@@ -409,25 +427,58 @@ final class RoomDesktopController: NSObject, WKNavigationDelegate {
         }
     }
 
-    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        if let idx = surfaces.firstIndex(where: { $0.webView === webView }) {
-            surfaces[idx].loaded = true
+    func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse,
+                 decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
+        if response.isForMainFrame && !RoomDesktopConfig.acceptsWallpaperResponse(response.response) {
+            unavailable(webView)
+            decisionHandler(.cancel)
+        } else {
+            decisionHandler(.allow)
         }
-        syncAllVisibility()
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        guard let navigation, surfaces.contains(where: { $0.navigation === navigation }) else { return }
+        prepareWallpaper(webView, navigation: navigation)
+    }
+
+    private func prepareWallpaper(_ webView: WKWebView, navigation: WKNavigation) {
+        let fit = framing
+        webView.evaluateJavaScript(RoomDesktopConfig.prepareWallpaperJS(framing: fit)) { [weak self] ready, error in
+            guard let self, let idx = self.surfaces.firstIndex(where: { $0.navigation === navigation }) else { return }
+            guard error == nil, ready as? Bool == true else {
+                self.unavailable(webView)
+                return
+            }
+            guard fit == self.framing else {
+                self.prepareWallpaper(webView, navigation: navigation)
+                return
+            }
+            self.surfaces[idx].navigation = nil
+            self.surfaces[idx].loaded = true
+            self.surfaces[idx].window.orderBack(nil)
+            self.syncAllVisibility()
+        }
+    }
+
+    private func unavailable(_ webView: WKWebView, navigation: WKNavigation? = nil) {
+        guard let idx = surfaces.firstIndex(where: { $0.webView === webView }),
+              navigation == nil || surfaces[idx].navigation === navigation else { return }
+        surfaces[idx].navigation = nil
+        surfaces[idx].loaded = false
+        surfaces[idx].window.orderOut(nil)
+        scheduleRetryIfNeeded()
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
-        scheduleRetryIfNeeded()
+        unavailable(webView, navigation: navigation)
     }
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
-        scheduleRetryIfNeeded()
+        unavailable(webView, navigation: navigation)
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
-        if let idx = surfaces.firstIndex(where: { $0.webView === webView }) {
-            surfaces[idx].loaded = false
-        }
-        scheduleRetryIfNeeded()
+        unavailable(webView)
     }
 }
