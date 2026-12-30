@@ -7,6 +7,16 @@ Entries from 0.13.0 onward are generated from `docs/RELEASE_v*.md` by
 `npm run changelog` — edit the release note, not this file. See
 [docs/RELEASING.md](docs/RELEASING.md).
 
+## [0.37.0] — 2026-12-31
+
+Lisa 0.37.0 adds six outfits to Room. Choose an outfit and a backdrop once, then see them in the main app, the Room window and on your Mac desktop. In a browser, you can download a 2880 × 1800 PNG of the scene.
+
+- Try on an outfit
+- Set Room as your desktop
+- Cloud billing and payment history
+
+[Release notes](docs/RELEASE_v0.37.0.md) · [GitHub release](https://github.com/oratis/LISA/releases/tag/v0.37.0)
+
 ## [0.36.0] — 2026-12-13
 
 Lisa 0.36.0 brings local and paired Macs together in Fleet, puts pending requests in their own queue, and keeps drafts tied to the right conversation or task. The Mac app also makes workspace selection, delegation, and pairing easier to check before you act.

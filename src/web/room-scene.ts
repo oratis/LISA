@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { DEFAULT_ROOM_SKIN, getRoomSkinCatalog } from "../room/skins.js";
 
 const seated = JSON.parse(
   readFileSync(new URL("./assets/visuals/soft-ink-room-v2/manifest.json", import.meta.url), "utf8"),
@@ -36,7 +37,7 @@ export const ROOM_GEOMETRY = {
     chairFront:
       "polygon(69.6% 64%,70.7% 61.9%,76.5% 59.4%,80.2% 59.8%,82.7% 62.5%,81.9% 69.8%,79.7% 72.3%,72% 73%,69.6% 68.3%)",
     plantFront:
-      "polygon(75.1% 61%,79.9% 56.8%,85% 56.2%,89.8% 58.8%,91.1% 63%,95% 65.4%,95.8% 76.6%,89.2% 82.2%,79.4% 82%,75.9% 75.9%,76% 68.1%)",
+      "polygon(75.1% 61%,79.9% 56.8%,85% 56.2%,89.8% 58.8%,91.1% 63%,95.8% 65.4%,95.8% 76.6%,89.2% 82.2%,79.4% 82%,75.9% 75.9%,76% 68.1%)",
   },
   room2: {
     seat: [79.7, 68.2],
@@ -76,4 +77,37 @@ export function roomPose(state: {
   return state.tod === "night" ? "pjs" : "stand";
 }
 
-export const ROOM_SCENE_JS = `var ROOM_CHARACTER_SCALE = ${ROOM_CHARACTER_SCALE};\nvar ROOM_GEOMETRY = ${JSON.stringify(ROOM_GEOMETRY)};\nvar ROOM_SEATED = ${JSON.stringify(seated)};\nvar roomPose = ${roomPose.toString()};`;
+/**
+ * When wearing a non-default wardrobe skin, keep the chosen outfit visible on
+ * plain night idle rather than silently reverting to the classic navy pajamas.
+ * Sleeping/dreaming still uses the curled sleep pose in the chosen outfit.
+ */
+export function effectiveRoomPose(
+  state: {
+    mood: string;
+    dreaming: boolean;
+    thinking: boolean;
+    activity: string | null;
+    tod: string | null;
+  },
+  skin?: string | null,
+): RoomPose {
+  const pose = roomPose(state);
+  if (pose === "pjs" && skin && skin !== "classic-hoodie") return "stand";
+  return pose;
+}
+
+export function buildRoomSceneJs(): string {
+  const skins = getRoomSkinCatalog();
+  return [
+    `var ROOM_CHARACTER_SCALE = ${ROOM_CHARACTER_SCALE};`,
+    `var ROOM_GEOMETRY = ${JSON.stringify(ROOM_GEOMETRY)};`,
+    `var ROOM_SEATED = ${JSON.stringify(seated)};`,
+    `var ROOM_DEFAULT_SKIN = ${JSON.stringify(DEFAULT_ROOM_SKIN)};`,
+    `var ROOM_SKINS = ${JSON.stringify(skins)};`,
+    `var roomPose = ${roomPose.toString()};`,
+    `var effectiveRoomPose = ${effectiveRoomPose.toString()};`,
+  ].join("\n");
+}
+
+export const ROOM_SCENE_JS = buildRoomSceneJs();

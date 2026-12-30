@@ -42,6 +42,7 @@ Phase 1 已实现并本地验证（隔离服务器 + 浏览器逐状态截图）
 **后续阶段落地记录**：
 - **Phase 3（Mac 独立 Room 窗）**：已落地 `packaging/mac-client/Sources/Lisa/RoomWindow.swift`（`RoomWindowController` + `RoomWindowConfig`、`View → Open Room Window ⌘⇧R`、loopback `/room` 导航白名单、最小化/关闭可见性回传 `lisa-room-visibility`）及 `RoomWindowTests.swift`。
 - **Phase 4（她的主权布置）**：已落地 `<lisaHome>/soul/room.json` 原子存储（`src/room/store.ts`）、`room_decorate` 内置工具（`src/tools/room_decorate.ts`，Warden `SELF_TOOLS`）、以及 `GET /api/room/decor`（已抽离至 `src/web/routes/room-routes.ts`）。
+- **Phase 5（多套皮肤、换装系统与动态桌面壁纸）**：见 [PLAN_ROOM_SKINS_AND_DESKTOP_2026-12-30.md](./PLAN_ROOM_SKINS_AND_DESKTOP_2026-12-30.md)。
 
 ---
 

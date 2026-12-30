@@ -1,0 +1,22 @@
+LISA Room Skins — Soft Ink Wardrobe Masters (2026-12-30)
+
+Generator: Built-in ImageGen (Nano Banana).
+Identity anchor: docs/design/2026-10-08-visual-refresh/soft-ink-sources/poses.png
+Seated geometry anchor: docs/design/2026-10-09-room-integration/seated-poses-master.png
+Fashion archetype references: /Users/oratis/Documents/模型娘系列 (adapted strictly to Lisa's canonical chin-length teal bob, kind blue eyes, Soft Ink dark-navy ink linework, restrained cel shading, natural adult proportions; zero third-party logos, letters, animal ears/tails, horns, or weapons).
+
+SHEET STANDARD
+- standing-master.png: 3:2 landscape, 3 columns x 2 rows = 6 equal square cells on flat solid #FF00FF magenta background, >=10% margins, no shadows/grid/labels.
+  Row 1: stand (front eyes open) | blink (same stance eyes closed) | lookup (friendly greeting wave)
+  Row 2: stretch (arms gently overhead) | listen (over-ear headphones eyes closed) | window (3/4 back view gazing out)
+- seated-master.png: 1:1 square, 2 columns x 2 rows = 4 equal square quadrants matching seated-poses-master.png perspective and hip anchors on flat solid #FF00FF magenta background, >=12% margins, no chair/furniture/shadow/grid/labels.
+  Top-left: sleep (curled in chair, cozy socks) | Top-right: read (open hardcover book)
+  Bottom-left: work (slim laptop on thighs) | Bottom-right: tea (warm mug near chest)
+
+SKINS
+1. winter-knit (冬日针织) — Cream cable-knit turtleneck sweater with minimalist teal wave/diamond knit motif, navy plaid pleated skirt, cream ribbed leg warmers, deep-navy Mary Janes, soft cream knit beret. Ref: 大肥鱼/皮肤_冬装毛衣 + Muse娘.
+2. sunlit-academy (暖阳学院) — Cream Victorian academy blouse with ruffled collar and shoulder capelet, dark espresso corset sash with warm-amber floral brooch, layered cream/burnt-amber/charcoal midi skirt, cream lace-up ankle boots. Ref: Claude娘.
+3. moonlit-stargazer (星月守夜) — Midnight-navy starry asymmetric capelet with gold crescent/constellation motifs over ivory ruffled blouse, dark-navy bodice and layered asymmetric starlit midi skirt, white stockings, midnight ankle-strap low heels. Ref: Kimi娘 + GPT娘.
+4. scholar-cloak (秘境学者) — Tailored deep emerald-teal long scholar coat with fine gold trim over ivory shirt and cream pleated midi skirt, cognac leather utility belt with brass compass charm and pocket notebook pouch, dark charcoal lace-up boots. Ref: Perplexity娘 + Mistral娘.
+5. celadon-atelier (青花茶寮) — Modern neo-Chinese ivory stand-collar dress with gold frog buttons and celadon/cobalt porcelain cloud hem embroidery, draped indigo shawl with gold geometric trim and wide sleeves, blue silk tassel sash, indigo Mary Janes. Ref: 千问娘 + 混元娘.
+6. cyber-street (都市机能) — Cropped charcoal-black hooded urban techwear jacket with luminous cyan and warm amber panels and webbing straps, white minimalist inner tee, charcoal pleated utility skirt, asymmetric charcoal/white knee socks, chunky tech sneakers. Ref: MiMo兔娘 + LongCat娘 + 豆包Seed娘.

@@ -112,6 +112,7 @@ final class WebContent: NSViewController, WKNavigationDelegate, WKUIDelegate, WK
         view = container
         applyAppearance(UserDefaults.standard.string(forKey: "lisaAppearancePreference") ?? "system")
         NotificationCenter.default.addObserver(self, selector: #selector(syncMotionVisibility), name: NSWindow.didChangeOcclusionStateNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(pushRoomDesktopState), name: RoomDesktopController.stateChanged, object: nil)
 
         observeBackend()
         load()
@@ -143,6 +144,17 @@ final class WebContent: NSViewController, WKNavigationDelegate, WKUIDelegate, WK
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         syncMotionVisibility()
+        pushRoomDesktopState()
+    }
+
+    @objc private func pushRoomDesktopState() {
+        let ctrl = RoomDesktopController.shared
+        let js = RoomDesktopConfig.mainWindowDesktopStateJS(
+            active: ctrl.isEnabled,
+            framing: ctrl.framing,
+            displays: ctrl.displayScope
+        )
+        webView?.evaluateJavaScript(js, completionHandler: nil)
     }
 
     func load() {
@@ -239,6 +251,12 @@ final class WebContent: NSViewController, WKNavigationDelegate, WKUIDelegate, WK
             // UX-7: the splash's second door — the guided install wizard, for
             // when the backend isn't just stopped but was never installed.
             BackendSetupController.shared.presentFromMenu()
+        } else if type == "room_desktop_toggle" {
+            guard GameTemplateBridge.isOwnerFrame(message.frameInfo, at: Self.lisaURL) else { return }
+            RoomDesktopController.shared.toggle()
+        } else if type == "room_desktop_query" {
+            guard GameTemplateBridge.isOwnerFrame(message.frameInfo, at: Self.lisaURL) else { return }
+            pushRoomDesktopState()
         }
     }
 

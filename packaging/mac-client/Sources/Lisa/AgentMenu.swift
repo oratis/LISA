@@ -141,7 +141,9 @@ struct AgentMenu: View {
 
     var body: some View {
         AgentMenuContent(data: controller.snapshot, starting: BackendController.shared.isStarting,
-                         failure: BackendController.shared.lastFailure, action: controller.handle)
+                         failure: BackendController.shared.lastFailure,
+                         desktopActive: controller.desktopWallpaperActive,
+                         action: controller.handle)
             .background(GeometryReader { geometry in
                 Color.clear.onChange(of: geometry.size) { controller.resizePopover($0) }
             })
@@ -149,10 +151,11 @@ struct AgentMenu: View {
 }
 
 struct AgentMenuContent: View {
-    enum Action { case refresh, setup, start, chat, pair, delegate }
+    enum Action { case refresh, setup, start, chat, pair, delegate, room, desktopWallpaper }
     let data: MenuSnapshot
     let starting: Bool
     let failure: String?
+    var desktopActive: Bool = false
     let action: (Action) -> Void
 
     private var service: String {
@@ -201,6 +204,19 @@ struct AgentMenuContent: View {
                     Label(workspaceText("Delegate a task"), systemImage: "plus").frame(maxWidth: .infinity)
                 }.buttonStyle(CompactPrimaryButton())
                     .accessibilityIdentifier("menu.delegate")
+            }
+            if data.ping != nil {
+                HStack {
+                    Button { action(.room) } label: {
+                        Label(workspaceText("Open Room Window"), systemImage: "house").frame(maxWidth: .infinity)
+                    }
+                    Button { action(.desktopWallpaper) } label: {
+                        Label(
+                            workspaceText(desktopActive ? "Room on Desktop" : "Set as Desktop"),
+                            systemImage: desktopActive ? "desktopcomputer.and.arrow.down" : "desktopcomputer"
+                        ).frame(maxWidth: .infinity)
+                    }
+                }
             }
             HStack {
                 if data.ping != nil {

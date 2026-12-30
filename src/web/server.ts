@@ -30,6 +30,7 @@ import type { FleetApi } from "../remote/fleet/api.js";
 import { trackShutdown } from "./shutdown.js";
 import { fileURLToPath } from "node:url";
 import { handleRoomRoutes } from "./routes/room-routes.js";
+import { roomDecorBus, type RoomDecorState } from "../room/store.js";
 import { runAgent } from "../agent.js";
 import {
   ReadonlyConnector,
@@ -1413,6 +1414,17 @@ export async function startWebServer(opts: WebServerOptions): Promise<http.Serve
   const onChatEnd = () => broadcast({ type: "chat_end" });
   moodBus.on("chat_start", onChatStart);
   moodBus.on("chat_end", onChatEnd);
+  const onRoomDecorChange = (state: RoomDecorState) =>
+    broadcast({
+      type: "room_decor",
+      skin: state.skin,
+      backdrop: state.backdrop,
+      backdropSaved: state.backdropSaved,
+      theme: state.theme,
+      lighting: state.lighting,
+      updatedAt: state.updatedAt,
+    });
+  roomDecorBus.on("change", onRoomDecorChange);
 
   // ── Cross-agent orchestration hub (O1) ──────────────────────────────
   // The hub fans out over every enabled integration (Claude Code today;
@@ -7054,6 +7066,7 @@ self.addEventListener('fetch', (event) => {
     moodBus.off("mood", onMoodEvent);
     moodBus.off("chat_start", onChatStart);
     moodBus.off("chat_end", onChatEnd);
+    roomDecorBus.off("change", onRoomDecorChange);
     void (async () => {
       await hubStarted;
       await hub.stop().catch(() => {});
