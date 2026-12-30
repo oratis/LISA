@@ -70,10 +70,14 @@ describe("handleRoomRoutes", () => {
       assert.equal(skinsRes.status, 200);
       const skinsBody = (await skinsRes.json()) as {
         activeSkin: string;
+        backdropSaved: boolean;
+        updatedAt: string;
         backdrop: string;
         skins: Array<{ id: string }>;
       };
       assert.equal(skinsBody.activeSkin, "classic-hoodie");
+      assert.equal(skinsBody.backdropSaved, false);
+      assert.ok(Number.isFinite(Date.parse(skinsBody.updatedAt)));
       assert.ok(skinsBody.skins.some((s) => s.id === "winter-knit"));
 
       const setSkinRes = await fetch(`${base}/api/room/skin`, {
@@ -85,6 +89,23 @@ describe("handleRoomRoutes", () => {
       const setSkinBody = (await setSkinRes.json()) as { ok: boolean; skin: string };
       assert.equal(setSkinBody.ok, true);
       assert.equal(setSkinBody.skin, "sunlit-academy");
+
+      const wrongMediaType = await fetch(`${base}/api/room/skin`, {
+        method: "POST",
+        body: JSON.stringify({ skin: "winter-knit" }),
+      });
+      assert.equal(wrongMediaType.status, 415);
+      const tooLarge = await fetch(`${base}/api/room/backdrop`, {
+        method: "POST",
+        headers: { "content-type": "application/json; charset=utf-8" },
+        body: JSON.stringify({ backdrop: "room2", padding: "x".repeat(4096) }),
+      });
+      assert.equal(tooLarge.status, 413);
+      assert.equal(
+        ((await (await fetch(`${base}/api/room/skins`)).json()) as { backdropSaved: boolean })
+          .backdropSaved,
+        false,
+      );
 
       const badSkinRes = await fetch(`${base}/api/room/skin`, {
         method: "POST",
@@ -101,6 +122,9 @@ describe("handleRoomRoutes", () => {
       assert.equal(setBackdropRes.status, 200);
       const setBackdropBody = (await setBackdropRes.json()) as { ok: boolean; backdrop: string };
       assert.equal(setBackdropBody.backdrop, "room2");
+      const savedSkins = (await (await fetch(`${base}/api/room/skins`)).json()) as typeof skinsBody;
+      assert.equal(savedSkins.backdropSaved, true);
+      assert.equal(savedSkins.backdrop, "room2");
 
       const badBackdropRes = await fetch(`${base}/api/room/backdrop`, {
         method: "POST",

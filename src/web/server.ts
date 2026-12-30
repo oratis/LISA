@@ -1419,6 +1419,7 @@ export async function startWebServer(opts: WebServerOptions): Promise<http.Serve
       type: "room_decor",
       skin: state.skin,
       backdrop: state.backdrop,
+      backdropSaved: state.backdropSaved,
       theme: state.theme,
       lighting: state.lighting,
       updatedAt: state.updatedAt,

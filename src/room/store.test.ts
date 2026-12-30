@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { homeScope } from "../paths.js";
+import { homeForUid, homeScope, scopedUid } from "../paths.js";
 import {
   MAX_ROOM_ITEMS,
   placeRoomItem,
@@ -11,6 +11,7 @@ import {
   removeRoomItem,
   resetRoomDecor,
   roomDecorBus,
+  roomDecorFile,
   setRoomBackdrop,
   setRoomLighting,
   setRoomSkin,
@@ -46,6 +47,7 @@ describe("room decor store, wardrobe skins, and tool (Phases 4 & 5)", () => {
       const initial = await readRoomDecor(homeA);
       assert.equal(initial.theme, "studio");
       assert.equal(initial.backdrop, "room");
+      assert.equal(initial.backdropSaved, false);
       assert.equal(initial.skin, DEFAULT_ROOM_SKIN);
       assert.equal(initial.lighting, "auto");
       assert.deepEqual(initial.items, []);
@@ -100,12 +102,82 @@ describe("room decor store, wardrobe skins, and tool (Phases 4 & 5)", () => {
       const reset = await resetRoomDecor(homeA);
       assert.equal(reset.theme, "studio");
       assert.equal(reset.backdrop, "room");
+      assert.equal((await readRoomDecor(homeA)).backdropSaved, true);
       assert.equal(reset.skin, DEFAULT_ROOM_SKIN);
       assert.equal(reset.items.length, 0);
     } finally {
       roomDecorBus.off("change", listener);
       await fs.rm(homeA, { recursive: true, force: true });
       await fs.rm(homeB, { recursive: true, force: true });
+    }
+  });
+
+  test("legacy or invalid backdrops stay unset until an explicit selection", async () => {
+    const home = await fs.mkdtemp(path.join(os.tmpdir(), "lisa-room-legacy-"));
+    try {
+      const file = roomDecorFile(home);
+      await fs.mkdir(path.dirname(file));
+      await fs.writeFile(file, JSON.stringify({ version: 1, theme: "botanical" }));
+      await setRoomSkin("winter-knit", home);
+      const migrated = await readRoomDecor(home);
+      assert.equal(migrated.theme, "botanical");
+      assert.equal(migrated.backdropSaved, false);
+      await setRoomBackdrop("room", home);
+      assert.equal((await readRoomDecor(home)).backdropSaved, true);
+      await fs.writeFile(file, JSON.stringify({ backdrop: "room2" }));
+      assert.equal((await readRoomDecor(home)).backdropSaved, true);
+      await fs.writeFile(file, JSON.stringify({ backdrop: "invalid", backdropSaved: true }));
+      assert.equal((await readRoomDecor(home)).backdropSaved, false);
+      await fs.writeFile(file, "{");
+      assert.equal((await readRoomDecor(home)).backdropSaved, false);
+    } finally {
+      await fs.rm(home, { recursive: true, force: true });
+    }
+  });
+
+  test("concurrent changes retain click order, props and tenant origins without hard links", async (t) => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "lisa-room-cloud-"));
+    const oldHome = process.env.LISA_HOME;
+    const oldEdition = process.env.LISA_EDITION;
+    const events: Array<{ uid: string | null; state: RoomDecorState }> = [];
+    const listener = (state: RoomDecorState) => events.push({ uid: scopedUid(), state });
+    roomDecorBus.on("change", listener);
+    try {
+      process.env.LISA_HOME = root;
+      process.env.LISA_EDITION = "cloud";
+      const link = t.mock.method(fs, "link", async () => {
+        throw Object.assign(new Error("hard links unsupported"), { code: "ENOSYS" });
+      });
+      const homeA = homeForUid("a");
+      const homeB = homeForUid("b");
+      await Promise.all([
+        homeScope.run(homeA, () => setRoomSkin("winter-knit")),
+        homeScope.run(homeB, () => setRoomSkin("sunlit-academy")),
+        setRoomBackdrop("room2", homeA),
+        placeRoomItem({ id: "plant", slot: "desk", label: "Fern" }, homeA),
+        setRoomSkin("cyber-street", homeA),
+      ]);
+      assert.ok(link.mock.callCount() >= 5);
+      const finalA = await readRoomDecor(homeA);
+      assert.equal(finalA.skin, "cyber-street");
+      assert.equal(finalA.backdrop, "room2");
+      assert.equal(finalA.items[0]?.id, "plant");
+      assert.deepEqual(
+        events.filter((e) => e.uid === "a").map((e) => e.state.skin),
+        ["winter-knit", "winter-knit", "winter-knit", "cyber-street"],
+      );
+      assert.deepEqual(
+        events.filter((e) => e.uid === "b").map((e) => e.state),
+        [await readRoomDecor(homeB)],
+      );
+      assert.equal(events.length, 5);
+    } finally {
+      roomDecorBus.off("change", listener);
+      if (oldHome === undefined) delete process.env.LISA_HOME;
+      else process.env.LISA_HOME = oldHome;
+      if (oldEdition === undefined) delete process.env.LISA_EDITION;
+      else process.env.LISA_EDITION = oldEdition;
+      await fs.rm(root, { recursive: true, force: true });
     }
   });
 

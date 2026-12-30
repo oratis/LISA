@@ -58,6 +58,7 @@ ${MD_RENDER_CSS}
     --ink: rgba(6, 9, 18, 0.72);
     --spring: cubic-bezier(0.22, 1, 0.36, 1);
     --stage: min(100vh, 100vw);
+    --wardrobe-height: min(44vh, 340px);
   }
   * { box-sizing: border-box; }
   html, body {
@@ -101,9 +102,21 @@ ${MD_RENDER_CSS}
   }
   body.wallpaper #offline .chip { display: none; }
   body.wallpaper[data-fit="fill"] #stage {
-    width: max(100vw, 100vh); height: max(100vw, 100vh);
-    bottom: auto; top: 50%;
-    transform: translate(-50%, -46%);
+    /* Keep the floor contact above the bottom edge on wide screens. Clamp
+       both axes so the square artwork still covers every viewport corner. */
+    --focus-x: 50%;
+    --focus-y: max(58%, calc(var(--actor-y, 87%) + 1% - 45vh));
+    width: 100vmax; height: 100vmax;
+    bottom: auto; top: 0; left: 0;
+    transform: translate(
+      clamp(calc(100vw - 100%), calc(50vw - var(--focus-x)), 0px),
+      clamp(calc(100vh - 100%), calc(50vh - var(--focus-y)), 0px)
+    );
+  }
+  body.wallpaper[data-fit="fill"] #stage:has(#lisa-wrap[data-support="seat"]) {
+    /* Seated poses extend left and above the cushion in both rooms. */
+    --focus-x: calc(var(--actor-x) - 10%);
+    --focus-y: calc(var(--actor-y) - 8.5%);
   }
 
   /* When the wardrobe drawer is open, smoothly lift & gently scale the room stage
@@ -112,7 +125,8 @@ ${MD_RENDER_CSS}
     transition: transform 320ms var(--spring);
   }
   body.wardrobe-open #stage {
-    transform: translateX(-50%) translateY(-24vh) scale(0.78);
+    /* The scaled figure's feet are about 19% of the square above its floor. */
+    transform: translate(-50%, min(-24vh, calc(18vmin - var(--wardrobe-height) - 20px))) scale(0.78);
     transform-origin: 50% 55%;
   }
 
@@ -412,7 +426,7 @@ ${MD_RENDER_CSS}
   }
   #wardrobe.open { display: flex; pointer-events: auto; }
   #wardrobe .wcard {
-    width: min(96vw, 896px); max-height: 44vh;
+    width: min(96vw, 896px); max-height: var(--wardrobe-height);
     background: rgba(12, 16, 28, 0.93);
     border: 1px solid rgba(255,255,255,0.12);
     border-radius: 20px; padding: 13px 16px 13px;
@@ -420,8 +434,9 @@ ${MD_RENDER_CSS}
     box-shadow: 0 24px 70px rgba(0,0,0,0.62);
     display: flex; flex-direction: column; gap: 10px; color: var(--fg);
     animation: pslide 280ms var(--spring);
-    overflow: hidden;
+    overflow-y: auto;
   }
+  .whead, .wgrid, .wfoot { flex-shrink: 0; }
   .whead { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
   .whead h3 { margin: 0; font-size: 12px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--accent); white-space: nowrap; }
   .wposes { display: flex; align-items: center; gap: 5px; flex: 1; overflow-x: auto; scrollbar-width: none; }
@@ -493,6 +508,22 @@ ${MD_RENDER_CSS}
   }
   .wbtn:hover { background: rgba(106,212,255,0.16); border-color: rgba(106,212,255,0.4); }
   .wbtn.active { background: rgba(106,212,255,0.22); border-color: rgba(106,212,255,0.55); color: var(--accent); }
+
+  /* The standalone Mac Room can shrink to 360 × 360. Keep the scrollable
+     outfit row and the actions reachable even at that minimum size. */
+  @media (max-height: 640px) {
+    body.wardrobe-open #topbar { visibility: hidden; }
+    #wardrobe { padding: 8px; }
+    #wardrobe .wcard { padding: 6px; gap: 4px; }
+    .wdesc { display: none; }
+    .wfoot { justify-content: center; padding-top: 4px; }
+    .skin-card { flex: 0 0 90px; padding: 4px; gap: 3px; }
+    .skin-name { font-size: 11px; }
+  }
+  @media (max-height: 460px) {
+    .skin-thumb { width: clamp(40px, calc(44vh - 124px), 100%); align-self: center; }
+    .skin-swatches, .skin-card.active .skin-badge { display: none; }
+  }
 
   /* ── Desktop wallpaper fallback modal (non-native browsers) ────────── */
   #desktop-modal {
@@ -568,6 +599,11 @@ ${MD_RENDER_CSS}
   #status .name { font-weight: 700; letter-spacing: 0.02em; }
   #status .doing { color: var(--fg-dim); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #spacer { flex: 1; }
+  #room-notice {
+    position: fixed; top: 66px; left: 50%; transform: translateX(-50%);
+    padding: 8px 14px; z-index: 50; border-radius: 12px;
+    background: var(--ink); color: var(--fg); font-size: 13px;
+  }
   .chip {
     pointer-events: auto; cursor: pointer;
     display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 7px;
@@ -678,6 +714,7 @@ ${MD_RENDER_CSS}
     <div id="vignette"></div>
   </div>
 
+  <div id="room-notice" role="status" hidden></div>
   <div id="topbar">
     <div id="status">
       <span id="dot"></span>
@@ -1283,6 +1320,36 @@ ${renderMarkdown}
   lisa.addEventListener('click', function () { if (!isWallpaper) openChat(); });
 
   // ── Room theme (换景) synced to server + localStorage ───────────────────
+  var noticeTimer;
+  function showRoomNotice(text) {
+    var notice = $('room-notice');
+    notice.textContent = text;
+    notice.hidden = false;
+    clearTimeout(noticeTimer);
+    noticeTimer = setTimeout(function () { notice.hidden = true; }, 5000);
+  }
+
+  // Keep quick selections in click order. A stale GET or an earlier SSE echo
+  // must not overwrite the user's last choice while a save is in progress.
+  var decorWrites = Promise.resolve(), pendingDecor = 0, decorRevision = 0;
+  function saveDecor(field, value) {
+    pendingDecor++;
+    decorRevision++;
+    decorWrites = decorWrites.then(function () {
+      return fetch('/api/room/' + field, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ [field]: value }),
+      }).then(function (res) {
+        if (!res.ok) throw new Error('Room save failed');
+      });
+    }).catch(function () {
+      showRoomNotice(roomZh ? '未能保存房间设置，请重试。' : 'Could not save the room. Please try again.');
+    }).finally(function () {
+      if (--pendingDecor === 0) hydrateSkinsFromServer();
+    });
+  }
+
   function applyBackdrop(nextTheme, persistServer) {
     if (THEMES.indexOf(nextTheme) < 0) return;
     if (state.theme === nextTheme && !persistServer) return;
@@ -1291,11 +1358,8 @@ ${renderMarkdown}
     renderBg();
     renderCharacter();
     if (persistServer) {
-      fetch('/api/room/backdrop', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ backdrop: state.theme }),
-      }).catch(function () {});
+      qTheme = null;
+      saveDecor('backdrop', state.theme);
     }
   }
   function cycleTheme() {
@@ -1327,11 +1391,8 @@ ${renderMarkdown}
     renderCharacter();
     renderWardrobe();
     if (persistServer) {
-      fetch('/api/room/skin', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ skin: state.skin }),
-      }).catch(function () {});
+      qSkin = null;
+      saveDecor('skin', state.skin);
     }
   }
 
@@ -1423,30 +1484,22 @@ ${renderMarkdown}
   $('wardrobe-close').addEventListener('click', closeWardrobe);
   $('wardrobe').addEventListener('click', function (e) { if (e.target === $('wardrobe')) closeWardrobe(); });
 
+  function applyDecorSnapshot(data) {
+    var skin = data.activeSkin || data.skin;
+    if (!qSkin && skin && skin !== state.skin) selectSkin(skin, false);
+    // Preserve the old local-only choice until a backdrop has been saved.
+    // A deliberate return to the studio must supersede a cached sunroom.
+    if (!qTheme) applyBackdrop(data.backdropSaved === false ? localThemeSaved || 'room' : data.backdrop, false);
+  }
   function hydrateSkinsFromServer() {
+    if (pendingDecor) return;
+    var revision = ++decorRevision;
     fetch('/api/room/skins', { cache: 'no-store' })
       .then(function (r) { if (!r.ok) throw 0; return r.json(); })
       .then(function (data) {
-        if (data && Array.isArray(data.skins) && data.skins.length) {
-          skinCatalog = data.skins;
-        }
-        if (data && data.activeSkin && !qSkin) {
-          var valid = findSkin(data.activeSkin);
-          if (valid && valid.id === data.activeSkin && state.skin !== data.activeSkin) {
-            state.skin = data.activeSkin;
-            try { localStorage.setItem('lisa-room-skin', state.skin); } catch (e) {}
-          }
-        }
-        if (data && data.backdrop && THEMES.indexOf(data.backdrop) >= 0 && !qTheme) {
-          if (!localThemeSaved || data.backdrop !== 'room') {
-            state.theme = data.backdrop;
-            renderBg();
-          }
-        }
-        updateWardrobeSwatch();
-        characterKey = '';
-        renderCharacter();
-        if ($('wardrobe').classList.contains('open')) renderWardrobe();
+        if (!data || revision !== decorRevision) return;
+        if (Array.isArray(data.skins) && data.skins.length) skinCatalog = data.skins;
+        applyDecorSnapshot(data);
       })
       .catch(function () {});
   }
@@ -1783,7 +1836,7 @@ ${renderMarkdown}
     syncMotion();
     if (rafId !== null) cancelAnimationFrame(rafId);
     rafId = null; px = py = tx = ty = 0;
-    if (!isWallpaper) stage.style.transform = 'translateX(-50%)';
+    if (!isWallpaper) stage.style.transform = '';
     if (!active) document.getAnimations().forEach(function (animation) { if (animation.effect && animation.effect.target === body) animation.cancel(); });
     else { scheduleBlink(); scheduleAmbient(); }
   }
@@ -1812,14 +1865,18 @@ ${renderMarkdown}
 
   function subscribe() {
     var es = new EventSource('/events');
-    es.addEventListener('open', function () { state.online = true; body.classList.remove('offline'); syncMotion(); refreshDot(); });
+    es.addEventListener('open', function () {
+      state.online = true; body.classList.remove('offline'); syncMotion(); refreshDot();
+      // Reconcile changes missed while the SSE connection was down.
+      hydrateSkinsFromServer();
+    });
     es.addEventListener('message', function (ev) {
       var m; try { m = JSON.parse(ev.data); } catch (e) { return; }
       switch (m.type) {
         case 'mood': setMood(m.slug); break;
         case 'room_decor':
-          if (m.skin && m.skin !== state.skin) selectSkin(m.skin, false);
-          if (m.backdrop && m.backdrop !== state.theme && THEMES.indexOf(m.backdrop) >= 0) applyBackdrop(m.backdrop, false);
+          decorRevision++;
+          if (!pendingDecor) applyDecorSnapshot(m);
           break;
         case 'chat_start': state.thinking = true; body.classList.add('thinking'); applyPose(); refreshDot(); refreshCaption(); break;
         case 'chat_end':   state.thinking = false; body.classList.remove('thinking'); applyPose(); refreshDot(); refreshCaption(); break;

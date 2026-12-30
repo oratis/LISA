@@ -13,6 +13,7 @@ import type http from "node:http";
 import { lisaHome } from "../../paths.js";
 import { getRoomSkinCatalog, isRoomSkinId } from "../../room/skins.js";
 import { isRoomBackdrop, readRoomDecor, setRoomBackdrop, setRoomSkin } from "../../room/store.js";
+import { BodyTooLargeError, readCappedText } from "../http-body.js";
 import { ROOM_HTML } from "../room.js";
 import { listRoomMusic, toPublicTrack } from "../room-music.js";
 
@@ -21,26 +22,6 @@ const MAX_ROOM_POST_BYTES = 4096;
 export interface RoomRouteOptions {
   musicDir: string;
   home?: string;
-}
-
-async function readJsonPayload(req: http.IncomingMessage): Promise<Record<string, unknown> | null> {
-  const chunks: Buffer[] = [];
-  let total = 0;
-  for await (const chunk of req) {
-    const buf = typeof chunk === "string" ? Buffer.from(chunk) : (chunk as Buffer);
-    total += buf.length;
-    if (total > MAX_ROOM_POST_BYTES) return null;
-    chunks.push(buf);
-  }
-  const text = Buffer.concat(chunks).toString("utf8").trim();
-  if (!text) return {};
-  try {
-    const parsed: unknown = JSON.parse(text);
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
-    return parsed as Record<string, unknown>;
-  } catch {
-    return null;
-  }
 }
 
 export async function handleRoomRoutes(
@@ -53,47 +34,55 @@ export async function handleRoomRoutes(
   const home = opts.home ?? lisaHome();
 
   if (req.method === "POST") {
+    if (pathname !== "/api/room/skin" && pathname !== "/api/room/backdrop") return false;
+    const headers = { "content-type": "application/json", "cache-control": "no-store" };
+    const mediaType = req.headers["content-type"]?.split(";")[0]?.trim().toLowerCase();
+    if (mediaType !== "application/json") {
+      res.writeHead(415, headers);
+      res.end(JSON.stringify({ error: "unsupported_media_type" }));
+      return true;
+    }
+    let body: Record<string, unknown> = {};
+    try {
+      const raw: unknown = JSON.parse(await readCappedText(req, MAX_ROOM_POST_BYTES));
+      if (raw && typeof raw === "object" && !Array.isArray(raw))
+        body = raw as Record<string, unknown>;
+    } catch (err) {
+      if (err instanceof BodyTooLargeError) {
+        res.writeHead(413, { ...headers, connection: "close" });
+        res.end(JSON.stringify({ error: "payload_too_large", limitBytes: err.limitBytes }));
+        return true;
+      }
+      // Malformed or incomplete JSON leaves the requested field invalid.
+    }
+
+    let state;
     if (pathname === "/api/room/skin") {
-      const body = await readJsonPayload(req);
-      if (!body || !isRoomSkinId(body.skin)) {
-        res.writeHead(400, { "content-type": "application/json", "cache-control": "no-store" });
+      if (!isRoomSkinId(body.skin)) {
+        res.writeHead(400, headers);
         res.end(JSON.stringify({ error: "invalid_skin" }));
         return true;
       }
-      const state = await setRoomSkin(body.skin, home);
-      res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" });
-      res.end(
-        JSON.stringify({
-          ok: true,
-          skin: state.skin,
-          backdrop: state.backdrop,
-          updatedAt: state.updatedAt,
-        }),
-      );
-      return true;
-    }
-
-    if (pathname === "/api/room/backdrop") {
-      const body = await readJsonPayload(req);
-      if (!body || !isRoomBackdrop(body.backdrop)) {
-        res.writeHead(400, { "content-type": "application/json", "cache-control": "no-store" });
+      state = await setRoomSkin(body.skin, home);
+    } else {
+      if (!isRoomBackdrop(body.backdrop)) {
+        res.writeHead(400, headers);
         res.end(JSON.stringify({ error: "invalid_backdrop" }));
         return true;
       }
-      const state = await setRoomBackdrop(body.backdrop, home);
-      res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" });
-      res.end(
-        JSON.stringify({
-          ok: true,
-          backdrop: state.backdrop,
-          skin: state.skin,
-          updatedAt: state.updatedAt,
-        }),
-      );
-      return true;
+      state = await setRoomBackdrop(body.backdrop, home);
     }
-
-    return false;
+    res.writeHead(200, headers);
+    res.end(
+      JSON.stringify({
+        ok: true,
+        skin: state.skin,
+        backdrop: state.backdrop,
+        backdropSaved: state.backdropSaved,
+        updatedAt: state.updatedAt,
+      }),
+    );
+    return true;
   }
 
   if (req.method !== "GET") return false;
@@ -121,6 +110,8 @@ export async function handleRoomRoutes(
       JSON.stringify({
         activeSkin: state.skin,
         backdrop: state.backdrop,
+        backdropSaved: state.backdropSaved,
+        updatedAt: state.updatedAt,
         skins: getRoomSkinCatalog(),
       }),
     );
