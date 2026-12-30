@@ -1,7 +1,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import vm from "node:vm";
-import { effectiveRoomPose, roomPose, ROOM_SCENE_JS } from "./room-scene.js";
+import { getRoomSkinCatalog } from "../room/skins.js";
+import {
+  effectiveRoomPose,
+  roomPose,
+  ROOM_SCENE_JS,
+  roomActorLayout,
+  ROOM_GEOMETRY,
+} from "./room-scene.js";
 
 const idle = { mood: "neutral", dreaming: false, thinking: false, activity: null, tod: "day" };
 
@@ -49,4 +56,43 @@ test("the script embedded in the room has the same state policy as the server mo
     ),
     "stand",
   );
+});
+
+test("room placement pins each outfit to the chair and shoe line without rescaling between rooms", () => {
+  const context = vm.createContext({});
+  vm.runInContext(ROOM_SCENE_JS, context);
+  for (const skin of getRoomSkinCatalog()) {
+    for (const pose of [
+      "stand",
+      "stretch",
+      "listen",
+      "window",
+      "sleep",
+      "work",
+      "tea",
+      "read",
+    ] as const) {
+      const outfit = skin.poses[pose];
+      const studio = roomActorLayout("room", pose, outfit);
+      for (const theme of ["room", "room2"] as const) {
+        const geometry = ROOM_GEOMETRY[theme];
+        const a = roomActorLayout(theme, pose, outfit);
+        const serialized = vm.runInContext(
+          `JSON.stringify(roomActorLayout("${theme}", "${pose}", ${JSON.stringify(outfit)}))`,
+          context,
+        );
+        assert.deepEqual(JSON.parse(serialized), a);
+        assert.equal(a.height, studio.height);
+        assert.equal(a.width, studio.width);
+        assert.deepEqual([a.x, a.y], geometry[a.support]);
+        if (pose !== "sleep") {
+          const bottom = a.y + (a.height * ((outfit ? 99 : 94.25) - a.contactY)) / 100;
+          assert.ok(Math.abs(bottom - (a.support === "seat" ? geometry.feetFloor : a.y)) < 0.01);
+        }
+        assert.equal(a.feetOpacity > 0, a.support === "seat" && pose !== "sleep");
+        if (!skin.isDefault) assert.equal(a.clip, null);
+        else if (a.clip) assert.ok(a.src.endsWith("/" + a.clip + "-static.webp"));
+      }
+    }
+  }
 });

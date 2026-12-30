@@ -33,10 +33,9 @@ import { ROOM_SCENE_JS } from "./room-scene.js";
 import { SOFT_INK_JS } from "./soft-ink.js";
 import { readFileSync } from "node:fs";
 
-const ROOM_EFFECTS_JS = readFileSync(
-  new URL("./assets/client/room-effects.js", import.meta.url),
-  "utf8",
-);
+const ROOM_EFFECTS_JS = ["room-effects.js", "room-expressions.js", "room-light.js"]
+  .map((file) => readFileSync(new URL("./assets/client/" + file, import.meta.url), "utf8"))
+  .join("\n");
 
 export const ROOM_HTML = `<!doctype html>
 <html lang="en">
@@ -75,7 +74,7 @@ ${MD_RENDER_CSS}
     position: fixed; inset: 0; z-index: 0;
     background-size: cover; background-position: center;
     filter: blur(30px) brightness(0.42) saturate(1.15); transform: scale(1.25);
-    transition: background-image 1400ms ease;
+    transition: background-image 460ms ease, filter 1600ms ease;
   }
   /* The room is a square shown IN FULL (contain), anchored to the floor at the
      viewport bottom, so every %-positioned prop stays glued to the art at any
@@ -102,23 +101,20 @@ ${MD_RENDER_CSS}
   }
   body.wallpaper #offline .chip { display: none; }
   body.wallpaper[data-fit="fill"] #stage {
-    /* Keep the floor contact above the bottom edge on wide screens. Clamp
-       both axes so the square artwork still covers every viewport corner. */
-    --focus-x: 50%;
-    --focus-y: max(58%, calc(var(--actor-y, 87%) + 1% - 45vh));
-    width: 100vmax; height: 100vmax;
+    /* Hold the same composition between poses. Only pan as far as required
+       to keep the registered frame inside the crop on narrow displays. */
+    --focus-x: clamp(calc(var(--actor-right, 73%) - 49vw), 55%, calc(var(--actor-left, 26%) + 49vw));
+    --focus-y: clamp(calc(var(--actor-bottom, 90%) - 49vh), max(55%, 91% - 49vh), calc(var(--actor-top, 42%) + 49vh));
+    /* Beyond 2:1, keep the full stretch in view and let the blurred
+       continuation fill the last few inches on either side. */
+    --stage: min(100vmax, 200vh);
+    width: var(--stage); height: var(--stage);
     bottom: auto; top: 0; left: 0;
     transform: translate(
-      clamp(calc(100vw - 100%), calc(50vw - var(--focus-x)), 0px),
+      clamp(min(100vw - 100%, 50vw - 50%), calc(50vw - var(--focus-x)), max(0px, 50vw - 50%)),
       clamp(calc(100vh - 100%), calc(50vh - var(--focus-y)), 0px)
     );
   }
-  body.wallpaper[data-fit="fill"] #stage:has(#lisa-wrap[data-support="seat"]) {
-    /* Seated poses extend left and above the cushion in both rooms. */
-    --focus-x: calc(var(--actor-x) - 10%);
-    --focus-y: calc(var(--actor-y) - 8.5%);
-  }
-
   /* When the wardrobe drawer is open, smoothly lift & gently scale the room stage
      so Lisa's full outfit from head to shoes stays completely visible above the drawer. */
   #stage {
@@ -136,65 +132,67 @@ ${MD_RENDER_CSS}
     position: absolute; inset: 0; isolation: isolate;
     filter: var(--scene-light, none); transition: filter 1600ms ease;
   }
-  body[data-time="day"] { --scene-light: brightness(.98) saturate(.94); }
-  body[data-time="dusk"] { --scene-light: brightness(.80) sepia(.16) saturate(.86); }
-  body[data-time="night"] { --scene-light: brightness(.57) saturate(.72); }
-  .bg {
+  body[data-time="day"] { --scene-light: brightness(.99) saturate(1.02); }
+  body[data-time="dusk"] { --scene-light: brightness(.89) sepia(.2) saturate(1.12); }
+  body[data-time="night"] { --scene-light: brightness(.69) saturate(.86); }
+  #room-art {
     position: absolute; inset: 0;
-    background-size: 100% 100%; background-position: center;
-    opacity: 0; transition: opacity 1400ms ease;
-    image-rendering: auto;
+    clip-path: var(--room-outline);
   }
-  .bg.show { opacity: 1; }
+  #room-art img { display: block; width: 100%; height: 100%; pointer-events: none; }
+  #cast, .outgoing { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  #cast:not(.ready) { visibility: hidden; }
 
-  /* Lighting / mood wash over the whole scene. Tint + vignette driven by state. */
-  #lighting {
-    position: absolute; inset: 0; pointer-events: none;
-    mix-blend-mode: soft-light; opacity: 0.0;
-    transition: opacity 1200ms ease, background 1600ms ease;
-    background: radial-gradient(120% 90% at 50% 40%, transparent 40%, rgba(0,0,0,0.5) 100%);
+  /* The glass is behind Lisa. Reflected light reaches both the actor and the
+     furniture. Keep the room silhouette clean around the sloped roof. */
+  #sky, #weather, #sunbeams, #lighting, #motes, #vignette {
+    position: absolute; pointer-events: none;
   }
+  #sky canvas, #lighting canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  #sky canvas.retiring, #lighting canvas.retiring { animation: light-out 1.6s ease both; }
+  @keyframes light-out { to { opacity: 0; } }
+  #lighting canvas:not(:only-child):first-child { animation: light-in 1.6s ease both; }
+  @keyframes light-in { from { opacity: 0; } }
+  body[data-time="night"] #backdrop { filter: blur(30px) brightness(.26) saturate(.93); }
+  #lighting, #motes, #vignette, #sunbeams { inset: 0; clip-path: var(--room-outline); }
   #vignette {
-    position: absolute; inset: 0; pointer-events: none;
-    box-shadow: inset 0 0 min(18vmin,180px) min(6vmin,60px) rgba(4,6,14,0.55);
+    background: radial-gradient(ellipse at 50% 56%, transparent 52%, rgba(5,10,28,.18) 80%, rgba(4,9,24,.56) 110%);
   }
+  body.dreaming #vignette { background: radial-gradient(ellipse at 68% 58%, transparent 8%, rgba(18,11,49,.52) 89%); }
+  #sunbeams {
+    background: linear-gradient(110deg, transparent 35%, rgba(255,247,198,.12) 38%, rgba(255,247,198,.06) 42%, transparent 42.5% 44%, rgba(255,247,198,.14) 46% 49%, transparent 55%);
+    mask-image: radial-gradient(ellipse 32% 53% at 47% 46%, #000 16%, transparent);
+    animation: sunlight 16s ease-in-out infinite alternate;
+  }
+  body[data-time="night"] #sunbeams, body[data-weather] #sunbeams { display: none; }
+  @keyframes sunlight { from { opacity: .55; } to { transform: translateX(3%); opacity: 1; } }
 
   /* Contact-registered character: the wrapper's origin is the supporting
      cushion or floor. Breathing never lifts that contact point. */
   #lisa-wrap {
     position: absolute; left: var(--actor-x); top: var(--actor-y);
-    width: var(--actor-width); aspect-ratio: var(--actor-aspect, 1);
+    width: var(--actor-width); height: var(--actor-height);
     transform: translate(calc(-1 * var(--contact-x)), calc(-1 * var(--contact-y)));
-    pointer-events: none; opacity: 0;
-    transition: opacity 220ms ease;
+    pointer-events: none;
   }
-  #lisa-wrap.ready { opacity: 1; }
-  #shadow {
+  #shadow, #foot-shadow {
     position: absolute; left: var(--actor-x); top: var(--actor-y);
-    width: var(--shadow-width, 13%); height: var(--shadow-height, 2.6%);
+    width: var(--shadow-width); height: var(--shadow-height);
     transform: translate(-50%, -38%); pointer-events: none;
-    background: radial-gradient(ellipse, rgba(18,17,23,.48), rgba(18,17,23,.18) 42%, transparent 72%);
-    filter: blur(2px); opacity: 0; transition: opacity 220ms ease;
+    background: radial-gradient(ellipse, rgba(29,20,28,.52), rgba(29,20,28,0) 71%);
   }
-  #shadow.ready { opacity: 1; }
   #foot-shadow {
-    position: absolute; left: var(--feet-x); top: var(--feet-y);
-    width: var(--feet-width, 9%); height: var(--feet-height, 2.4%); transform: translate(-50%, -35%);
-    background: radial-gradient(ellipse, rgba(18,17,23,.40), transparent 70%);
-    filter: blur(2px); opacity: 0; transition: opacity 220ms ease; pointer-events: none;
+    left: var(--feet-x); top: var(--feet-y);
+    width: 9%; height: 2.4%; opacity: var(--feet-opacity);
   }
-  #foot-shadow.ready { opacity: var(--feet-opacity, 0); }
-  body[data-room="room2"] #foot-shadow { filter: blur(5px); }
   #lisa {
     width: 100%; height: 100%;
-    background: url('/assets/visuals/soft-ink-v1/poses.webp') no-repeat 0% 0% / 400% 300%;
+    background: center / 100% 100% no-repeat;
     transform-origin: var(--contact-x) var(--contact-y);
     animation: breathe 5.6s ease-in-out infinite;
     cursor: pointer; pointer-events: auto;
     -webkit-user-drag: none; user-select: none;
   }
-  #lisa-wrap[data-skin="classic-hoodie"][data-pose="stand"] #lisa.blink { background-position: 33.333333% 0% !important; }
-  #lisa-wrap[data-skin="classic-hoodie"][data-pose="stand"] #lisa.lookup { background-position: 0% 50% !important; }
   @keyframes breathe { 0%, 100% { transform: scaleY(1); } 50% { transform: scaleY(1.006); } }
   #lisa-wrap[data-support="seat"] #lisa { animation-duration: 6.8s; }
   #lisa-wrap[data-pose="sleep"] #lisa { animation-duration: 7.6s; }
@@ -207,6 +205,7 @@ ${MD_RENDER_CSS}
   }
   #chair-front { clip-path: var(--chair-front); }
   #plant-front { clip-path: var(--plant-front); }
+  body.art-paused #motes, body.art-paused #weather > * { display: none; }
   body.art-paused *, body.art-paused *::before, body.art-paused *::after { animation-play-state: paused !important; transition: none !important; }
   #lisa { position: relative; }
   .motion-layer { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; pointer-events: none; visibility: hidden; }
@@ -223,8 +222,29 @@ ${MD_RENDER_CSS}
   .detail-steam { background: radial-gradient(ellipse at 50% 70%, rgba(255,248,223,.25), transparent 60%); filter: blur(2px); animation: steam-rise 4s ease-in-out infinite; }
   .detail-touch { opacity: 0; mask-image: radial-gradient(ellipse, #000 35%, transparent 72%); transition: opacity 500ms ease, filter 500ms ease; }
   .detail-touch.noticed { opacity: 1; filter: brightness(1.07); }
-  #tea-steam { position: absolute; left: 48%; top: 36%; width: 3%; height: 7%; border-radius: 50%; background: rgba(255,245,223,.3); filter: blur(3px); opacity: 0; pointer-events: none; }
-  [data-pose="tea"] #tea-steam { animation: steam-rise 3.8s ease-in-out infinite; }
+  #tea-steam { position: absolute; pointer-events: none; display: none; }
+  [data-pose="tea"] #tea-steam {
+    display: block; left: 32%; top: 22%; width: 10%; height: 14%;
+  }
+  [data-pose="tea"][data-skin="classic-hoodie"] #tea-steam { left: 44%; top: 24%; width: 6%; }
+  #tea-steam::before, #tea-steam::after {
+    content: ""; position: absolute; inset: 0;
+    border-left: 1px solid rgba(255,250,224,.8); border-radius: 50%;
+    filter: blur(.65px); opacity: 0;
+    animation: curl 3.4s ease-out infinite;
+  }
+  #tea-steam::after { animation-delay: -1.7s; left: 40%; }
+  @keyframes curl {
+    from { transform: translate(0, 20%); }
+    35% { transform: translate(-25%, -12%); opacity: .78; }
+    to { transform: translate(20%, -68%); opacity: 0; }
+  }
+  [data-pose="work"] #lisa::after {
+    content: ""; position: absolute; pointer-events: none;
+    inset: 12% 14% 51% 12%; mix-blend-mode: screen;
+    background: radial-gradient(ellipse, rgba(160,237,255,.16), transparent 70%);
+    animation: object-glow 3.8s ease-in-out infinite;
+  }
   @keyframes steam-rise { 0%,100% { opacity: 0; transform: translateY(0); } 50% { opacity: .5; transform: translateY(-30%); } }
   @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
   body[data-room="room2"] #glow-monitor { left: 10%; top: 64%; width: 11%; height: 8%; }
@@ -243,9 +263,8 @@ ${MD_RENDER_CSS}
   @keyframes monitorPulse { 0%,100% { opacity: 0.25; } 50% { opacity: 0.85; } }
 
   /* Dreaming — dim the room and float Z's above Lisa. */
-  body.dreaming #lighting { opacity: 0.9; background: radial-gradient(120% 90% at 50% 35%, rgba(40,20,80,0.25) 20%, rgba(2,3,10,0.78) 100%); }
   #zzz { position: absolute; left: 65%; top: 0; pointer-events: none; opacity: 0; transition: opacity 600ms; }
-  body.dreaming #zzz { opacity: 1; }
+  body.dreaming [data-pose="sleep"] #zzz { opacity: 1; }
   #zzz span {
     position: absolute; color: var(--accent-dream); font-weight: 700;
     font-size: min(3.4vmin, 34px); text-shadow: 0 0 8px rgba(180,135,255,0.6);
@@ -550,28 +569,31 @@ ${MD_RENDER_CSS}
   #desktop-modal .dbtn.primary { background: var(--accent); color: #07131d; border-color: transparent; }
   #desktop-modal .dbtn:hover { filter: brightness(1.06); }
 
-  /* Weather / ambient particles live here (built in JS). */
-  #weather { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+  /* Particles travel in window space, even on ultrawide wallpapers. */
+  #weather { overflow: hidden; mask-size: 100% 100%; mask-repeat: no-repeat; }
+  body[data-weather] #weather { background: rgba(71,98,143,.32); }
+  .drop, .flake {
+    position: absolute; top: -9%; animation: fall linear infinite;
+  }
   .drop {
-    position: absolute; top: -6%; width: 1.5px; height: min(3.4vmin,34px);
-    background: linear-gradient(transparent, rgba(180,210,255,0.55));
-    animation: fall linear infinite;
+    width: 1.5px; height: 8%; transform: rotate(9deg);
+    background: linear-gradient(transparent, rgba(230,244,255,.95));
   }
-  @keyframes fall { to { transform: translateY(115vmin); } }
   .flake {
-    position: absolute; top: -4%; border-radius: 50%;
-    background: rgba(255,255,255,0.9); box-shadow: 0 0 4px rgba(255,255,255,0.6);
-    animation: drift linear infinite;
+    border-radius: 50%; background: #fff; box-shadow: 0 0 4px rgba(255,255,255,.65);
   }
-  @keyframes drift { to { transform: translateY(115vmin) translateX(4vmin); } }
-  .fly {
-    position: absolute; width: 4px; height: 4px; border-radius: 50%;
-    background: rgba(255,224,140,0.95); box-shadow: 0 0 8px 2px rgba(255,208,102,0.7);
-    animation: wander ease-in-out infinite alternate;
+  @keyframes fall { to { transform: translate(-4vmin, var(--fall)) rotate(9deg); } }
+  .fly, .dust {
+    position: absolute; width: clamp(1px,.35vmin,4px); aspect-ratio: 1; border-radius: 50%;
+    background: #fff3be; box-shadow: 0 0 8px 2px rgba(255,208,102,.66);
+    animation: wander ease-in-out infinite;
   }
+  .dust { background: #fffcef; box-shadow: 0 0 3px 1px #fffacd80; }
   @keyframes wander {
-    from { transform: translate(0,0); opacity: 0.3; }
-    to   { transform: translate(3vmin,-3vmin); opacity: 1; }
+    0% { transform: translate(-1vmin,2vmin); opacity: 0; }
+    35% { opacity: .88; }
+    68% { transform: translate(1.5vmin,-1vmin); opacity: .56; }
+    100% { transform: translate(.8vmin,-4vmin); opacity: 0; }
   }
 
   /* ── UI chrome (minimal, floats over the scene) ─────────────────────── */
@@ -689,16 +711,19 @@ ${MD_RENDER_CSS}
   <div id="backdrop"></div>
   <div id="stage">
    <div id="scene">
-    <div class="bg" id="bg-day"></div>
-    <div class="bg" id="bg-dusk"></div>
-    <div class="bg" id="bg-night"></div>
+    <div id="room-art"></div>
     <div id="glow-monitor"></div>
-    <div id="weather"></div>
-    <div id="shadow"></div>
-    <div id="foot-shadow"></div>
-    <div id="lisa-wrap" data-skin="classic-hoodie">
-      <div id="lisa" role="img" aria-label="Lisa"><img id="lisa-motion" class="motion-layer" alt=""><span id="tea-steam"></span></div>
-      <div id="zzz"><span>Z</span><span>Z</span><span>Z</span></div>
+    <div id="sky" aria-hidden="true"></div>
+    <div id="weather" aria-hidden="true"></div>
+    <div id="sunbeams" aria-hidden="true"></div>
+    <div id="motes" aria-hidden="true"></div>
+    <div id="cast">
+      <div id="shadow"></div>
+      <div id="foot-shadow"></div>
+      <div id="lisa-wrap" data-skin="classic-hoodie">
+        <div id="lisa" role="img" aria-label="Lisa"><img id="lisa-motion" class="motion-layer" alt=""><span id="tea-steam"></span></div>
+        <div id="zzz"><span>Z</span><span>Z</span><span>Z</span></div>
+      </div>
     </div>
     <div id="chair-front" class="furniture-front" aria-hidden="true"></div>
     <div id="plant-front" class="furniture-front" aria-hidden="true"></div>
@@ -710,7 +735,7 @@ ${MD_RENDER_CSS}
     <div id="gramophone" role="button" tabindex="0" aria-label="Put on some music" title="Put on some music"><img id="gramophone-motion" class="motion-layer" alt=""></div>
     <div id="notes" aria-hidden="true"><span>&#9834;</span><span>&#9835;</span><span>&#9833;</span></div>
    </div>
-    <div id="lighting"></div>
+    <div id="lighting" aria-hidden="true"></div>
     <div id="vignette"></div>
   </div>
 
@@ -859,7 +884,6 @@ ${renderMarkdown}
   var lisa = $('lisa'), doing = $('doing'), dot = $('dot');
   var stage = $('stage');
   ${ROOM_SCENE_JS}
-  var reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 
   var skinCatalog = Array.isArray(ROOM_SKINS) ? ROOM_SKINS.slice() : [];
   function findSkin(id) {
@@ -913,35 +937,32 @@ ${renderMarkdown}
     if ((h >= 17 && h < 20) || (h >= 5 && h < 7)) return 'dusk';
     return 'night';
   }
-  function bgUrl() {
-    return "url('/assets/visuals/soft-ink-v1/" + (state.theme === 'room2' ? 'sunroom' : 'room') + ".webp')";
-  }
   function renderBg() {
-    body.dataset.room = state.theme;
-    body.dataset.time = state.tod;
-    var geometry = ROOM_GEOMETRY[state.theme];
-    stage.style.setProperty('--room-art', bgUrl());
+    frame.light = window.LisaRoomLight.get(frame.theme, state.tod, frame.bg);
+    if (body.dataset.room === frame.theme && $('sky').firstChild === frame.light.sky) return;
+    window.LisaRoomLight.install(frame.light, body.dataset.room === frame.theme && window.LisaMotion.active());
+    $('weather').style.setProperty('--fall', 'calc(var(--stage) * ' + frame.light.bounds[3] * .012 + ')');
+    body.dataset.room = frame.theme;
+    // Use the decoded element directly, even with a cold CSS image cache.
+    if ($('room-art').firstChild !== frame.bg) {
+      frame.bg.alt = '';
+      $('room-art').replaceChildren(frame.bg);
+    }
+    var geometry = ROOM_GEOMETRY[frame.theme];
+    var url = 'url("' + frame.bgSrc + '")';
+    stage.style.setProperty('--room-art', url);
+    stage.style.setProperty('--room-outline', geometry.outline || 'none');
     stage.style.setProperty('--chair-front', geometry.chairFront);
     stage.style.setProperty('--plant-front', geometry.plantFront);
-    window.LisaRoomEffects.setTheme(state.theme);
-    ['day', 'dusk', 'night'].forEach(function (t) {
-      var el = $('bg-' + t);
-      el.style.backgroundImage = bgUrl();
-      el.classList.toggle('show', t === state.tod);
-    });
-    $('backdrop').style.backgroundImage = bgUrl();
+    window.LisaRoomEffects.setTheme(frame.theme);
+    $('backdrop').style.backgroundImage = url;
   }
   function applyTOD() {
     var tod = timeOfDay();
-    if (tod === state.tod) return;
+    if (tod === state.tod) { rebuildAmbient(); return; }
     state.tod = tod;
-    renderBg();
-    var light = $('lighting');
-    if (!body.classList.contains('dreaming')) {
-      if (tod === 'night') { light.style.opacity = '0.5'; light.style.background = 'radial-gradient(120% 90% at 32% 62%, rgba(255,180,90,0.20) 12%, rgba(3,5,14,0.62) 100%)'; }
-      else if (tod === 'dusk') { light.style.opacity = '0.35'; light.style.background = 'radial-gradient(120% 90% at 50% 45%, rgba(255,150,120,0.14) 20%, rgba(20,12,30,0.45) 100%)'; }
-      else { light.style.opacity = '0.16'; light.style.background = 'radial-gradient(120% 90% at 60% 30%, rgba(255,244,210,0.14) 20%, rgba(10,14,26,0.3) 100%)'; }
-    }
+    body.dataset.time = tod;
+    if (frame) renderBg();
     rebuildAmbient();
     applyOutfit();
   }
@@ -960,7 +981,6 @@ ${renderMarkdown}
     applyActivity();
   }
 
-  var ACT = ['read', 'tea', 'listen', 'stretch', 'window'];
   var ACT_CAPTION = { read: 'reading', tea: 'having some tea', listen: 'listening to music', stretch: 'stretching', window: 'gazing out the window' };
   function idleEligible() {
     return state.online && !state.thinking && !state.dreaming && poseFor() === 'stand' && !/stretching|listening-music/.test(state.mood);
@@ -986,48 +1006,31 @@ ${renderMarkdown}
     renderCharacter();
     syncMotion();
   }
+  // Bind only the pose that has actually been installed. Incoming art may
+  // still be decoding when an SSE event, audio change or visibility event fires.
+  var frame = null, characterKey = '', characterRevision = 0;
+  var poseImages = new Map();
   function syncMotion() {
-    var pose = lisaWrap.dataset.pose;
-    var customSkin = activeSkinSpec();
+    var clip = frame && frame.layout.clip;
+    if (clip === 'standing' && lisa.classList.contains('lookup')) clip = 'looking-up';
     var image = $('lisa-motion');
-    if (customSkin && resolveSkinPose(customSkin, pose)) {
-      window.LisaMotion.bind(image, null, null);
-      window.LisaMotion.bind($('gramophone-motion'), body.classList.contains('music') ? 'gramophone' : null, null);
-      return;
+    if (image.dataset.motionClip !== (clip || '')) {
+      image.style.visibility = 'hidden';
+      lisa.classList.remove('motion-ready');
     }
-    var clip = { stand: 'standing', pjs: 'pajamas', sleep: 'sleeping', read: 'room-reading', tea: 'room-tea', listen: 'listening', stretch: 'stretching', window: 'window' }[pose];
-    if (pose === 'work') clip = /coding|debugging|typing|writing/.test(state.mood) || state.thinking ? 'typing' : 'seated';
-    if (pose === 'stand' && lisa.classList.contains('lookup')) clip = 'looking-up';
-    var seated = ROOM_SEATED.poses[pose];
-    if (seated && seated.clip) clip = seated.clip;
-    if (pose === 'sleep') clip = null;
-    var contact = { work: [67, 76], sleep: [64, 77], read: [62, 66], tea: [62, 66] }[pose];
-    var natural = seated && seated.clip;
-    var height = seated && !natural ? 100 / .88 : 100;
-    var width = seated && !natural ? height / seated.aspect : 100;
-    image.style.width = width + '%'; image.style.height = height + '%';
-    image.style.left = (natural ? 0 : seated ? seated.contact[0] - contact[0] * width / 100 : 0) + '%';
-    image.style.top = (natural ? 0 : seated ? seated.contact[1] - contact[1] * height / 100 : 4) + '%';
     window.LisaMotion.bind(image, state.online ? clip : null, null);
     window.LisaMotion.bind($('gramophone-motion'), body.classList.contains('music') ? 'gramophone' : null, null);
   }
-
-  var characterRevision = 0, characterKey = '', characterTimer = null;
-  var poseImages = {};
-  var SEATED_SET = { work: 1, read: 1, tea: 1, sleep: 1 };
-  function characterVisible(visible) {
-    [lisaWrap, $('shadow'), $('foot-shadow')].forEach(function (el) { el.classList.toggle('ready', visible); });
-  }
   function loadPose(src) {
-    if (!poseImages[src]) {
-      poseImages[src] = new Promise(function (resolve, reject) {
-        var img = new Image();
-        img.onload = function () { resolve(img); };
-        img.onerror = function () { delete poseImages[src]; reject(new Error('Room pose unavailable')); };
-        img.src = src;
-      });
+    if (!poseImages.has(src)) {
+      var image = new Image();
+      image.src = src;
+      poseImages.set(src, image.decode().then(function () { return image; }).catch(function (e) {
+        poseImages.delete(src);
+        throw e;
+      }));
     }
-    return poseImages[src];
+    return poseImages.get(src);
   }
   function targetPose() {
     if (state.previewPose) return state.previewPose;
@@ -1039,86 +1042,113 @@ ${renderMarkdown}
     if (sw && spec && spec.palette) sw.style.background = spec.palette[1] || spec.palette[0];
     body.dataset.skin = state.skin;
   }
-  function renderCharacter() {
+
+  // A single frozen outgoing layer keeps its original scale, floor contact
+  // and furniture occlusion. It never owns an animated URL or a second clock.
+  var dissolve = null;
+  function finishDissolve() {
+    if (!dissolve) return;
+    dissolve.out.cancel();
+    if (dissolve.into) dissolve.into.cancel();
+    dissolve.layer.remove();
+    dissolve = null;
+  }
+  function startDissolve(next) {
+    finishDissolve();
+    if (!frame || !window.LisaMotion.active()) return;
+    var sceneChange = frame.theme !== next.theme;
+    var layer = document.createElement('canvas');
+    layer.className = 'outgoing';
+    layer.setAttribute('aria-hidden', 'true');
+    layer.width = layer.height = Math.min(1600, Math.ceil(stage.offsetWidth * window.devicePixelRatio));
+    var ctx = layer.getContext('2d');
+    if (!ctx) return;
+    paintStill(ctx, frame, layer.width, !sceneChange, false);
+    var cast = $('cast');
+    if (sceneChange) $('plant-front').after(layer);
+    else cast.after(layer);
+    var duration = sceneChange ? 460 : frame.layout.support === next.layout.support ? 200 : 320;
+    var timing = { duration: duration, easing: 'cubic-bezier(.4,0,.25,1)', fill: 'both' };
+    var out = layer.animate([{ opacity: 1 }, { opacity: 0 }], timing);
+    var into = sceneChange ? null : cast.animate([{ opacity: 0 }, { opacity: 1 }], timing);
+    dissolve = { layer: layer, out: out, into: into };
+    out.onfinish = function () { if (dissolve && dissolve.layer === layer) finishDissolve(); };
+  }
+  function placeCharacter(next) {
+    startDissolve(next);
+    resetExpression();
+    frame = next;
+    renderBg();
+    var a = frame.layout;
+    var values = {
+      'actor-x': a.x, 'actor-y': a.y, 'actor-width': a.width, 'actor-height': a.height,
+      'contact-x': a.contactX, 'contact-y': a.contactY,
+      'actor-top': a.y - a.height * a.contactY / 100, 'actor-bottom': a.y + a.height * (1 - a.contactY / 100),
+      'actor-left': a.x - a.width * a.contactX / 100, 'actor-right': a.x + a.width * (1 - a.contactX / 100),
+      'shadow-width': a.shadowWidth, 'shadow-height': a.shadowHeight,
+      'feet-x': a.feetX, 'feet-y': a.feetY,
+    };
+    Object.keys(values).forEach(function (key) { stage.style.setProperty('--' + key, values[key] + '%'); });
+    stage.style.setProperty('--feet-opacity', String(a.feetOpacity));
+    lisaWrap.dataset.pose = frame.pose;
+    lisaWrap.dataset.skin = frame.skin;
+    lisaWrap.dataset.support = a.support;
+    lisa.style.backgroundImage = 'url("' + a.src + '")';
+    var descriptions = { work: 'working in her chair', sleep: 'resting in her chair', read: 'reading in her chair', tea: 'having tea in her chair', window: 'by the window', stand: 'standing on the rug', pjs: 'relaxing at home', listen: 'listening to music', stretch: 'stretching on the rug' };
+    lisa.setAttribute('aria-label', 'Lisa ' + rt(descriptions[frame.pose] || 'at home'));
+    syncMotion();
+    lisaWrap.classList.add('ready');
+    $('cast').classList.add('ready');
+  }
+  function prepareFrame() {
     var pose = targetPose();
-    var geometry = ROOM_GEOMETRY[state.theme];
-    var customSkin = activeSkinSpec();
-    var customPose = customSkin ? resolveSkinPose(customSkin, pose) : null;
-    var isSeatedPose = !!SEATED_SET[pose];
-    var seated = customPose ? (isSeatedPose ? customPose : null) : ROOM_SEATED.poses[pose];
-    var support = isSeatedPose ? 'seat' : (pose === 'window' ? 'window' : 'floor');
-    var point = geometry[support];
-    var effectiveSkinId = customPose ? customSkin.id : ROOM_DEFAULT_SKIN;
-    var key = state.theme + ':' + effectiveSkinId + ':' + pose;
-    if (key === characterKey) return;
-    characterKey = key;
-    var request = ++characterRevision;
-    clearTimeout(characterTimer);
-    if (lisaWrap.dataset.pose) {
-      characterVisible(true);
-    }
-    var atlas = '/assets/visuals/soft-ink-v1/poses.webp';
-    var src = customPose ? customPose.src : (seated ? seated.src : atlas);
-    // Preload blink/lookup variants for custom standing skins so blink/hover is instant.
-    if (customSkin && pose === 'stand') {
-      if (customSkin.poses.blink) loadPose(customSkin.poses.blink.src).catch(function () {});
-      if (customSkin.poses.lookup) loadPose(customSkin.poses.lookup.src).catch(function () {});
-    }
-    loadPose(src).then(function () {
-      if (request !== characterRevision) return;
-      clearTimeout(characterTimer);
-      var visible = lisaWrap.classList.contains('ready');
-      characterVisible(false);
-      function place() {
-        if (request !== characterRevision) return;
-        var atlasPositions = { stand: '0% 0%', pjs: '66.666667% 100%', listen: '0% 100%', stretch: '100% 50%', window: '33.333333% 100%' };
-        var width;
-        if (customPose) {
-          width = customPose.width * ROOM_CHARACTER_SCALE;
-        } else if (seated && seated.feet) {
-          width = (geometry.feetFloor - point[1]) * 100 / (seated.feet[1] - seated.contact[1]);
-        } else {
-          width = (seated ? seated.width : (pose === 'window' ? 37 : 45)) * ROOM_CHARACTER_SCALE;
-        }
-        var aspect = customPose ? customPose.aspect : (seated ? seated.aspect : 1);
-        var contact = customPose ? customPose.contact : (seated ? seated.contact : [50, 98]);
-        var feet = customPose ? customPose.feet : (seated ? seated.feet : null);
-        stage.style.setProperty('--actor-x', point[0] + '%');
-        stage.style.setProperty('--actor-y', point[1] + '%');
-        stage.style.setProperty('--actor-width', width + '%');
-        stage.style.setProperty('--actor-aspect', String(aspect));
-        stage.style.setProperty('--contact-x', contact[0] + '%');
-        stage.style.setProperty('--contact-y', contact[1] + '%');
-        stage.style.setProperty('--shadow-width', (isSeatedPose ? 15 : 11) * ROOM_CHARACTER_SCALE + '%');
-        stage.style.setProperty('--shadow-height', (isSeatedPose ? 3.8 : 2.6) * ROOM_CHARACTER_SCALE + '%');
-        stage.style.setProperty('--feet-width', 9 * ROOM_CHARACTER_SCALE + '%');
-        stage.style.setProperty('--feet-height', 2.4 * ROOM_CHARACTER_SCALE + '%');
-        stage.style.setProperty('--feet-x', (isSeatedPose ? point[0] + width * ((feet ? feet[0] / 100 : 0.4) - contact[0] / 100) : point[0]) + '%');
-        stage.style.setProperty('--feet-y', geometry.feetFloor + '%');
-        stage.style.setProperty('--feet-opacity', isSeatedPose && pose !== 'sleep' && state.theme === 'room' ? '.65' : '0');
-        lisaWrap.dataset.pose = pose;
-        lisaWrap.dataset.skin = effectiveSkinId;
-        lisaWrap.dataset.support = isSeatedPose ? 'seat' : 'floor';
-        lisa.classList.remove('blink', 'lookup');
-        lisa.dataset.baseSrc = src;
-        lisa.style.backgroundImage = 'url("' + src + '")';
-        lisa.style.backgroundSize = (customPose || seated) ? '100% 100%' : '400% 300%';
-        lisa.style.backgroundPosition = (customPose || seated) ? 'center' : atlasPositions[pose];
-        var descriptions = { work: 'working in her chair', sleep: 'resting in her chair', read: 'reading in her chair', tea: 'having tea in her chair', window: 'by the window', stand: 'standing on the rug', pjs: 'relaxing at home', listen: 'listening to music', stretch: 'stretching on the rug' };
-        lisa.setAttribute('aria-label', 'Lisa ' + rt(descriptions[pose] || 'at home'));
-        syncMotion();
-        requestAnimationFrame(function () {
-          if (request !== characterRevision) return;
-          characterVisible(true);
-        });
+    var theme = state.theme;
+    var spec = activeSkinSpec();
+    var outfit = resolveSkinPose(spec, pose);
+    var skin = outfit ? spec.id : ROOM_DEFAULT_SKIN;
+    var layout = roomActorLayout(theme, pose, outfit);
+    var bgSrc = '/assets/visuals/soft-ink-v1/' + (theme === 'room2' ? 'sunroom' : 'room') + '.webp';
+    var key = theme + ':' + skin + ':' + pose;
+    return { key: key, pose: pose, theme: theme, skin: skin, layout: layout, bgSrc: bgSrc };
+  }
+  function decodeFrame(next) {
+    var poster = loadPose(next.layout.src).catch(function (error) {
+      // Older bundles contain tightly cropped chair stills and a pose atlas.
+      var still = ROOM_CHAIR_STILLS[next.pose];
+      if (still && next.layout.clip) {
+        next.layout = roomActorLayout(next.theme, next.pose, still);
+        return loadPose(next.layout.src);
       }
-      if (!visible || reduceMotion.matches) place();
-      else characterTimer = setTimeout(place, 220);
-    }).catch(function () { if (request === characterRevision) characterKey = ''; });
+      var index = window.LisaMotion.poses.indexOf(next.layout.clip);
+      if (index < 0) throw error;
+      return window.LisaArt.frame('poses', index, 384).then(function (url) {
+        next.layout.src = url;
+        return loadPose(url);
+      });
+    });
+    return Promise.all([loadPose(next.bgSrc), poster]).then(function (images) {
+      next.bg = images[0];
+      next.actor = images[1];
+      return next;
+    });
+  }
+  function renderCharacter() {
+    var next = prepareFrame();
+    if (next.key === characterKey) return;
+    characterKey = next.key;
+    var request = ++characterRevision;
+    if (frame && frame.key === next.key) return;
+    decodeFrame(next).then(function () {
+      if (request === characterRevision) placeCharacter(next);
+    }).catch(function () {
+      if (request !== characterRevision) return;
+      characterKey = '';
+      showRoomNotice(roomZh ? '房间图像未能加载，请重试。' : 'Could not load room artwork. Please try again.');
+    });
   }
 
   function clearActivityIfBusy() {
-    if (state.activity && !idleEligible()) { state.activity = null; applyActivity(); }
+    if (state.activity && !idleEligible()) { state.activity = null; scheduleAmbient(); }
   }
   function pickActivity() {
     var pool = state.tod === 'night' ? ['read', 'tea', 'listen', 'window', null]
@@ -1130,7 +1160,7 @@ ${renderMarkdown}
   }
   var ambientTimer = null;
   function ambientTick() {
-    if (idleEligible()) state.activity = pickActivity();
+    if (idleEligible() && state.activity !== 'stretch') state.activity = pickActivity();
     else state.activity = null;
     applyActivity(); refreshCaption();
     scheduleAmbient();
@@ -1138,60 +1168,56 @@ ${renderMarkdown}
   function scheduleAmbient() {
     clearTimeout(ambientTimer);
     if (!window.LisaMotion.active()) return;
-    ambientTimer = setTimeout(ambientTick, 22000 + Math.random() * 26000);
+    // Let a stretch play just once, then relax. Longer activities can settle.
+    var duration = state.activity === 'stretch' ? window.LISA_MOTION_ART.clips.stretching.durationMs
+      : state.activity === 'tea' ? 12000 + Math.random() * 6000
+      : 22000 + Math.random() * 26000;
+    ambientTimer = setTimeout(ambientTick, duration);
   }
 
-  var lookupTimer = null;
+  var expressionTimer, expressionRevision = 0, blinkTimer;
+  function resetExpression() {
+    ++expressionRevision;
+    clearTimeout(expressionTimer);
+    window.LisaRoomExpressions.reset();
+    lisa.classList.remove('lookup', 'blink');
+  }
+  function expression(kind, duration) {
+    if (!frame || frame.pose !== 'stand' || frame.key !== characterKey || !window.LisaMotion.active()) return;
+    var spec = activeSkinSpec();
+    var variant = spec && spec.poses[kind];
+    // The classic WebP already blinks in its standing loop.
+    if (!variant && (spec || kind === 'blink')) return;
+    var request = ++expressionRevision;
+    (variant ? loadPose(variant.src) : Promise.resolve()).then(function (image) {
+      if (expressionRevision !== request) return;
+      clearTimeout(expressionTimer);
+      lisa.classList.remove('blink', 'lookup');
+      lisa.classList.add(kind);
+      if (image) window.LisaRoomExpressions.show(lisa, frame.skin, kind, image);
+      else syncMotion();
+      expressionTimer = setTimeout(function () {
+        window.LisaRoomExpressions.clear();
+        lisa.classList.remove(kind);
+        syncMotion();
+      }, duration);
+    }).catch(function () {}); // Optional expression. Keep the base drawing.
+  }
   function presenceBeat() {
-    if (isWallpaper || state.previewPose) return;
-    if (lisaWrap.dataset.pose !== 'stand' || state.activity || !window.LisaMotion.active()) return;
-    var customSkin = activeSkinSpec();
-    if (customSkin && customSkin.poses.lookup) {
-      lisa.classList.add('lookup');
-      lisa.style.backgroundImage = 'url("' + customSkin.poses.lookup.src + '")';
-      clearTimeout(lookupTimer);
-      lookupTimer = setTimeout(function () {
-        lisa.classList.remove('lookup');
-        if (lisaWrap.dataset.pose === 'stand' && lisa.dataset.baseSrc) {
-          lisa.style.backgroundImage = 'url("' + lisa.dataset.baseSrc + '")';
-        }
-      }, 1600);
-      return;
-    }
-    lisa.classList.add('lookup');
-    syncMotion();
-    clearTimeout(lookupTimer);
-    lookupTimer = setTimeout(function () { lisa.classList.remove('lookup'); syncMotion(); }, 1600);
+    if (!isWallpaper && !state.previewPose && !state.activity) expression('lookup', 1600);
   }
   function setMood(slug) {
     if (!slug) return;
     state.mood = slug;
     applyPose();
     refreshCaption();
-    refreshWeather();
+    rebuildAmbient();
   }
-
-  var blinkTimer = null, blinkEndTimer = null;
   function scheduleBlink() {
     clearTimeout(blinkTimer);
     if (!window.LisaMotion.active()) return;
     blinkTimer = setTimeout(function () {
-      if (lisaWrap.dataset.pose === 'stand' && !state.activity && !lisa.classList.contains('motion-ready') && !lisa.classList.contains('lookup') && window.LisaMotion.active()) {
-        var customSkin = activeSkinSpec();
-        if (customSkin && customSkin.poses.blink) {
-          lisa.classList.add('blink');
-          lisa.style.backgroundImage = 'url("' + customSkin.poses.blink.src + '")';
-          blinkEndTimer = setTimeout(function () {
-            lisa.classList.remove('blink');
-            if (lisaWrap.dataset.pose === 'stand' && !lisa.classList.contains('lookup') && lisa.dataset.baseSrc) {
-              lisa.style.backgroundImage = 'url("' + lisa.dataset.baseSrc + '")';
-            }
-          }, 150);
-        } else if (!customSkin) {
-          lisa.classList.add('blink');
-          blinkEndTimer = setTimeout(function () { lisa.classList.remove('blink'); }, 130);
-        }
-      }
+      if (!lisa.classList.contains('lookup')) expression('blink', 145);
       scheduleBlink();
     }, 2600 + Math.random() * 3400);
   }
@@ -1213,39 +1239,37 @@ ${renderMarkdown}
 
   // ── Ambient particles (weather + night fireflies) ──────────────────────
   var weather = $('weather');
-  function clearAmbient() { while (weather.firstChild) weather.removeChild(weather.firstChild); }
-  function refreshWeather() { rebuildAmbient(); }
+  var ambientKey;
   function rebuildAmbient() {
-    clearAmbient();
     var w = weatherOf(state.mood);
-    if (w === 'rain') {
-      for (var i = 0; i < 70; i++) {
-        var d = document.createElement('div'); d.className = 'drop';
-        d.style.left = (Math.random() * 100) + '%';
-        d.style.animationDuration = (0.5 + Math.random() * 0.5) + 's';
-        d.style.animationDelay = (Math.random() * 2) + 's';
-        d.style.opacity = (0.3 + Math.random() * 0.5);
-        weather.appendChild(d);
+    var key = w || (state.dreaming ? 'quiet' : state.tod === 'night' ? 'fly' : 'dust');
+    if (key === ambientKey) return;
+    ambientKey = key;
+    var motes = $('motes');
+    weather.replaceChildren();
+    motes.replaceChildren();
+    if (w) body.dataset.weather = w;
+    else delete body.dataset.weather;
+    var count = { rain: 50, snow: 36, fly: 10, dust: 14, quiet: 0 }[key];
+    for (var i = 0; i < count; i++) {
+      var particle = document.createElement('span');
+      var duration;
+      if (w) {
+        particle.className = w === 'rain' ? 'drop' : 'flake';
+        particle.style.left = Math.random() * 110 + '%';
+        duration = w === 'rain' ? .55 + Math.random() * .48 : 4 + Math.random() * 5;
+        particle.style.opacity = .45 + Math.random() * .5;
+        if (w === 'snow') particle.style.width = particle.style.height = (2 + Math.random() * 3) + 'px';
+      } else {
+        particle.className = key;
+        var radius = key === 'fly' ? 36 : 18;
+        particle.style.left = 50 - radius + Math.random() * radius * 2 + '%';
+        particle.style.top = 30 + Math.random() * 48 + '%';
+        duration = 6 + Math.random() * 8;
       }
-    } else if (w === 'snow') {
-      for (var j = 0; j < 60; j++) {
-        var f = document.createElement('div'); f.className = 'flake';
-        var s = 2 + Math.random() * 4;
-        f.style.width = s + 'px'; f.style.height = s + 'px';
-        f.style.left = (Math.random() * 100) + '%';
-        f.style.animationDuration = (5 + Math.random() * 6) + 's';
-        f.style.animationDelay = (Math.random() * 6) + 's';
-        weather.appendChild(f);
-      }
-    } else if (state.tod === 'night' && !state.dreaming) {
-      for (var k = 0; k < 12; k++) {
-        var fly = document.createElement('div'); fly.className = 'fly';
-        fly.style.left = (10 + Math.random() * 80) + '%';
-        fly.style.top = (30 + Math.random() * 55) + '%';
-        fly.style.animationDuration = (2.5 + Math.random() * 3) + 's';
-        fly.style.animationDelay = (Math.random() * 3) + 's';
-        weather.appendChild(fly);
-      }
+      particle.style.animationDuration = duration + 's';
+      particle.style.animationDelay = -Math.random() * duration + 's';
+      (w ? weather : motes).appendChild(particle);
     }
   }
 
@@ -1355,7 +1379,6 @@ ${renderMarkdown}
     if (state.theme === nextTheme && !persistServer) return;
     state.theme = nextTheme;
     try { localStorage.setItem('lisa-room-theme', state.theme); } catch (e) {}
-    renderBg();
     renderCharacter();
     if (persistServer) {
       qTheme = null;
@@ -1365,7 +1388,6 @@ ${renderMarkdown}
   function cycleTheme() {
     var next = THEMES[(THEMES.indexOf(state.theme) + 1) % THEMES.length];
     applyBackdrop(next, true);
-    if (!reduceMotion.matches) document.body.animate([{ opacity: 0.5 }, { opacity: 1 }], { duration: 500 });
   }
   $('chip-theme').addEventListener('click', cycleTheme);
   $('wardrobe-room-btn').addEventListener('click', cycleTheme);
@@ -1379,6 +1401,8 @@ ${renderMarkdown}
     { id: 'tea', en: 'Tea', zh: '饮茶' },
     { id: 'sleep', en: 'Rest', zh: '小憩' },
     { id: 'window', en: 'Window', zh: '望窗' },
+    { id: 'stretch', en: 'Stretch', zh: '伸懒腰' },
+    { id: 'listen', en: 'Listen', zh: '听歌' },
   ];
 
   function selectSkin(skinId, persistServer) {
@@ -1387,7 +1411,6 @@ ${renderMarkdown}
     state.skin = skinId;
     try { localStorage.setItem('lisa-room-skin', state.skin); } catch (e) {}
     updateWardrobeSwatch();
-    characterKey = '';
     renderCharacter();
     renderWardrobe();
     if (persistServer) {
@@ -1407,10 +1430,13 @@ ${renderMarkdown}
       btn.textContent = roomZh ? item.zh : item.en;
       btn.setAttribute('aria-pressed', state.previewPose === item.id ? 'true' : 'false');
       btn.addEventListener('click', function () {
+        if (state.previewPose === item.id) return;
         state.previewPose = item.id;
-        characterKey = '';
         renderCharacter();
-        renderWardrobePoses();
+        box.querySelectorAll('button').forEach(function (other) {
+          other.classList.toggle('on', other === btn);
+          other.setAttribute('aria-pressed', String(other === btn));
+        });
       });
       box.appendChild(btn);
     })(PREVIEW_POSES[i]);
@@ -1461,7 +1487,7 @@ ${renderMarkdown}
   function openWardrobe() {
     if (isWallpaper) return;
     renderWardrobe();
-    stage.style.transform = '';
+    stage.style.translate = '';
     $('wardrobe').classList.add('open');
     $('chip-wardrobe').classList.add('active');
     body.classList.add('wardrobe-open');
@@ -1473,7 +1499,6 @@ ${renderMarkdown}
     // Always restore honest real state the moment the Wardrobe closes.
     if (state.previewPose !== null) {
       state.previewPose = null;
-      characterKey = '';
       renderCharacter();
     }
   }
@@ -1542,93 +1567,90 @@ ${renderMarkdown}
       return [ox + parseFloat(parts[0]) / 100 * size, oy + parseFloat(parts[1]) / 100 * size];
     });
   }
+  function paintStill(ctx, shot, side, actorOnly, exporting) {
+    var a = shot.layout;
+    var geometry = ROOM_GEOMETRY[shot.theme];
+    ctx.save();
+    ctx.scale(side / 100, side / 100);
+    function clipTo(poly) {
+      var pts = parsePolygon(poly, 0, 0, 100);
+      ctx.beginPath();
+      pts.forEach(function (pt) { ctx.lineTo(pt[0], pt[1]); });
+      ctx.closePath();
+      ctx.clip();
+    }
+    function contact(x, y, width, height, opacity) {
+      if (!opacity) return;
+      ctx.save();
+      ctx.translate(x, y + height * .12);
+      ctx.scale(width * .5, height * .5);
+      var shade = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+      shade.addColorStop(0, 'rgba(29,20,28,.52)');
+      shade.addColorStop(1, 'rgba(29,20,28,0)');
+      ctx.fillStyle = shade;
+      ctx.globalAlpha = opacity;
+      ctx.fillRect(-1, -1, 2, 2);
+      ctx.restore();
+    }
+    if (!actorOnly) {
+      if (geometry.outline) clipTo(geometry.outline);
+      ctx.drawImage(shot.bg, 0, 0, 100, 100);
+      ctx.drawImage(shot.light.sky, ...shot.light.bounds);
+    }
+    contact(a.x, a.y, a.shadowWidth, a.shadowHeight, 1);
+    contact(a.feetX, a.feetY, 9, 2.4, a.feetOpacity);
+    ctx.drawImage(shot.actor, a.x - a.width * a.contactX / 100, a.y - a.height * a.contactY / 100, a.width, a.height);
+    if (!actorOnly) {
+      [geometry.chairFront, geometry.plantFront].forEach(function (poly) {
+        ctx.save();
+        clipTo(poly);
+        ctx.drawImage(shot.bg, 0, 0, 100, 100);
+        ctx.restore();
+      });
+      if (exporting && !('filter' in ctx) && shot.light.time !== 'day') {
+        ctx.fillStyle = shot.light.time === 'night' ? 'rgba(5,10,28,.32)' : 'rgba(117,53,23,.15)';
+        ctx.fillRect(0, 0, 100, 100);
+      }
+    }
+    ctx.restore();
+  }
   function exportWallpaperPng() {
     var W = 2880, H = 1800;
     var canvas = document.createElement('canvas');
     canvas.width = W; canvas.height = H;
     var ctx = canvas.getContext('2d');
     if (!ctx) return;
-    var bgSrc = '/assets/visuals/soft-ink-v1/' + (state.theme === 'room2' ? 'sunroom' : 'room') + '.webp';
-    var pose = targetPose();
-    var customSkin = activeSkinSpec();
-    var customPose = customSkin ? resolveSkinPose(customSkin, pose) : null;
-    var isSeated = !!SEATED_SET[pose];
-    var seated = customPose ? (isSeated ? customPose : null) : ROOM_SEATED.poses[pose];
-    var actorSrc = customPose ? customPose.src : (seated ? seated.src : '/assets/visuals/soft-ink-v1/poses.webp');
-    var atlasCoords = { stand: [0, 0], pjs: [2, 2], listen: [0, 2], stretch: [3, 1], window: [1, 2] };
-    Promise.all([loadPose(bgSrc), loadPose(actorSrc)]).then(function (imgs) {
-      var bgImg = imgs[0], actorImg = imgs[1];
-      var geometry = ROOM_GEOMETRY[state.theme];
-      var support = isSeated ? 'seat' : (pose === 'window' ? 'window' : 'floor');
-      var point = geometry[support];
-      var lightFilter = state.tod === 'night' ? 'brightness(0.57) saturate(0.72)'
-        : state.tod === 'dusk' ? 'brightness(0.80) sepia(0.16) saturate(0.86)'
-        : 'brightness(0.98) saturate(0.94)';
-
-      // 1) Soft blurred ambient wing backdrop
-      ctx.save();
+    var time = state.tod;
+    var lightFilter = getComputedStyle(body).getPropertyValue('--scene-light').trim();
+    decodeFrame(prepareFrame()).then(function (shot) {
       ctx.fillStyle = '#0a0e1a';
       ctx.fillRect(0, 0, W, H);
-      ctx.filter = 'blur(42px) brightness(0.42) saturate(1.15)';
-      var coverScale = Math.max(W / bgImg.naturalWidth, H / bgImg.naturalHeight) * 1.15;
-      var cw = bgImg.naturalWidth * coverScale, ch = bgImg.naturalHeight * coverScale;
-      ctx.drawImage(bgImg, (W - cw) / 2, (H - ch) / 2, cw, ch);
-      ctx.restore();
-
-      // 2) Centered full square room stage
-      var side = Math.min(W, H);
-      var ox = (W - side) / 2, oy = H - side;
-      ctx.save();
-      ctx.filter = lightFilter;
-      ctx.drawImage(bgImg, ox, oy, side, side);
-
-      // 3) Contact shadow + Lisa in current outfit & pose
-      var widthPct;
-      if (customPose) widthPct = customPose.width * ROOM_CHARACTER_SCALE;
-      else if (seated && seated.feet) widthPct = (geometry.feetFloor - point[1]) * 100 / (seated.feet[1] - seated.contact[1]);
-      else widthPct = (seated ? seated.width : (pose === 'window' ? 37 : 45)) * ROOM_CHARACTER_SCALE;
-      var aspect = customPose ? customPose.aspect : (seated ? seated.aspect : 1);
-      var contact = customPose ? customPose.contact : (seated ? seated.contact : [50, 98]);
-      var aw = side * widthPct / 100;
-      var ah = aw / aspect;
-      var ax = ox + side * point[0] / 100 - aw * contact[0] / 100;
-      var ay = oy + side * point[1] / 100 - ah * contact[1] / 100;
-
-      ctx.save();
-      ctx.fillStyle = 'rgba(18, 17, 23, 0.36)';
-      ctx.beginPath();
-      ctx.ellipse(ox + side * point[0] / 100, oy + side * point[1] / 100, side * (isSeated ? 0.065 : 0.048), side * (isSeated ? 0.016 : 0.011), 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-
-      if (!customPose && !seated) {
-        var cell = atlasCoords[pose] || [0, 0];
-        var sw = actorImg.naturalWidth / 4, sh = actorImg.naturalHeight / 3;
-        ctx.drawImage(actorImg, cell[0] * sw, cell[1] * sh, sw, sh, ax, ay, aw, ah);
+      var cover = W * 1.25;
+      if ('filter' in ctx) {
+        ctx.filter = time === 'night' ? 'blur(42px) brightness(.26) saturate(.93)' : 'blur(42px) brightness(.42) saturate(1.15)';
+        ctx.drawImage(shot.bg, (W - cover) / 2, (H - cover) / 2, cover, cover);
+        ctx.filter = lightFilter;
       } else {
-        ctx.drawImage(actorImg, ax, ay, aw, ah);
+        // Older WebKit has no Canvas2D filters. Upscale a diffuse thumbnail.
+        var thumb = document.createElement('canvas');
+        thumb.width = thumb.height = 26;
+        thumb.getContext('2d').drawImage(shot.bg, 0, 0, 26, 26);
+        ctx.globalAlpha = time === 'night' ? .23 : .39;
+        ctx.drawImage(thumb, (W - cover) / 2, (H - cover) / 2, cover, cover);
+        ctx.globalAlpha = 1;
       }
-
-      // 4) Foreground furniture masks (armchair + plant)
-      [geometry.chairFront, geometry.plantFront].forEach(function (polyStr) {
-        var pts = parsePolygon(polyStr, ox, oy, side);
-        if (!pts || pts.length < 3) return;
-        ctx.save();
-        ctx.beginPath();
-        ctx.moveTo(pts[0][0], pts[0][1]);
-        for (var i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
-        ctx.closePath();
-        ctx.clip();
-        ctx.drawImage(bgImg, ox, oy, side, side);
-        ctx.restore();
-      });
-      ctx.restore();
-
-      var a = document.createElement('a');
-      a.download = 'lisa-room-' + state.skin + '-' + state.theme + '.png';
-      a.href = canvas.toDataURL('image/png');
-      a.click();
-    }).catch(function () {});
+      ctx.translate((W - H) / 2, 0);
+      shot.light = window.LisaRoomLight.get(shot.theme, time, shot.bg);
+      paintStill(ctx, shot, H, false, true);
+      if ('filter' in ctx) ctx.filter = 'none';
+      ctx.drawImage(shot.light.glow, 0, 0, H, H);
+      var link = document.createElement('a');
+      link.download = 'lisa-room-' + shot.skin + '-' + shot.theme + '.png';
+      link.href = canvas.toDataURL('image/png');
+      link.click();
+    }).catch(function () {
+      showRoomNotice(roomZh ? '壁纸导出失败，请重试。' : 'Could not export wallpaper. Please try again.');
+    });
   }
   $('desktop-export-btn').addEventListener('click', exportWallpaperPng);
 
@@ -1822,22 +1844,23 @@ ${renderMarkdown}
     rafId = null;
     if (!window.LisaMotion.active() || isWallpaper || body.classList.contains('wardrobe-open')) return;
     px += (tx - px) * 0.06; py += (ty - py) * 0.06;
-    stage.style.transform = 'translateX(-50%) translate(' + (-px * 14) + 'px,' + (-py * 8) + 'px)';
+    stage.style.translate = (-px * 10) + 'px ' + (-py * 6) + 'px';
     if (Math.abs(tx - px) + Math.abs(ty - py) > .001) rafId = requestAnimationFrame(raf);
   }
   function motionLifecycle() {
     var active = window.LisaMotion.active();
     body.classList.toggle('art-paused', !active);
-    clearTimeout(ambientTimer); clearTimeout(blinkTimer); clearTimeout(blinkEndTimer); clearTimeout(lookupTimer);
-    lisa.classList.remove('blink', 'lookup');
-    if (lisa.dataset.baseSrc && lisaWrap.dataset.pose === 'stand') {
-      lisa.style.backgroundImage = 'url("' + lisa.dataset.baseSrc + '")';
-    }
+    clearTimeout(ambientTimer); clearTimeout(blinkTimer);
+    resetExpression();
+    finishDissolve();
     syncMotion();
     if (rafId !== null) cancelAnimationFrame(rafId);
     rafId = null; px = py = tx = ty = 0;
-    if (!isWallpaper) stage.style.transform = '';
-    if (!active) document.getAnimations().forEach(function (animation) { if (animation.effect && animation.effect.target === body) animation.cancel(); });
+    if (!isWallpaper) stage.style.translate = '';
+    if (!active) {
+      document.querySelectorAll('canvas.retiring').forEach(function (el) { el.remove(); });
+      $('letter').getAnimations().forEach(function (animation) { if (!animation.animationName) animation.cancel(); });
+    }
     else { scheduleBlink(); scheduleAmbient(); }
   }
   window.addEventListener('lisa-motion-change', motionLifecycle);
@@ -1853,6 +1876,7 @@ ${renderMarkdown}
       state.letters = [];
     }
     if (j.mood) setMood(j.mood);
+    else syncMotion();
     body.classList.toggle('offline', !state.online);
     refreshDot(); refreshCaption(); refreshDesire(); refreshLetter();
   }
@@ -1890,7 +1914,7 @@ ${renderMarkdown}
           if (state.letters.length > 12) state.letters = state.letters.slice(-12);
           state.idleText = _txt;
           refreshDot(); refreshCaption(); refreshLetter();
-          if (window.LisaMotion.active() && !isWallpaper) document.body.animate([{ filter: 'brightness(1.25)' }, { filter: 'brightness(1)' }], { duration: 700 });
+          if (window.LisaMotion.active() && !isWallpaper) $('letter').animate([{ transform: 'translateY(-12%)' }, { transform: 'translateY(0)' }], { duration: 600, easing: 'ease-out' });
           break;
       }
     });
@@ -1898,6 +1922,9 @@ ${renderMarkdown}
   }
 
   // ── Boot ────────────────────────────────────────────────────────────────
+  // The macOS wallpaper host checks these markers at navigation finish.
+  // Decoding the first background and outfit can outlive the load event.
+  body.dataset.room = state.theme;
   updateWardrobeSwatch();
   syncDesktopButtons();
   setMood('neutral');

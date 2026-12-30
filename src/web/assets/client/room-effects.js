@@ -32,7 +32,7 @@
   layer.setAttribute('aria-hidden','true');
   const stage = document.getElementById('stage');
   const scene = document.getElementById('scene') || stage;
-  scene.insertBefore(layer, document.getElementById('bg-night').nextSibling);
+  scene.insertBefore(layer, document.getElementById('room-art').nextSibling);
   let theme;
   function setTheme(next) {
     if (theme === next) return;
