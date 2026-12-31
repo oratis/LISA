@@ -1,6 +1,6 @@
 # Room Skins & Desktop Wallpaper Design Assets (2026-12-30)
 
-Reference inspiration: `/Users/oratis/Documents/模型娘系列` (aesthetic archetypes adapted to Lisa's canonical Soft Ink identity; no third-party trademarks or logos).
+Reference inspiration: [docs/ref/model-girls/](../../ref/model-girls/README.md) (aesthetic archetypes adapted to Lisa's canonical Soft Ink identity; no third-party trademarks or logos).
 
 Plan: [PLAN_ROOM_SKINS_AND_DESKTOP_2026-12-30.md](../../PLAN_ROOM_SKINS_AND_DESKTOP_2026-12-30.md)
 
