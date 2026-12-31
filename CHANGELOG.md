@@ -15,6 +15,7 @@ Lisa 0.37.1 keeps Lisa in proportion as she moves from the rug to her chair. Bot
 - Quieter transitions
 - Light and weather at the window
 - Mac desktop and browser wallpapers
+- Dependency updates
 
 [Release notes](docs/RELEASE_v0.37.1.md) · [GitHub release](https://github.com/oratis/LISA/releases/tag/v0.37.1)
 

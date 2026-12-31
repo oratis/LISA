@@ -17,3 +17,7 @@ The sky warms at dusk. At night, lamps and string lights glow inside, with a cre
 ## Mac desktop and browser wallpapers
 
 On displays wider than 2:1, Fill extends the blurred backdrop along the sides to keep Lisa’s head and feet visible. Safari also keeps the sides of exported night wallpapers dark when canvas filters are unavailable.
+
+## Dependency updates
+
+This release updates the bundled WebSocket and Hono libraries to ws 8.23.4 and Hono 4.13.28.
