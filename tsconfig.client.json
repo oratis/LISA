@@ -28,6 +28,8 @@
     "src/web/assets/client/improve.js",
     "src/web/assets/client/motion.js",
     "src/web/assets/client/room-effects.js",
+    "src/web/assets/client/room-light.js",
+    "src/web/assets/client/room-expressions.js",
     "src/web/assets/client/soft-ink.js",
     "src/web/assets/client/connectors.js",
     "src/web/assets/client/public-games.js",

@@ -7,6 +7,18 @@ Entries from 0.13.0 onward are generated from `docs/RELEASE_v*.md` by
 `npm run changelog` — edit the release note, not this file. See
 [docs/RELEASING.md](docs/RELEASING.md).
 
+## [0.37.1] — 2026-12-31
+
+Lisa 0.37.1 keeps Lisa in proportion as she moves from the rug to her chair. Both rooms now change with the light outside, and switching activities or outfits keeps Lisa in view while the next pose loads.
+
+- Consistent proportions across seven outfits
+- Quieter transitions
+- Light and weather at the window
+- Mac desktop and browser wallpapers
+- Dependency updates
+
+[Release notes](docs/RELEASE_v0.37.1.md) · [GitHub release](https://github.com/oratis/LISA/releases/tag/v0.37.1)
+
 ## [0.37.0] — 2026-12-31
 
 Lisa 0.37.0 adds six outfits to Room. Choose an outfit and a backdrop once, then see them in the main app, the Room window and on your Mac desktop. In a browser, you can download a 2880 × 1800 PNG of the scene.
