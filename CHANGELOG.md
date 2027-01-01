@@ -7,6 +7,17 @@ Entries from 0.13.0 onward are generated from `docs/RELEASE_v*.md` by
 `npm run changelog` — edit the release note, not this file. See
 [docs/RELEASING.md](docs/RELEASING.md).
 
+## [0.38.0] — 2027-01-02
+
+Lisa 0.38.0 adds a **Keep Mac awake** control to the Mac menu bar. Start a timer for a long download or let Lisa keep your Mac awake while a local agent works. The display can sleep while the work continues.
+
+- Start a session from the menu bar
+- Follow local agents
+- Combine conditions
+- 在 Mac 上使用
+
+[Release notes](docs/RELEASE_v0.38.0.md) · [GitHub release](https://github.com/oratis/LISA/releases/tag/v0.38.0)
+
 ## [0.37.1] — 2026-12-31
 
 Lisa 0.37.1 keeps Lisa in proportion as she moves from the rug to her chair. Both rooms now change with the light outside, and switching activities or outfits keeps Lisa in view while the next pose loads.
