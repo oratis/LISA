@@ -12,6 +12,9 @@ let strict: [SwiftSetting] = [.unsafeFlags(["-warnings-as-errors"])]
 let package = Package(
     name: "Lisa",
     platforms: [.macOS(.v13)],
+    dependencies: [
+        .package(url: "https://github.com/oratis/Wakie.git", exact: "1.0.0")
+    ],
     targets: [
         // Pure, AppKit-free logic (the backend install wizard's decisions,
         // probe/install scripts, failure classification) — unit-tested with
@@ -23,13 +26,13 @@ let package = Package(
         ),
         .executableTarget(
             name: "Lisa",
-            dependencies: ["LisaSetup"],
+            dependencies: ["LisaSetup", .product(name: "WakieKit", package: "Wakie")],
             path: "Sources/Lisa",
             swiftSettings: strict
         ),
         .testTarget(
             name: "LisaCloudTests",
-            dependencies: ["Lisa"],
+            dependencies: ["Lisa", .product(name: "WakieKit", package: "Wakie")],
             path: "Tests/LisaCloudTests",
             swiftSettings: strict
         ),

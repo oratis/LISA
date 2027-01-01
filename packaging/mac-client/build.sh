@@ -119,6 +119,7 @@ if [ -n "$APP_VERSION" ]; then
 fi
 cp "$ICNS" "$APP/Contents/Resources/AppIcon.icns"
 cp -R Resources/*.lproj "$APP/Contents/Resources/"
+cp Resources/Wakie-LICENSE "$APP/Contents/Resources/"
 # The first-run, agent and Room recovery views also render without a backend.
 ART="$REPO_ROOT/src/web/assets"
 cp "$ART"/visuals/soft-ink-v1/{welcome,room}.webp \

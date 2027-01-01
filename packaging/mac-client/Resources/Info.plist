@@ -32,6 +32,12 @@
          in the embedded WKWebView). Audio is transcribed via the local server. -->
     <key>NSMicrophoneUsageDescription</key>
     <string>Lisa uses the microphone for voice dictation — speak and Lisa turns it into text.</string>
+    <key>NSBluetoothAlwaysUsageDescription</key>
+    <string>Check the Bluetooth device you selected for a local keep-awake trigger.</string>
+    <key>NSLocationUsageDescription</key>
+    <string>Read your Wi-Fi network name to match local keep-awake triggers.</string>
+    <key>NSLocationWhenInUseUsageDescription</key>
+    <string>Read your Wi-Fi network name to match local keep-awake triggers.</string>
     <!-- ATS exception: we only ever talk to localhost. -->
     <key>NSAppTransportSecurity</key>
     <dict>
