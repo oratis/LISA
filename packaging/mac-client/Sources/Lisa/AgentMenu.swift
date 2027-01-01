@@ -1,4 +1,5 @@
 import SwiftUI
+import WakieKit
 
 struct MenuPing: Decodable {
     var online: Bool?
@@ -129,6 +130,13 @@ struct MenuSnapshot {
         }
     }
 
+    // The badge prioritizes waiting/errors over work. Look at every session,
+    // and never extend an assertion on behalf of a retained, stale roster.
+    var localWork: Bool? {
+        guard ping?.online == true, !stale else { return nil }
+        return sessions.contains { $0.state == "working" }
+    }
+
     var lastUpdate: String {
         guard let updatedAt else { return "" }
         return updatedAt.formatted(date: Calendar.current.isDateInToday(updatedAt) ? .omitted : .abbreviated,
@@ -143,6 +151,7 @@ struct AgentMenu: View {
         AgentMenuContent(data: controller.snapshot, starting: BackendController.shared.isStarting,
                          failure: BackendController.shared.lastFailure,
                          desktopActive: controller.desktopWallpaperActive,
+                         wakie: controller.wakie,
                          action: controller.handle)
             .background(GeometryReader { geometry in
                 Color.clear.onChange(of: geometry.size) { controller.resizePopover($0) }
@@ -156,6 +165,7 @@ struct AgentMenuContent: View {
     let starting: Bool
     let failure: String?
     var desktopActive: Bool = false
+    let wakie: WakieController
     let action: (Action) -> Void
 
     private var service: String {
@@ -184,22 +194,11 @@ struct AgentMenuContent: View {
                 }.accessibilityIdentifier("menu.refresh")
             }
             Divider()
+            WakieMenuRow(model: wakie)
             if data.summary == .offline {
                 offline
             } else if let ping = data.ping {
-                if data.stale {
-                    CloudNoticeView(notice: CloudNotice(text: data.updatedAt == nil
-                        ? workspaceText("Couldn’t update the agent list. Current activity is unknown.")
-                        : workspaceFormat("Couldn’t update the agent list. Showing the last snapshot from %@.", data.lastUpdate),
-                        kind: .warning))
-                }
-                if !data.stale || !data.sessions.isEmpty { roster }
-                if let desire = ping.current_desire, !desire.isEmpty {
-                    excerpt(workspaceText("Currently wanting"), desire)
-                }
-                if let reflection = ping.last_idle_message_text, !reflection.isEmpty {
-                    excerpt(workspaceText("Last reflection"), reflection)
-                }
+                activityDetails(ping)
                 Button { action(.delegate) } label: {
                     Label(workspaceText("Delegate a task"), systemImage: "plus").frame(maxWidth: .infinity)
                 }.buttonStyle(CompactPrimaryButton())
@@ -208,7 +207,8 @@ struct AgentMenuContent: View {
             if data.ping != nil {
                 HStack {
                     Button { action(.room) } label: {
-                        Label(workspaceText("Open Room Window"), systemImage: "house").frame(maxWidth: .infinity)
+                        Label(workspaceText("Open Room Window"), systemImage: "house")
+                            .minimumScaleFactor(0.85).frame(maxWidth: .infinity)
                     }
                     Button { action(.desktopWallpaper) } label: {
                         Label(
@@ -230,6 +230,32 @@ struct AgentMenuContent: View {
             }
         }
         .padding(16).frame(width: 354).fixedSize(horizontal: false, vertical: true)
+    }
+
+    // Bound only the activity details. The service, Wakie controls and
+    // actions must stay reachable even with six rows and a stale warning.
+    private func activityDetails(_ ping: MenuPing) -> some View {
+        let limit = max(155, min(370, (NSScreen.main?.visibleFrame.height ?? 720) - 330))
+        let details = VStack(alignment: .leading, spacing: 13) {
+            if data.stale {
+                CloudNoticeView(notice: CloudNotice(text: data.updatedAt == nil
+                    ? workspaceText("Couldn’t update the agent list. Current activity is unknown.")
+                    : workspaceFormat("Couldn’t update the agent list. Showing the last snapshot from %@.", data.lastUpdate),
+                    kind: .warning))
+            }
+            if !data.stale || !data.sessions.isEmpty { roster }
+            if let desire = ping.current_desire, !desire.isEmpty {
+                excerpt(workspaceText("Currently wanting"), desire)
+            }
+            if let reflection = ping.last_idle_message_text, !reflection.isEmpty {
+                excerpt(workspaceText("Last reflection"), reflection)
+            }
+        }
+        return ViewThatFits(in: .vertical) {
+            details.fixedSize(horizontal: false, vertical: true)
+            ScrollView { details.frame(maxWidth: .infinity, alignment: .leading).padding(.trailing, 5) }
+                .frame(height: limit)
+        }.frame(maxHeight: limit, alignment: .top)
     }
 
     private var offline: some View {

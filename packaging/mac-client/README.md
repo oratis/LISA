@@ -51,6 +51,12 @@ Click Lisa in the menu bar to check activity. A warning beside the icon means th
 agent list could not refresh. The last successful snapshot, when available, has
 a timestamp. Select **Refresh** to check again.
 
+Choose **Keep Mac awake** in the status menu for a one-hour session. Open
+**Wakie** for a timer, display control or **While local agents work**. The
+**View ▸ Keep Mac Awake…** command opens all controls, including triggers
+and power safeguards. Switching to Cloud ends the local session. See the
+[Wakie guide](../../docs/WAKIE.md) for behavior and permissions.
+
 Choose **Delegate a task** for a Lisa-managed task. To use a local terminal agent,
 select **Check availability**, then pick an available command. Use **Start task**
 or ⌘Return. A failed start keeps the draft. If a receipt never arrives, copy the
@@ -63,6 +69,7 @@ choose **Try again** or **Main window** to check the local service.
 
 - macOS 13 or later
 - Swift 5.9+ (bundled with Xcode 15 / current Command Line Tools)
+- Access to GitHub on the first build to resolve the pinned [WakieKit](https://github.com/oratis/Wakie) Swift package
 - LISA running at `localhost:5757` (`lisa serve --web`)
 
 The app doesn't require you to install the backend by hand: if the `lisa` CLI

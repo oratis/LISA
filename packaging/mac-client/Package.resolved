@@ -1,0 +1,14 @@
+{
+  "pins" : [
+    {
+      "identity" : "wakie",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/oratis/Wakie.git",
+      "state" : {
+        "revision" : "ad9039580afa8f5da8f6c883ed8f6119eb8455df",
+        "version" : "1.0.0"
+      }
+    }
+  ],
+  "version" : 2
+}

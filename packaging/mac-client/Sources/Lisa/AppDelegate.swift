@@ -44,6 +44,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         )
     }
 
+    func applicationWillTerminate(_ notification: Notification) {
+        MenuBarController.shared.uninstall()
+        HotkeyManager.shared.unregister()
+    }
+
     private func selectWorkspace(_ next: Workspace) {
         guard next != workspace else { return }
         let wasWelcome = workspace == .welcome
@@ -70,15 +75,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         // Auto-start the local backend if it isn't already up, so opening the
         // app "just works" without a separate `lisa serve --web` in a terminal.
         BackendController.shared.ensureRunning()
-        // Phase 3.5 — menu bar mirror of Claude Code activity.
-        // Click the status item to bring the main window to front.
-        MenuBarController.shared.install { [weak self] in
-            self?.showMainWindow()
-        }
-        // Vision — global ⌃⌥S (and ⌃⌥⇧S with context): screenshot straight into
-        // Lisa's composer, from anywhere.
+        // Reserve the capture shortcuts first. A conflicting optional Wakie
+        // shortcut can then report its conflict without displacing capture.
         HotkeyManager.shared.register { [weak self] includeContext in
             self?.captureForLisa(includeContext: includeContext)
+        }
+        MenuBarController.shared.install { [weak self] in
+            self?.showMainWindow()
         }
     }
 
@@ -179,6 +182,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         mainWindow?.reload()
     }
 
+    @objc func openWakie(_ sender: Any?) {
+        guard workspace == .mac else { return }
+        MenuBarController.shared.wakie.showControls()
+    }
+
     @MainActor @objc func openRoomWindow(_ sender: Any?) {
         guard workspace == .mac else { return }
         RoomWindowController.shared.show { [weak self] in self?.showMainWindow() }
@@ -271,7 +279,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             return workspace == .mac
         case #selector(openBackendSetup(_:)), #selector(openPreferences(_:)), #selector(showPocket(_:)),
              #selector(captureForLisa(_:)), #selector(captureContextForLisa(_:)),
-             #selector(openRoomWindow(_:)):
+             #selector(openRoomWindow(_:)), #selector(openWakie(_:)):
             return workspace == .mac
         case #selector(toggleRoomDesktopWallpaper(_:)):
             menuItem.state = RoomDesktopController.shared.isEnabled ? .on : .off
@@ -426,6 +434,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         desktopRoomItem.keyEquivalentModifierMask = [.command, .option]
         desktopRoomItem.target = self
         viewMenu.addItem(desktopRoomItem)
+        let awakeItem = NSMenuItem(
+            title: workspaceText("Keep Mac Awake…"),
+            action: #selector(openWakie(_:)),
+            keyEquivalent: ""
+        )
+        awakeItem.target = self
+        viewMenu.addItem(awakeItem)
         // Vision — also reachable from the menu (global ⌃⌥S works anywhere).
         let captureItem = NSMenuItem(
             title: "Screenshot for Lisa",

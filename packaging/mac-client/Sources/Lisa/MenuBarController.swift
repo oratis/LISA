@@ -4,11 +4,13 @@
 
 import AppKit
 import SwiftUI
+import WakieKit
 
 @MainActor
 final class MenuBarController: NSObject, ObservableObject {
     static let shared = MenuBarController()
 
+    let wakie = WakieController(host: "Lisa")
     private var statusItem: NSStatusItem?
     private var timer: Timer?
     private var popover: NSPopover?
@@ -47,6 +49,9 @@ final class MenuBarController: NSObject, ObservableObject {
             applyIcon(button: button, offline: false)
         }
         statusItem = item
+        wakie.onStatusChange = { [weak self] in self?.applyState() }
+        wakie.onShowControls = { [weak self] in self?.popover?.close() }
+        wakie.activate()
         NotificationCenter.default.addObserver(
             self, selector: #selector(backendStatusChanged),
             name: BackendController.statusChanged, object: nil)
@@ -58,6 +63,9 @@ final class MenuBarController: NSObject, ObservableObject {
     }
 
     func uninstall() {
+        wakie.onStatusChange = nil
+        wakie.onShowControls = nil
+        wakie.deactivate()
         NotificationCenter.default.removeObserver(self, name: BackendController.statusChanged, object: nil)
         NotificationCenter.default.removeObserver(self, name: RoomDesktopController.stateChanged, object: nil)
         lastLabel = ""
@@ -97,6 +105,7 @@ final class MenuBarController: NSObject, ObservableObject {
 
         let (ping, roster) = await (pingResult, sessResult)
         guard snapshot.receive(id, ping: ping, sessions: roster?.sessions) else { return }
+        wakie.setHostWorking(snapshot.localWork, at: snapshot.updatedAt ?? .distantPast)
         applyState()
     }
 
@@ -119,7 +128,9 @@ final class MenuBarController: NSObject, ObservableObject {
         let offline = state == .offline
         let (label, tooltip): (String, String)
         switch state {
-        case .checking: return
+        case .checking:
+            label = ""
+            tooltip = workspaceText("Checking this Mac…")
         case .offline:
             label = " ○"
             tooltip = workspaceText("Local service offline")
@@ -139,16 +150,18 @@ final class MenuBarController: NSObject, ObservableObject {
             label = " ✕ \(n)"
             tooltip = workspaceFormat("Errors: %ld", n)
         }
-        if label != lastLabel {
-            button.title = label
-            lastLabel = label
+        let statusLabel = wakie.isActive ? label + " ☀︎" : label
+        if statusLabel != lastLabel {
+            button.title = statusLabel
+            lastLabel = statusLabel
         }
         if lastOffline != offline {
             applyIcon(button: button, offline: offline)
             lastOffline = offline
         }
-        button.toolTip = "Lisa · " + tooltip
-        button.setAccessibilityLabel("Lisa · " + tooltip)
+        let summary = "Lisa · " + tooltip + (wakie.isActive ? " · Wakie · " + wakie.awakeLabel : "")
+        button.toolTip = summary
+        button.setAccessibilityLabel(summary)
     }
 
     /// Look up the bundled Lisa face PNG and stamp it on the status button.

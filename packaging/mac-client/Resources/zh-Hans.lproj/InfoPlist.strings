@@ -1,0 +1,3 @@
+"NSBluetoothAlwaysUsageDescription" = "检查你为本机唤醒规则选择的蓝牙设备是否已连接。";
+"NSLocationUsageDescription" = "读取当前无线网络名称，以匹配本机唤醒规则。";
+"NSLocationWhenInUseUsageDescription" = "读取当前无线网络名称，以匹配本机唤醒规则。";

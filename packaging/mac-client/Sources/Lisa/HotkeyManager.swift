@@ -38,7 +38,7 @@ final class HotkeyManager {
         )
         let selfPtr = Unmanaged.passUnretained(self).toOpaque()
         let callback: EventHandlerUPP = { (_, event, userData) -> OSStatus in
-            guard let userData = userData, let event = event else { return noErr }
+            guard let userData = userData, let event = event else { return OSStatus(eventNotHandledErr) }
             let manager = Unmanaged<HotkeyManager>.fromOpaque(userData).takeUnretainedValue()
             var hkID = EventHotKeyID()
             GetEventParameter(
@@ -50,10 +50,11 @@ final class HotkeyManager {
                 nil,
                 &hkID,
             )
-            if hkID.signature == HotkeyManager.signature && [HotkeyManager.hotKeyIDValue, 2].contains(hkID.id) {
-                let includeContext = hkID.id == 2
-                DispatchQueue.main.async { manager.onFire?(includeContext) }
-            }
+            // Let other in-process handlers (including Wakie) receive their own keys.
+            guard hkID.signature == HotkeyManager.signature, [HotkeyManager.hotKeyIDValue, 2].contains(hkID.id)
+            else { return OSStatus(eventNotHandledErr) }
+            let includeContext = hkID.id == 2
+            DispatchQueue.main.async { manager.onFire?(includeContext) }
             return noErr
         }
         InstallEventHandler(

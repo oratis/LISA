@@ -1,6 +1,5 @@
 # SwiftPM
 .build/
-Package.resolved
 
 # Built bundle — local artifact, distributed via GitHub Releases
 Lisa.app/
